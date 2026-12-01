@@ -16,6 +16,7 @@ pub mod acceleration_builder;
 pub mod acceleration_candidates;
 pub mod action;
 pub mod closing_threshold;
+pub mod comfort_gap;
 pub mod desired_distance;
 pub mod platoon;
 pub mod slot13;
