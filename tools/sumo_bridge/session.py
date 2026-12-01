@@ -91,7 +91,8 @@ class Session:
     """One sumo process plus the step loop that publishes its snapshots."""
 
     def __init__(self, net_file, route_file, sumo_bin, begin_s, end_s, step_s, seed,
-                 on_snapshot=None, on_status=None, speed=1.0, host="127.0.0.1"):
+                 on_snapshot=None, on_status=None, speed=1.0, host="127.0.0.1",
+                 scenario_hash=None):
         self.net_file = net_file
         self.route_file = route_file
         self.sumo_bin = sumo_bin
@@ -99,6 +100,7 @@ class Session:
         self.end_s = float(end_s)
         self.step_s = float(step_s)
         self.seed = int(seed)
+        self.scenario_hash = scenario_hash
         self.speed = float(speed)
         self.host = host
         if self.step_s <= 0:
@@ -217,6 +219,9 @@ class Session:
                 "stepMs": int(round(self.step_s * 1000)),
                 "speed": self.speed,
                 "error": self._error,
+                # Run identity for the results rows (MVP spec section 9).
+                "seed": self.seed,
+                "scenarioHash": self.scenario_hash,
             }
 
     # -- internals ---------------------------------------------------------

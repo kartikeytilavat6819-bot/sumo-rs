@@ -4,27 +4,58 @@ A Vite + TypeScript + React + Three.js client for the SUMO Lab product direction
 entirely under `web/` and does not change the Rust SUMO port or its default behavior.
 
 The 3D viewport and playback are driven by the P11 browser bridge contract
-(`crates/sumo_api/README.md`) over WebSocket. The design panels and the metrics chart are
-illustrative fixtures; they are labeled as such in the UI.
+(`crates/sumo_api/README.md`) over WebSocket. Every number in the metrics panel is derived
+from the recorded step stream and the lane speed limits of the scene frame; the design
+panels are inputs only.
 
 ## Bridge contract consumed
 
-The client speaks the snapshot v1 contract and adds one transport frame for scene loading:
+The client speaks the snapshot v1 contract and adds two transport frames:
 
 | Frame | Payload |
 |---|---|
 | scene | `{"type":"scene","schemaVersion":1,"netXml":"<net>…</net>"}` |
+| status | `{"type":"status","schemaVersion":1,"state":"running","simTimeMs":1500,"beginTimeMs":0,"endTimeMs":600000,"stepMs":1000,"speed":1,"error":null,"seed":42,"scenarioHash":"…"}` |
 | step | the bare `Snapshot` object: `{"schemaVersion":1,"simTimeMs":1500,"vehicles":[…],"trafficLights":[…]}` |
 
 Rules the client enforces:
 
 - A frame is one complete `Snapshot`; the client records it, never re-simulates while scrubbing.
 - Frames with a `schemaVersion` newer than the client supports are rejected with a visible error
-  (snapshot v1, scene v1). Malformed frames report an error and leave the connection open.
+  (snapshot v1, scene v1, status v1). Malformed frames report an error and leave the connection open.
 - Step frames must arrive in ascending `simTimeMs`; duplicates and out-of-order frames are dropped.
 - Recording is capped at 36 000 frames to bound browser memory.
 - `trafficLights[].state` is displayed verbatim; the client does not invent NS/EW semantics for
   networks it has not inspected.
+- A status frame with an unknown `state` is rejected rather than guessed.
+
+## Results and comparison
+
+`src/lib/results.ts` turns the recorded steps into one versioned `ResultsDocument` v1:
+
+| Field | Meaning |
+|---|---|
+| `run` | run identity: `scenarioHash`, `seed`, `beginMs`, `endMs`, `stepMs`, `recordedSteps`, `complete` |
+| `bins[]` | 1-minute windows with `values` per metric; a metric absent from a bin is not available |
+| `summary[]` | ordered rows (`queue`, `delay`, `throughput`, `travelTime`, `busDelay`) with unit and sample size |
+| `signals[]` | last phase/state per light plus green/amber/red seconds |
+| `notes[]` | derivation caveats shown next to the numbers |
+
+Metric definitions follow `docs/product/MVP_SPEC.md` §7, computed from the step stream only:
+
+- **queue** — vehicles at or below 0.1 m/s (TraCI's halting threshold), maximum per bin.
+- **delay** — `Σ dt · max(0, 1 − v / lane speed limit)`, the SUMO `timeLoss` analogue, per tracked vehicle.
+- **throughput** — vehicles that leave the network per hour of recorded run.
+- **travel time** — first-to-last observed time of vehicles that leave the network.
+- **bus delay** — `delay` restricted to bus vehicle types.
+- **signal state** — verbatim state string plus green/amber/red seconds (green wins over amber over
+  red when one light controls several links, so the share is "some movement green").
+
+"Use this run as baseline" stores a deep-frozen copy; later steps, edits and experiments cannot
+retarget or mutate it. Comparison panels show `experiment − baseline` with units, flag runs with a
+different seed or step length as not like-for-like, and keep a missing value missing instead of
+treating it as zero. Drafting the experiment is a design task: a new run needs a new bridge process,
+because one bridge process owns one SUMO run.
 
 ### Scene loading
 
@@ -81,9 +112,12 @@ npm run build
 
 ## Boundaries
 
-- No run request, scenario compiler, or results document is defined by the P11 contract yet, so
-  cross-section and demand edits are design inputs that are not sent to the bridge, and the metrics
-  chart remains an explicitly illustrative fixture.
+- No run request or scenario compiler is reached from the browser yet, so cross-section and demand
+  edits are design inputs that are not sent to the bridge. Metrics never come from those edits: they
+  are derived from the steps the bridge actually published.
+- One bridge process owns one SUMO run, so a baseline and an experiment need two runs (two sidecars,
+  one captured baseline). `scenarioHash` from the status frame is the same document hash
+  `tools/sumo_bridge` computes for exports.
 - No persistence, accounts, or standards rule evaluation. The standards panel links only to public
   FHWA, MassDOT, and MBTA sources, contains no AASHTO text, and makes no compliance claim.
 - `src/data/sceneSample.ts` is a hand-authored synthetic test scene, not an exported project.
@@ -99,13 +133,14 @@ web/
     lib/timeline.ts              snapshot recording, interpolation, step seeking
     lib/netScene.ts              net.xml scene reader and coordinate mapping
     lib/crossSection.ts          design cross-section geometry
-    lib/metrics.ts               illustrative metric interpolation and chart points
+    lib/results.ts               bridge-derived results document, comparison, frozen baseline
+    lib/metrics.ts               chart geometry over result bins
     lib/format.ts                metric and time formatting
     components/ThreeScene.tsx    Three.js network, vehicles, camera
     components/CrossSectionPanel.tsx
     components/DemandPanel.tsx
-    components/MetricsPanel.tsx
+    components/MetricsPanel.tsx  metric cards, chart, signal state, baseline capture
     components/StandardsPanel.tsx
-    data/scenarioFixtures.ts     illustrative presets (not bridge data)
+    data/scenarioFixtures.ts     design presets (no metrics, not bridge data)
     data/sceneSample.ts          synthetic net.xml used by tests
 ```

@@ -1,5 +1,7 @@
 export type ScenarioKind = 'baseline' | 'experiment';
-export type MetricKey = 'delay' | 'throughput' | 'reliability' | 'queue';
+
+/** Results metrics derived from the recorded bridge stream (`lib/results.ts`). */
+export type MetricKey = 'queue' | 'delay' | 'throughput' | 'travelTime' | 'busDelay';
 
 export interface CrossSection {
   lanesPerDirection: number;
@@ -14,28 +16,14 @@ export interface DemandSettings {
   busesPerHour: number;
 }
 
-export interface ScenarioMetrics {
-  delay: number;
-  throughput: number;
-  reliability: number;
-  queue: number;
-}
-
-export interface MetricPoint extends ScenarioMetrics {
-  timeSeconds: number;
-}
-
 export interface ScenarioPreset {
   id: string;
   name: string;
   location: string;
   description: string;
   seed: number;
-  durationSeconds: number;
   crossSection: CrossSection;
   demand: DemandSettings;
-  metrics: ScenarioMetrics;
-  series: MetricPoint[];
 }
 
 /** Bridge/frame contract shared with tests/product. */

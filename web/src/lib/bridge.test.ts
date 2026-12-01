@@ -29,6 +29,20 @@ const SNAPSHOT = JSON.stringify({
 
 const SCENE = JSON.stringify({ type: 'scene', schemaVersion: 1, netXml: '<net/>' });
 
+const STATUS = JSON.stringify({
+  type: 'status',
+  schemaVersion: 1,
+  state: 'running',
+  simTimeMs: 1_500,
+  beginTimeMs: 0,
+  endTimeMs: 600_000,
+  stepMs: 1_000,
+  speed: 1,
+  error: null,
+  seed: 42,
+  scenarioHash: 'abc123',
+});
+
 class FakeSocket implements BridgeSocket {
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
@@ -65,6 +79,28 @@ describe('bridge protocol', () => {
   it('accepts a scene frame with the net.xml payload', () => {
     const message = parseBridgeMessage(SCENE);
     expect(message).toEqual({ kind: 'scene', netXml: '<net/>' });
+  });
+
+  it('accepts a status frame and carries the run identity', () => {
+    const message = parseBridgeMessage(STATUS);
+    if (message.kind !== 'status') throw new Error('expected a status frame');
+    expect(message.status.state).toBe('running');
+    expect(message.status.finished).toBe(false);
+    expect(message.status.seed).toBe(42);
+    expect(message.status.scenarioHash).toBe('abc123');
+    expect(message.status.endTimeMs).toBe(600_000);
+
+    const finished = JSON.parse(STATUS);
+    finished.state = 'finished';
+    const done = parseBridgeMessage(JSON.stringify(finished));
+    if (done.kind !== 'status') throw new Error('expected a status frame');
+    expect(done.status.finished).toBe(true);
+  });
+
+  it('rejects an unknown run state instead of guessing', () => {
+    const unknown = JSON.parse(STATUS);
+    unknown.state = 'teleported';
+    expect(() => parseBridgeMessage(JSON.stringify(unknown))).toThrow(/unknown state/);
   });
 
   it('rejects newer schema versions with a clear message', () => {
@@ -104,6 +140,7 @@ describe('bridge client', () => {
         onStatus: (status) => statuses.push(status),
         onScene: (netXml) => received.push(netXml),
         onSnapshot: (snapshot) => received.push(`snapshot:${snapshot.simTimeMs}`),
+        onRunStatus: (status) => received.push(`run:${status.state}`),
         onError,
       },
       () => socket,
@@ -112,9 +149,10 @@ describe('bridge client', () => {
     expect(statuses).toEqual(['connecting']);
     socket.onopen?.();
     socket.onmessage?.({ data: SCENE });
+    socket.onmessage?.({ data: STATUS });
     socket.onmessage?.({ data: SNAPSHOT });
     expect(statuses).toEqual(['connecting', 'open']);
-    expect(received).toEqual(['<net/>', 'snapshot:1500']);
+    expect(received).toEqual(['<net/>', 'run:running', 'snapshot:1500']);
     expect(onError).not.toHaveBeenCalled();
 
     socket.onclose?.();

@@ -18,6 +18,7 @@ import type { Snapshot } from './timeline';
 
 export const SNAPSHOT_SCHEMA_VERSION = 1;
 export const SCENE_SCHEMA_VERSION = 1;
+export const STATUS_SCHEMA_VERSION = 1;
 
 /** Default bridge endpoint; override with `VITE_BRIDGE_URL`. */
 export const BRIDGE_URL =
@@ -35,7 +36,29 @@ export class BridgeProtocolError extends Error {
 
 export type BridgeMessage =
   | { kind: 'scene'; netXml: string }
-  | { kind: 'snapshot'; snapshot: Snapshot };
+  | { kind: 'snapshot'; snapshot: Snapshot }
+  | { kind: 'status'; status: BridgeRunStatus };
+
+/** Run state the sidecar reports; anything else is a protocol error. */
+export type RunState = 'loading' | 'running' | 'paused' | 'finished' | 'error';
+
+/** `{"type":"status",...}` frame: run window and identity for the result rows. */
+export interface BridgeRunStatus {
+  state: RunState;
+  /** True when the run ended because it reached `endTimeMs`. */
+  finished: boolean;
+  simTimeMs: number;
+  beginTimeMs: number;
+  endTimeMs: number;
+  stepMs: number;
+  speed: number;
+  error: string | null;
+  /** Run identity fields; null when the bridge does not know them. */
+  seed: number | null;
+  scenarioHash: string | null;
+}
+
+const RUN_STATES: readonly RunState[] = ['loading', 'running', 'paused', 'finished', 'error'];
 
 export type ConnectionStatus = 'connecting' | 'open' | 'closed' | 'error';
 
@@ -87,10 +110,44 @@ export function parseBridgeMessage(raw: string): BridgeMessage {
       }
       return { kind: 'scene', netXml: value.netXml };
     }
+    if (value.type === 'status') return { kind: 'status', status: parseRunStatus(value) };
     throw new BridgeProtocolError(`Unsupported bridge frame type "${value.type}"`);
   }
 
   return { kind: 'snapshot', snapshot: parseSnapshot(value) };
+}
+
+function optionalString(record: Record<string, unknown>, field: string): string | null {
+  const value = record[field];
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new BridgeProtocolError(`Status field "${field}" must be a string`);
+  return value;
+}
+
+function parseRunStatus(value: Record<string, unknown>): BridgeRunStatus {
+  const version = value.schemaVersion;
+  if (!isFiniteNumber(version)) throw new BridgeProtocolError('Status frame is missing numeric "schemaVersion"');
+  rejectNewerVersion('Status', version, STATUS_SCHEMA_VERSION);
+  const state = value.state;
+  if (typeof state !== 'string' || !RUN_STATES.includes(state as RunState)) {
+    throw new BridgeProtocolError(`Status frame has unknown state ${JSON.stringify(state)}`);
+  }
+  const seed = value.seed;
+  if (seed !== undefined && seed !== null && !isFiniteNumber(seed)) {
+    throw new BridgeProtocolError('Status field "seed" must be a finite number');
+  }
+  return {
+    state: state as RunState,
+    finished: state === 'finished',
+    simTimeMs: requireNumber(value, 'simTimeMs'),
+    beginTimeMs: requireNumber(value, 'beginTimeMs'),
+    endTimeMs: requireNumber(value, 'endTimeMs'),
+    stepMs: requireNumber(value, 'stepMs'),
+    speed: requireNumber(value, 'speed'),
+    error: optionalString(value, 'error'),
+    seed: seed === undefined || seed === null ? null : (seed as number),
+    scenarioHash: optionalString(value, 'scenarioHash'),
+  };
 }
 
 function parseSnapshot(value: Record<string, unknown>): Snapshot {
@@ -148,6 +205,8 @@ export interface BridgeHandlers {
   onScene: (netXml: string) => void;
   onSnapshot: (snapshot: Snapshot) => void;
   onError: (message: string) => void;
+  /** `{"type":"status"}` run frames; optional so polling clients still work. */
+  onRunStatus?: (status: BridgeRunStatus) => void;
 }
 
 function openWebSocket(url: string): BridgeSocket {
@@ -188,6 +247,7 @@ export function connectBridge(
     try {
       const message = parseBridgeMessage(event.data);
       if (message.kind === 'scene') handlers.onScene(message.netXml);
+      else if (message.kind === 'status') handlers.onRunStatus?.(message.status);
       else handlers.onSnapshot(message.snapshot);
     } catch (error) {
       handlers.onError(error instanceof Error ? error.message : String(error));
@@ -209,17 +269,19 @@ export interface BridgeState {
   scene: NetworkScene | null;
   sceneError: string | null;
   frames: Snapshot[];
+  run: BridgeRunStatus | null;
   endpoint: string;
   reconnect: () => void;
 }
 
-/** Connect to the bridge and record the scene and step stream. */
+/** Connect to the bridge and record the scene, run status and step stream. */
 export function useBridge(url: string = BRIDGE_URL): BridgeState {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [error, setError] = useState<string | null>(null);
   const [scene, setScene] = useState<NetworkScene | null>(null);
   const [sceneError, setSceneError] = useState<string | null>(null);
   const [frames, setFrames] = useState<Snapshot[]>([]);
+  const [run, setRun] = useState<BridgeRunStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -228,9 +290,11 @@ export function useBridge(url: string = BRIDGE_URL): BridgeState {
     setScene(null);
     setSceneError(null);
     setFrames([]);
+    setRun(null);
     return connectBridge(url, {
       onStatus: setStatus,
       onError: setError,
+      onRunStatus: setRun,
       onScene: (netXml) => {
         try {
           setScene(parseNetXml(netXml));
@@ -253,5 +317,5 @@ export function useBridge(url: string = BRIDGE_URL): BridgeState {
 
   const reconnect = useCallback(() => setAttempt((current) => current + 1), []);
 
-  return { status, error, scene, sceneError, frames, endpoint: url, reconnect };
+  return { status, error, scene, sceneError, frames, run, endpoint: url, reconnect };
 }
