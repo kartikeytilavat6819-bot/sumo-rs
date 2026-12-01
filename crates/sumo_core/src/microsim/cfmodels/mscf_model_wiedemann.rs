@@ -303,7 +303,7 @@ impl MSCFModel_Wiedemann {
         gap2pred: f64,
         predSpeed: f64,
     ) -> Option<f64> {
-        self.vissimBehavior.as_ref()?;
+        let behavior = self.vissimBehavior.as_ref()?;
         let dt = ts();
         let safe_gap = self.vissim_secure_gap(veh.get_speed());
 
@@ -321,7 +321,7 @@ impl MSCFModel_Wiedemann {
 
         let inputs = vissim_w74::step::StepInputs {
             behavior_flag: true,
-            vehicle_params: (0.5, 0.5),
+            vehicle_params: (behavior.ax, behavior.const_term),
             state,
             value_callback: |_| safe_gap,
             callback_context: 0.0,
