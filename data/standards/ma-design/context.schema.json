@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumo-rs.local/standards/ma-design/context.schema.json",
+  "title": "Massachusetts design rule evaluation context",
+  "description": "Inputs read by data/standards/ma-design/profile.json. Units are US customary: feet, miles per hour, vehicles per day, minutes, counts. Every field is optional; a rule whose inputs are absent reports not_evaluated rather than a pass.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "project": {
+      "type": "object",
+      "description": "Deliverable scope and process state.",
+      "properties": {
+        "is_bridge": { "type": "boolean", "description": "Project reconstructs or replaces a bridge." },
+        "is_side_street": { "type": "boolean", "description": "Work occurs on a side street connecting to the mainline project." },
+        "classification": { "enum": ["major", "minor", "maintenance"], "description": "PDDG project scale: major capital work, small capital work, or maintenance only." },
+        "design_year": { "type": "integer", "description": "Planning horizon year used for demand forecasts." },
+        "completion_year": { "type": "integer", "description": "Expected facility completion year." },
+        "design_horizon_years": { "type": "number", "description": "Derived: design_year - completion_year." },
+        "transit_owner_review_completed": { "type": "boolean", "description": "25 percent plans sent to the RTA/MBTA service owner and owner invited to scoping." },
+        "provides_ped_facility_to_limit_of_work": { "type": "boolean", "description": "Derived: sidewalk reaches the project limit of work on the side street." },
+        "provides_bike_facility_to_limit_of_work": { "type": "boolean", "description": "Derived: bicycle facility reaches the project limit of work on the side street." }
+      }
+    },
+    "area": {
+      "type": "object",
+      "description": "PDDG Chapter 3 land-use context (Tables 3-1 to 3-3).",
+      "properties": {
+        "type": {
+          "enum": [
+            "rural_natural",
+            "rural_village",
+            "rural_developed",
+            "suburban_low_density",
+            "suburban_high_density",
+            "suburban_town_center",
+            "urban_park",
+            "urban_residential",
+            "cbd"
+          ],
+          "description": "Selected PDDG area type."
+        },
+        "is_urbanized": {
+          "type": "boolean",
+          "description": "Inside a census urbanized area or urban cluster per the current MassDOT Urban Boundaries map. Distinct from PDDG area type: a rural village inside an urban cluster is both."
+        }
+      }
+    },
+    "roadway": {
+      "type": "object",
+      "description": "PDDG Chapter 3 roadway type and demand controls.",
+      "properties": {
+        "type": {
+          "enum": ["freeway", "major_arterial", "minor_arterial", "major_collector", "minor_collector", "local", "parkway"],
+          "description": "Selected PDDG roadway type. 'local' is the exemption trigger in E-20-001."
+        },
+        "pedestrians_legally_allowed": { "type": "boolean" },
+        "bicyclists_legally_allowed": { "type": "boolean" },
+        "posted_speed_mph": { "type": "number", "description": "Posted or statutory speed limit." },
+        "aadt_vpd": { "type": "number", "description": "Average annual daily traffic, all vehicles, vehicles per day." },
+        "max_lanes_per_direction": { "type": "integer", "description": "Highest number of through travel lanes in one direction on the roadway." },
+        "travel_directions": { "type": "integer", "description": "Number of directions carrying motor vehicle travel." },
+        "directions_without_bike_service": { "type": "integer", "description": "Derived: travel directions with no bicycle facility serving them." },
+        "high_potential_walkable_trips": { "type": "boolean", "description": "Mapped as High Potential for Walkable Trips in the Massachusetts Pedestrian Transportation Plan." },
+        "high_potential_everyday_biking": { "type": "boolean", "description": "Mapped as High Potential for Everyday Biking in the Massachusetts Bicycle Transportation Plan." }
+      }
+    },
+    "intersection": {
+      "type": "object",
+      "description": "Intersection-level inputs from PDDG Chapter 6.",
+      "properties": {
+        "signalized": { "type": "boolean" },
+        "stop_controlled": { "type": "boolean", "description": "Stop control on the approach being evaluated." },
+        "uncontrolled": { "type": "boolean", "description": "No stop, yield, or signal control on the approach being evaluated." },
+        "existing_crosswalk": { "type": "boolean" },
+        "crosswalk_marked": { "type": "boolean" },
+        "marked_crosswalk_present": { "type": "boolean", "description": "Derived after the design: a marked crosswalk exists on the leg being evaluated." },
+        "unmarked_signalized_legs_count": { "type": "integer", "description": "Derived: signalized legs with sidewalks but no marked crosswalk." },
+        "max_lanes_per_direction": { "type": "integer", "description": "Highest number of travel lanes in one direction on any approach." },
+        "controlled_crossing_closed": { "type": "boolean", "description": "A crossing is closed or prohibited by design." },
+        "nearest_alternative_crossing_ft": { "type": "number", "description": "Distance to the nearest remaining legal crossing." },
+        "crossing_refuge_present": { "type": "boolean", "description": "A raised median or island lets a pedestrian cross one direction at a time." },
+        "stop_line_setback_ft": { "type": "number", "description": "Derived: gap between the outer crosswalk edge and the nearest stop bar edge." }
+      }
+    },
+    "cross_section": {
+      "type": "object",
+      "properties": {
+        "sidewalk": {
+          "type": "object",
+          "properties": {
+            "present_left": { "type": "boolean" },
+            "present_right": { "type": "boolean" },
+            "clear_width_ft": { "type": "number", "description": "Clear width excluding curb and buffer. Rules that cite exclusivity report not_evaluated if the width is ambiguous." },
+            "measured_including_curb": { "type": "boolean", "description": "True when the reported width includes the curb (legacy 2006 measurement convention)." },
+            "buffered": { "type": "boolean", "description": "A landscape or parking buffer separates the walkway from moving traffic." },
+            "adjoining_land_use": { "enum": ["residential", "commercial", "industrial", "institutional", "other"] },
+            "obstructed": { "type": "boolean", "description": "A fixed object locally narrows the walkway." },
+            "clear_width_at_obstruction_ft": { "type": "number" },
+            "exists_within_1500ft": { "type": "boolean", "description": "A pedestrian facility already exists within 1500 ft of the project limits on the side street." }
+          }
+        },
+        "bike": {
+          "type": "object",
+          "properties": {
+            "facility_type": {
+              "enum": ["shared_use_path", "side_path", "separated_bike_lane", "buffered_bike_lane", "bike_lane", "paved_shoulder", "none"],
+              "description": "Highest-order bicycle facility provided on the segment. 'none' means mixed traffic only."
+            },
+            "width_ft": { "type": "number", "description": "Usable width excluding buffer for separated and buffered bike lanes." },
+            "two_way": { "type": "boolean", "description": "Facility carries both directions (applies to separated bike lanes)." },
+            "buffer_width_ft": { "type": "number" },
+            "adjacent_to_parking": { "type": "boolean", "description": "Curbside parking, a vertical curb, or a guardrail borders the lane." },
+            "speed_limit_mph": { "type": "number", "description": "Speed limit at the facility, used by the legacy 2006 rule." },
+            "heavy_vehicles_per_hour": { "type": "number", "description": "Trucks and buses per hour, used by the legacy 2006 rule." },
+            "exists_within_1500ft": { "type": "boolean", "description": "A bicycle facility already exists within 1500 ft of the project limits on the side street." }
+          }
+        },
+        "shoulder": {
+          "type": "object",
+          "properties": {
+            "width_ft": { "type": "number" },
+            "used_for_bike_or_ped": { "type": "boolean", "description": "Shoulder is credited as bicycle or pedestrian accommodation." }
+          }
+        },
+        "curb_ramp": {
+          "type": "object",
+          "properties": {
+            "type": { "enum": ["perpendicular", "parallel", "apex", "none"] },
+            "landing_depth_ft": { "type": "number", "description": "Level landing depth at the bottom of the ramp." }
+          }
+        }
+      }
+    },
+    "transit": {
+      "type": "object",
+      "description": "Transit inputs from E-20-001 and PDDG Chapters 3 and 6.",
+      "properties": {
+        "in_service_district": { "type": "boolean", "description": "Inside an RTA or MBTA service district." },
+        "route_exists": { "type": "boolean", "description": "An existing or proposed fixed-route transit service uses the corridor." },
+        "route_headway_min": { "type": "number", "description": "Peak headway in minutes." },
+        "priority_treatment": { "type": "boolean", "description": "A queue jump, transit signal priority, or exclusive transit lane is provided." },
+        "parking_prohibited_from_corner_ft": { "type": "number", "description": "Length of parking restriction measured from the beginning of the pavement corner radius." },
+        "stop": {
+          "type": "object",
+          "properties": {
+            "exists": { "type": "boolean", "description": "An existing or proposed transit stop lies within the project limits." },
+            "at_intersection": { "type": "boolean" },
+            "location": { "enum": ["near_side", "far_side", "mid_block"] },
+            "boardings_per_day": { "type": "number" },
+            "shelter_or_bench": { "type": "boolean" },
+            "curb_length_unencumbered_ft": { "type": "number", "description": "Curb length free of parking available to the bus." },
+            "offset_from_pavement_corner_ft": { "type": "number", "description": "Distance from the beginning of the pavement corner radius to the loading area." },
+            "accessible_pad_width_ft": { "type": "number", "description": "Level pad dimension parallel to the curb." },
+            "accessible_pad_depth_ft": { "type": "number", "description": "Level pad dimension measured from the curb." },
+            "nearest_accessible_crossing_distance_ft": { "type": "number", "description": "Distance from the stop to the nearest accessible crossing of the roadway." }
+          }
+        }
+      }
+    },
+    "traffic": {
+      "type": "object",
+      "properties": {
+        "design_hour_volume": { "type": "number", "description": "Design hourly volume in vehicles per hour." }
+      }
+    }
+  }
+}

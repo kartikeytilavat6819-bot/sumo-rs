@@ -1,0 +1,914 @@
+{
+  "schema_version": 1,
+  "id": "ma-design",
+  "name": "Massachusetts geometric design rules (E-20-001 and PDDG)",
+  "jurisdiction": "US-MA",
+  "version": "2026-11-30",
+  "sources": [
+    {
+      "id": "massdot-e-20-001",
+      "publisher": "MassDOT Highway Division",
+      "title": "Engineering Directive E-20-001: Controlling Criteria and Design Justification Process for MassDOT Highway Division Projects",
+      "version": { "edition": "E-20-001", "revision": "issued 2020-01-02", "effective_on": "2020-01-02" },
+      "url": "https://www.mass.gov/doc/controlling-criteria-and-design-justification-process-for-massdot-highway-division-projects-e/download"
+    },
+    {
+      "id": "massdot-pddg-ch3",
+      "publisher": "MassDOT Highway Division",
+      "title": "Project Development and Design Guide, Chapter 3: Basic Design Controls",
+      "version": { "edition": "2025", "revision": "web edition retrieved 2026-11-30" },
+      "url": "https://www.mass.gov/info-details/pddg-chapter-3-basic-design-controls"
+    },
+    {
+      "id": "massdot-pddg-ch6",
+      "publisher": "MassDOT Highway Division",
+      "title": "Project Development and Design Guide, Chapter 6: Intersections",
+      "version": { "edition": "2025", "revision": "web edition retrieved 2026-11-30" },
+      "url": "https://www.mass.gov/info-details/pddg-chapter-6-intersections"
+    },
+    {
+      "id": "massdot-pddg-ch5-2006",
+      "publisher": "MassDOT Highway Division",
+      "title": "Project Development and Design Guide, Chapter 5: Cross-Section and Roadside Elements (2006 Edition)",
+      "version": { "edition": "2006", "revision": "legacy: superseded by current PDDG Chapter 5" },
+      "url": "https://www.mass.gov/info-details/pddg-chapter-5-cross-section-roadside-elements"
+    }
+  ],
+  "rules": [
+    {
+      "id": "MA-PED-001",
+      "title": "Pedestrian facilities on both sides in urbanized areas, urban clusters, and rural villages",
+      "requirement": "Provide a pedestrian facility on both sides of the roadway within an urbanized area, an urban cluster, or a rural village where pedestrians are legally permitted.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Requirements (p. 7)", "locator": "bullet 1" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "roadway.pedestrians_legally_allowed", "operator": "eq", "value": true },
+          {
+            "kind": "any",
+            "predicates": [
+              { "kind": "compare", "field": "area.is_urbanized", "operator": "eq", "value": true },
+              { "kind": "compare", "field": "area.type", "operator": "eq", "value": "rural_village" }
+            ]
+          }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "all",
+          "predicates": [
+            { "kind": "compare", "field": "cross_section.sidewalk.present_left", "operator": "eq", "value": true },
+            { "kind": "compare", "field": "cross_section.sidewalk.present_right", "operator": "eq", "value": true }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-PED-002",
+      "title": "Pedestrian facilities on both sides of bridge projects",
+      "requirement": "Provide a pedestrian facility on both sides of a bridge project, including the roadway underneath the bridge, where pedestrians are legally permitted.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Requirements (p. 7)", "locator": "bullet 2" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "project.is_bridge", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "roadway.pedestrians_legally_allowed", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "all",
+          "predicates": [
+            { "kind": "compare", "field": "cross_section.sidewalk.present_left", "operator": "eq", "value": true },
+            { "kind": "compare", "field": "cross_section.sidewalk.present_right", "operator": "eq", "value": true }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-PED-003",
+      "title": "Pedestrian facilities on both sides where walkable trips are expected",
+      "requirement": "Provide a pedestrian facility on both sides of roadways mapped with a High Potential for Walkable Trips in the Massachusetts Pedestrian Transportation Plan.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Requirements (p. 7)", "locator": "bullet 3" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "roadway.high_potential_walkable_trips", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "all",
+          "predicates": [
+            { "kind": "compare", "field": "cross_section.sidewalk.present_left", "operator": "eq", "value": true },
+            { "kind": "compare", "field": "cross_section.sidewalk.present_right", "operator": "eq", "value": true }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-PED-004",
+      "title": "Minimum clear pedestrian facility width of 5 feet",
+      "requirement": "The pedestrian facility has a clear width of at least 5 feet, measured exclusive of the curb and any buffer.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Requirements (p. 7)", "locator": "minimum width paragraph" },
+      "severity": "error",
+      "applicability": {
+        "kind": "any",
+        "predicates": [
+          { "kind": "compare", "field": "cross_section.sidewalk.present_left", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "cross_section.sidewalk.present_right", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.sidewalk.clear_width_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-PED-005",
+      "title": "Pedestrian width excludes bicycle travel width",
+      "requirement": "Confirm that the pedestrian facility width excludes any width intended for bicycle travel. Shared-use paths and side paths are the only facilities permitted to combine both movements in one width.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Requirements (p. 7)", "locator": "minimum width paragraph" },
+      "severity": "error",
+      "applicability": {
+        "kind": "any",
+        "predicates": [
+          { "kind": "compare", "field": "cross_section.sidewalk.present_left", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "cross_section.sidewalk.present_right", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "manual",
+        "reason": "Verify the reported clear width excludes curb, buffer, and any bicycle travel width; only shared-use paths and side paths may share one width."
+      }
+    },
+    {
+      "id": "MA-PED-006",
+      "title": "Marked crosswalks on every leg of a signalized intersection",
+      "requirement": "Mark the crosswalk on every leg of a signalized intersection where sidewalks exist or are proposed.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Requirements (p. 7)", "locator": "marked crosswalk paragraph" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "intersection.signalized", "operator": "eq", "value": true },
+          {
+            "kind": "any",
+            "predicates": [
+              { "kind": "compare", "field": "cross_section.sidewalk.present_left", "operator": "eq", "value": true },
+              { "kind": "compare", "field": "cross_section.sidewalk.present_right", "operator": "eq", "value": true }
+            ]
+          }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "intersection.unmarked_signalized_legs_count", "operator": "eq", "value": 0 }
+      }
+    },
+    {
+      "id": "MA-PED-007",
+      "title": "Existing crosswalks remain marked",
+      "requirement": "Mark crosswalks that already exist at the project location, whether or not sidewalks exist on either side.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Requirements (p. 7)", "locator": "existing crosswalk paragraph" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "intersection.existing_crosswalk", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "intersection.crosswalk_marked", "operator": "eq", "value": true }
+      }
+    },
+    {
+      "id": "MA-PED-008",
+      "title": "Side street pedestrian continuity within 1500 feet",
+      "requirement": "Where pedestrian facilities exist within 1500 feet of the project limits on a side street, continue a pedestrian facility along the side street to the limit of work.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Pedestrian Facilities - Exhibit 3 note and Figure 1 (pp. 4, 11)", "locator": "1500 ft continuity rule" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "project.is_side_street", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "cross_section.sidewalk.exists_within_1500ft", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "project.provides_ped_facility_to_limit_of_work", "operator": "eq", "value": true }
+      }
+    },
+    {
+      "id": "MA-PED-009",
+      "title": "Parallel curb ramp landing of at least 5 feet",
+      "requirement": "A parallel curb ramp provides a level landing of at least 5 feet at the bottom between the two transition ramps.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Pedestrian Curb Ramps - Parallel", "locator": "landing requirement" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.curb_ramp.type", "operator": "eq", "value": "parallel"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.curb_ramp.landing_depth_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-PED-010",
+      "title": "Apex curb ramp landing of at least 4 feet",
+      "requirement": "An apex curb ramp provides a 4-foot level landing at street level, located within the marked crosswalk.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Pedestrian Curb Ramps - Apex", "locator": "landing requirement" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.curb_ramp.type", "operator": "eq", "value": "apex"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.curb_ramp.landing_depth_ft", "operator": "gte", "value": 4.0 }
+      }
+    },
+    {
+      "id": "MA-PED-011",
+      "title": "Stop bar set back at least 4 feet from a marked crosswalk",
+      "requirement": "Provide at least 4 feet between the outer edge of a marked crosswalk and the nearest edge of the stop bar at a signal or stop-controlled approach.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Vehicular Stop and Yield Line Placement", "locator": "4-foot spacing" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "intersection.marked_crosswalk_present", "operator": "eq", "value": true },
+          {
+            "kind": "any",
+            "predicates": [
+              { "kind": "compare", "field": "intersection.signalized", "operator": "eq", "value": true },
+              { "kind": "compare", "field": "intersection.stop_controlled", "operator": "eq", "value": true }
+            ]
+          }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "intersection.stop_line_setback_ft", "operator": "gte", "value": 4.0 }
+      }
+    },
+    {
+      "id": "MA-PED-012",
+      "title": "No marked crossing above 40 mph without a refuge",
+      "requirement": "At an uncontrolled crossing where the speed exceeds 40 mph, mark the crossing only together with a refuge such as a raised median.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Pedestrian Crossings - Crosswalk Pavement Markings", "locator": "uncontrolled crossing above 40 mph" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "intersection.uncontrolled", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "intersection.marked_crosswalk_present", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "roadway.posted_speed_mph", "operator": "gt", "value": 40.0 }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "intersection.crossing_refuge_present", "operator": "eq", "value": true }
+      }
+    },
+    {
+      "id": "MA-PED-013",
+      "title": "Closed crosswalk has an alternative within 45 feet",
+      "requirement": "Do not close a crosswalk at a T or offset intersection unless another crossing is within 45 feet of the closed crosswalk.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Pedestrian Crossing Prohibitions", "locator": "45-foot alternative" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "intersection.controlled_crossing_closed", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "intersection.nearest_alternative_crossing_ft", "operator": "lte", "value": 45.0 }
+      }
+    },
+
+    {
+      "id": "MA-BIKE-001",
+      "title": "Bicycle service for every direction of travel",
+      "requirement": "Provide a bicycle facility that serves each direction of vehicular travel on every roadway where bicycling is legally permitted. Local roadways are excluded.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Requirements (p. 8)", "locator": "first requirement" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "roadway.bicyclists_legally_allowed", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "roadway.directions_without_bike_service", "operator": "eq", "value": 0 }
+      },
+      "exceptions": [
+        { "reason": "Local roadways are excluded from the bicycle-facility requirement.", "when": { "kind": "compare", "field": "roadway.type", "operator": "eq", "value": "local" } }
+      ]
+    },
+    {
+      "id": "MA-BIKE-002",
+      "title": "Separation required at 40 mph or above",
+      "requirement": "Provide a shared-use path, side path, separated bike lane, or buffered bike lane where the posted or statutory speed limit is 40 mph or greater.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Requirements (p. 8)", "locator": "bullet 1" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "roadway.bicyclists_legally_allowed", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "roadway.posted_speed_mph", "operator": "gte", "value": 40.0 }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "in", "field": "cross_section.bike.facility_type", "values": ["shared_use_path", "side_path", "separated_bike_lane", "buffered_bike_lane"] }
+      }
+    },
+    {
+      "id": "MA-BIKE-003",
+      "title": "Separation required at 10,000 vehicles per day or above",
+      "requirement": "Provide a shared-use path, side path, separated bike lane, or buffered bike lane where the volume is 10,000 vehicles per day or greater.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Requirements (p. 8)", "locator": "bullet 2" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "roadway.bicyclists_legally_allowed", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "roadway.aadt_vpd", "operator": "gte", "value": 10000.0 }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "in", "field": "cross_section.bike.facility_type", "values": ["shared_use_path", "side_path", "separated_bike_lane", "buffered_bike_lane"] }
+      }
+    },
+    {
+      "id": "MA-BIKE-004",
+      "title": "Separation required where a roadway has more than one lane per direction",
+      "requirement": "Provide a shared-use path, side path, separated bike lane, or buffered bike lane where a roadway has more than one travel lane in a single direction.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Requirements (p. 8)", "locator": "bullet 3" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "roadway.bicyclists_legally_allowed", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "roadway.max_lanes_per_direction", "operator": "gt", "value": 1.0 }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "in", "field": "cross_section.bike.facility_type", "values": ["shared_use_path", "side_path", "separated_bike_lane", "buffered_bike_lane"] }
+      }
+    },
+    {
+      "id": "MA-BIKE-005",
+      "title": "Separation required at intersections with more than one lane per direction",
+      "requirement": "Provide a shared-use path, side path, separated bike lane, or buffered bike lane at intersections that have more than one travel lane in a single direction.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Requirements (p. 8)", "locator": "bullet 4" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "roadway.bicyclists_legally_allowed", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "intersection.max_lanes_per_direction", "operator": "gt", "value": 1.0 }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "in", "field": "cross_section.bike.facility_type", "values": ["shared_use_path", "side_path", "separated_bike_lane", "buffered_bike_lane"] }
+      }
+    },
+    {
+      "id": "MA-BIKE-006",
+      "title": "Separation required on everyday-biking corridors",
+      "requirement": "Provide a shared-use path, side path, separated bike lane, or buffered bike lane on corridors mapped with a High Potential for Everyday Biking in the Massachusetts Bicycle Transportation Plan.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Requirements (p. 8)", "locator": "bullet 5" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "roadway.high_potential_everyday_biking", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "in", "field": "cross_section.bike.facility_type", "values": ["shared_use_path", "side_path", "separated_bike_lane", "buffered_bike_lane"] }
+      }
+    },
+    {
+      "id": "MA-BIKE-007",
+      "title": "Shared-use path width of at least 10 feet",
+      "requirement": "A shared-use path is at least 10 feet wide.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "Shared-Use Path" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "shared_use_path"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 10.0 }
+      }
+    },
+    {
+      "id": "MA-BIKE-008",
+      "title": "Side path width of at least 10 feet",
+      "requirement": "A side path is at least 10 feet wide.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "Side Path" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "side_path"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 10.0 }
+      }
+    },
+    {
+      "id": "MA-BIKE-009",
+      "title": "One-way separated bike lane width of at least 5 feet",
+      "requirement": "A one-way separated bike lane is at least 5 feet wide, excluding the buffer.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "Separated Bike Lane (one-way), note *" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "separated_bike_lane" },
+          { "kind": "compare", "field": "cross_section.bike.two_way", "operator": "eq", "value": false }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-BIKE-010",
+      "title": "Two-way separated bike lane width of at least 8 feet",
+      "requirement": "A two-way separated bike lane is at least 8 feet wide, excluding the buffer.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "Separated Bike Lane (two-way), note *" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "separated_bike_lane" },
+          { "kind": "compare", "field": "cross_section.bike.two_way", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 8.0 }
+      }
+    },
+    {
+      "id": "MA-BIKE-011",
+      "title": "Buffered bike lane width of at least 5 feet",
+      "requirement": "A buffered bike lane is at least 5 feet wide, excluding the buffer.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "Buffered Bike Lane, note *" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "buffered_bike_lane"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-BIKE-012",
+      "title": "Bike lane width of at least 5 feet",
+      "requirement": "A bike lane is at least 5 feet wide.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "Bike Lane" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "bike_lane"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-BIKE-013",
+      "title": "Paved outside shoulder width of at least 5 feet",
+      "requirement": "A paved outside shoulder used as a bicycle facility is at least 5 feet wide.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "Shoulder" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "paved_shoulder"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-BIKE-014",
+      "title": "Bike lane width excludes the buffer",
+      "requirement": "Confirm that the reported width of a separated, two-way separated, or buffered bike lane excludes the buffer area.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 6 (p. 8)", "locator": "note *" },
+      "severity": "error",
+      "applicability": {
+        "kind": "in", "field": "cross_section.bike.facility_type", "values": ["separated_bike_lane", "buffered_bike_lane"]
+      },
+      "check": {
+        "kind": "manual",
+        "reason": "Verify the reported width excludes the buffer; Exhibit 6 measures these facilities to the edge of the buffer."
+      }
+    },
+    {
+      "id": "MA-BIKE-015",
+      "title": "Side street bicycle continuity within 1500 feet",
+      "requirement": "Where bicycle facilities exist within 1500 feet of the project limits on a side street, continue a bicycle facility along the side street to the limit of work.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Bicycle Facilities - Exhibit 3 note and Figure 2 (pp. 4, 12)", "locator": "1500 ft continuity rule" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "project.is_side_street", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "cross_section.bike.exists_within_1500ft", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "project.provides_bike_facility_to_limit_of_work", "operator": "eq", "value": true }
+      }
+    },
+
+    {
+      "id": "MA-TRANSIT-001",
+      "title": "Transit owner review of 25 percent design plans",
+      "requirement": "Within an RTA or MBTA service district on a corridor with an existing or proposed transit route, send the 25 percent design plans to the transit service owner and invite the owner to planning and scoping meetings.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Transit Provisions - Requirements (p. 9)", "locator": "owner coordination paragraph" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "transit.in_service_district", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "transit.route_exists", "operator": "eq", "value": true },
+          {
+            "kind": "any",
+            "predicates": [
+              { "kind": "compare", "field": "roadway.pedestrians_legally_allowed", "operator": "eq", "value": true },
+              { "kind": "compare", "field": "roadway.bicyclists_legally_allowed", "operator": "eq", "value": true }
+            ]
+          }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "project.transit_owner_review_completed", "operator": "eq", "value": true }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-002",
+      "title": "Accessible pedestrian crossing within 250 feet of a transit stop",
+      "requirement": "Provide a crosswalk or another accessible pedestrian connection between both sides of the roadway within 250 feet of an existing or proposed transit stop.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Transit Provisions - Requirements (p. 9)", "locator": "250-foot access requirement" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "transit.stop.exists", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "transit.stop.nearest_accessible_crossing_distance_ft", "operator": "lte", "value": 250.0 }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-003",
+      "title": "Shelter or bench at stops with 100 or more daily boardings",
+      "requirement": "Provide a shelter or bench at every transit stop with 100 or more boardings per day.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Transit Provisions - Requirements (p. 9)", "locator": "100 boardings requirement" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "transit.stop.boardings_per_day", "operator": "gte", "value": 100.0
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "transit.stop.shelter_or_bench", "operator": "eq", "value": true }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-004",
+      "title": "Transit priority treatment at headways of 15 minutes or less",
+      "requirement": "Provide a transit priority treatment along transit routes that operate at headways of 15 minutes or less.",
+      "citation": { "source_id": "massdot-e-20-001", "section": "Transit Provisions - Requirements (p. 9)", "locator": "headway requirement" },
+      "severity": "error",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "transit.route_exists", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "transit.route_headway_min", "operator": "lte", "value": 15.0 }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "transit.priority_treatment", "operator": "eq", "value": true }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-005",
+      "title": "Accessible bus stop pad of 5 by 8 feet",
+      "requirement": "Provide a level accessible pad of 5 feet parallel to the curb and 8 feet from the curb at a lift-equipped bus stop.",
+      "citation": { "source_id": "massdot-pddg-ch3", "section": "Ch. 3, Public Transit Vehicles and Passengers", "locator": "accessible pad paragraph" },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare", "field": "transit.stop.exists", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "all",
+          "predicates": [
+            { "kind": "compare", "field": "transit.stop.accessible_pad_width_ft", "operator": "gte", "value": 5.0 },
+            { "kind": "compare", "field": "transit.stop.accessible_pad_depth_ft", "operator": "gte", "value": 8.0 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-006",
+      "title": "Bus stop curb space of 65 to 110 feet",
+      "requirement": "A near-side or far-side bus stop has 65 to 110 feet of curb space free of parking.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Transit - Stop Locations", "locator": "curb space" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "transit.stop.exists", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "all",
+          "predicates": [
+            { "kind": "compare", "field": "transit.stop.curb_length_unencumbered_ft", "operator": "gte", "value": 65.0 },
+            { "kind": "compare", "field": "transit.stop.curb_length_unencumbered_ft", "operator": "lte", "value": 110.0 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-007",
+      "title": "Bus loading area at least 20 feet from the pavement corner radius",
+      "requirement": "Keep the designated bus loading area at least 20 feet from the beginning of the pavement corner radius at an intersection stop.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Transit Stop Considerations", "locator": "20-foot setback" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "transit.stop.exists", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "transit.stop.at_intersection", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "transit.stop.offset_from_pavement_corner_ft", "operator": "gte", "value": 20.0 }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-008",
+      "title": "Parking restricted for 60 feet from the pavement corner radius",
+      "requirement": "Restrict parking for 60 feet from the beginning of the pavement corner radius at an intersection bus stop.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Transit Stop Considerations", "locator": "60-foot parking restriction" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "transit.stop.exists", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "transit.stop.at_intersection", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "transit.parking_prohibited_from_corner_ft", "operator": "gte", "value": 60.0 }
+      }
+    },
+    {
+      "id": "MA-TRANSIT-009",
+      "title": "Far-side stop preferred at signalized intersections",
+      "requirement": "Prefer a far-side stop over a near-side stop at a signalized intersection.",
+      "citation": { "source_id": "massdot-pddg-ch6", "section": "Ch. 6, Transit Stop Considerations", "locator": "far-side preference" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "transit.stop.exists", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "transit.stop.at_intersection", "operator": "eq", "value": true },
+          { "kind": "compare", "field": "intersection.signalized", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "transit.stop.location", "operator": "eq", "value": "far_side" }
+      }
+    },
+
+    {
+      "id": "MA-LEG-001",
+      "title": "Legacy: 5.5 foot sidewalk when width includes the curb",
+      "requirement": "Legacy 2006 guidance (superseded): where sidewalk width is measured including the curb, the minimum is 5.5 feet.",
+      "citation": { "source_id": "massdot-pddg-ch5-2006", "section": "Ch. 5 (2006), Sidewalks - Dimensions and Clear Width", "locator": "measurement note" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "cross_section.sidewalk.measured_including_curb", "operator": "eq", "value": true },
+          {
+            "kind": "any",
+            "predicates": [
+              { "kind": "compare", "field": "cross_section.sidewalk.present_left", "operator": "eq", "value": true },
+              { "kind": "compare", "field": "cross_section.sidewalk.present_right", "operator": "eq", "value": true }
+            ]
+          }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.sidewalk.clear_width_ft", "operator": "gte", "value": 5.5 }
+      }
+    },
+    {
+      "id": "MA-LEG-002",
+      "title": "Legacy: 3 foot clear width to bypass an obstruction",
+      "requirement": "Legacy 2006 guidance (superseded): a 3-foot clear width plus the curb width is sufficient to bypass occasional obstructions.",
+      "citation": { "source_id": "massdot-pddg-ch5-2006", "section": "Ch. 5 (2006), Sidewalks - Dimensions and Clear Width", "locator": "obstruction note" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.sidewalk.obstructed", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.sidewalk.clear_width_at_obstruction_ft", "operator": "gte", "value": 3.0 }
+      }
+    },
+    {
+      "id": "MA-LEG-003",
+      "title": "Legacy: 6 or 8 foot unbuffered curb-attached sidewalk",
+      "requirement": "Legacy 2006 guidance (superseded): an unbuffered curb-attached sidewalk is desirably 6 feet wide in residential areas and 8 feet wide in commercial areas.",
+      "citation": { "source_id": "massdot-pddg-ch5-2006", "section": "Ch. 5 (2006), Sidewalks - Dimensions and Clear Width", "locator": "desirable total width" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.sidewalk.buffered", "operator": "eq", "value": false
+      },
+      "exceptions": [
+        { "reason": "The desirable-width guidance applies only to residential and commercial land uses.", "when": { "kind": "not", "predicate": { "kind": "in", "field": "cross_section.sidewalk.adjoining_land_use", "values": ["residential", "commercial"] } } }
+      ],
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "any",
+          "predicates": [
+            {
+              "kind": "all",
+              "predicates": [
+                { "kind": "compare", "field": "cross_section.sidewalk.adjoining_land_use", "operator": "eq", "value": "residential" },
+                { "kind": "compare", "field": "cross_section.sidewalk.clear_width_ft", "operator": "gte", "value": 6.0 }
+              ]
+            },
+            {
+              "kind": "all",
+              "predicates": [
+                { "kind": "compare", "field": "cross_section.sidewalk.adjoining_land_use", "operator": "eq", "value": "commercial" },
+                { "kind": "compare", "field": "cross_section.sidewalk.clear_width_ft", "operator": "gte", "value": 8.0 }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-LEG-004",
+      "title": "Legacy: 4 foot bike lane at the edge of pavement",
+      "requirement": "Legacy 2006 guidance (superseded): the minimum bike lane width is 4 feet where the lane is adjacent to the edge of pavement.",
+      "citation": { "source_id": "massdot-pddg-ch5-2006", "section": "Ch. 5 (2006), Bicycle Lanes - Dimensions and Clear Width", "locator": "minimum width" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "bike_lane"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 4.0 }
+      }
+    },
+    {
+      "id": "MA-LEG-005",
+      "title": "Legacy: 5 foot bike lane beside parking, curb, or guardrail",
+      "requirement": "Legacy 2006 guidance (superseded): a 5-foot bike lane is preferred where the lane is adjacent to curbside parking, a vertical curb, or a guardrail.",
+      "citation": { "source_id": "massdot-pddg-ch5-2006", "section": "Ch. 5 (2006), Bicycle Lanes - Dimensions and Clear Width", "locator": "5-foot preference" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "bike_lane" },
+          { "kind": "compare", "field": "cross_section.bike.adjacent_to_parking", "operator": "eq", "value": true }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-LEG-006",
+      "title": "Legacy: 5 foot bike lane at high speed or heavy-vehicle volume",
+      "requirement": "Legacy 2006 guidance (superseded): the minimum bike lane width is 5 feet where speeds are 50 mph or more, or where 30 or more heavy vehicles use the road per hour.",
+      "citation": { "source_id": "massdot-pddg-ch5-2006", "section": "Ch. 5 (2006), Bicycle Lanes - Dimensions and Clear Width", "locator": "high speed and heavy vehicle note" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "all",
+        "predicates": [
+          { "kind": "compare", "field": "cross_section.bike.facility_type", "operator": "eq", "value": "bike_lane" },
+          {
+            "kind": "any",
+            "predicates": [
+              { "kind": "compare", "field": "cross_section.bike.speed_limit_mph", "operator": "gte", "value": 50.0 },
+              { "kind": "compare", "field": "cross_section.bike.heavy_vehicles_per_hour", "operator": "gte", "value": 30.0 }
+            ]
+          }
+        ]
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.bike.width_ft", "operator": "gte", "value": 5.0 }
+      }
+    },
+    {
+      "id": "MA-LEG-007",
+      "title": "Legacy: 4 foot shoulder for bicycle or pedestrian use",
+      "requirement": "Legacy 2006 guidance (superseded): a shoulder provided for bicycle or pedestrian accommodation is at least 4 feet wide.",
+      "citation": { "source_id": "massdot-pddg-ch5-2006", "section": "Ch. 5 (2006), Exhibit 5-11 - Minimum Shoulder Width", "locator": "Bicycle and Pedestrian Use row" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "cross_section.shoulder.used_for_bike_or_ped", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": { "kind": "compare", "field": "cross_section.shoulder.width_ft", "operator": "gte", "value": 4.0 }
+      }
+    },
+
+    {
+      "id": "MA-CTX-001",
+      "title": "Required design-context inputs are recorded",
+      "requirement": "Record the design controls the PDDG requires before evaluating geometric compliance: area type, roadway type, speed, volume, design year, and design-hour volume.",
+      "citation": { "source_id": "massdot-pddg-ch3", "section": "Ch. 3, Basic Design Controls", "locator": "Area Types, Roadway Types, Transportation Demand" },
+      "severity": "warning",
+      "applicability": { "kind": "always" },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "all",
+          "predicates": [
+            { "kind": "exists", "field": "area.type" },
+            { "kind": "exists", "field": "roadway.type" },
+            { "kind": "exists", "field": "roadway.posted_speed_mph" },
+            { "kind": "exists", "field": "roadway.aadt_vpd" },
+            { "kind": "exists", "field": "project.design_year" },
+            { "kind": "exists", "field": "traffic.design_hour_volume" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-CTX-002",
+      "title": "Design horizon of 15 to 25 years for major projects",
+      "requirement": "For a major project, forecast demand to a design year 15 to 25 years beyond expected completion; 20 years is the usual choice.",
+      "citation": { "source_id": "massdot-pddg-ch3", "section": "Ch. 3, Transportation Demand - Design Year", "locator": "15- to 25-year range" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "project.classification", "operator": "eq", "value": "major"
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "all",
+          "predicates": [
+            { "kind": "compare", "field": "project.design_horizon_years", "operator": "gte", "value": 15.0 },
+            { "kind": "compare", "field": "project.design_horizon_years", "operator": "lte", "value": 25.0 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "MA-CTX-003",
+      "title": "Design-hour volume basis matches the area type",
+      "requirement": "Confirm the design-hour ranking used for the forecast: typically the 30th or 50th highest hour in rural areas and the 100th highest hour in urban areas.",
+      "citation": { "source_id": "massdot-pddg-ch3", "section": "Ch. 3, Transportation Demand - Motor Vehicle Design Volumes", "locator": "design hour ranking" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "area.is_urbanized", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "manual",
+        "reason": "Confirm the design-hour volume is the 100th highest hour for urban areas or the 30th/50th highest hour for rural areas, and that it is not a cherry-picked worst case."
+      }
+    },
+    {
+      "id": "MA-CTX-004",
+      "title": "Transit forecasts include agency expansion plans",
+      "requirement": "Include transit agency service expansion plans, such as the MBTA Bus Network Redesign, when forecasting transit frequency and volume for the design year.",
+      "citation": { "source_id": "massdot-pddg-ch3", "section": "Ch. 3, Transportation Demand - Transit Frequency and Volume", "locator": "expansion plans" },
+      "severity": "warning",
+      "applicability": {
+        "kind": "compare", "field": "transit.route_exists", "operator": "eq", "value": true
+      },
+      "check": {
+        "kind": "manual",
+        "reason": "Confirm future transit frequency reflects the serving agency's adopted expansion or redesign plans, not only current service."
+      }
+    }
+  ]
+}
