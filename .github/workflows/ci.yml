@@ -18,3 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python -m unittest discover -s tools/oracle -p 'test_*.py'
+
+  product:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p sumo -p netconvert
+        env:
+          CARGO_BUILD_JOBS: 2
+      - run: python -m unittest discover -s tests/product -t tests/product -v
