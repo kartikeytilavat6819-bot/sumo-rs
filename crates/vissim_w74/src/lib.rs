@@ -18,6 +18,7 @@ pub mod action;
 pub mod closing_threshold;
 pub mod comfort_gap;
 pub mod desired_distance;
+pub mod gap_real;
 pub mod platoon;
 pub mod slot13;
 pub mod state_extract;

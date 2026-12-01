@@ -11,6 +11,9 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x180043780` | `CWiedemann74InteractionModel::GetW74axAddInternal` | `get_w74_ax_add_internal` |
 | `0x180042d40` | W74 slot 1 state extraction | `state_extract::extract_state_1` |
 | `0x180042e40` | W74 slot 2 state extraction | `state_extract::extract_state_2` |
+| `0x1800437e0` | standstill/gap distance | `gap_real::standstill_gap_distance` |
+| `0x18003fc60` | relative distance | `gap_real::relative_distance` |
+| `0x180043990` | four-double gap filler | `gap_real::fill_four` |
 | `0x180043190` | six-double W74 state filler | `state_fill::fill_six_double_state` |
 | `0x1800433a0` | W74 slot 13 dispatcher (codes 3/4) | `slot13::slot13` |
 | composition | one W74 acceleration step | `step::step` |
