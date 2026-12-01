@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Editable 3D road cross-section prototype for SUMOLab." />
+    <title>SUMOLab · Road cross-section</title>
+  </head>
+  <body>
+    <main id="app">
+      <aside class="panel" aria-label="Cross-section editor">
+        <header class="panel-header">
+          <p class="eyebrow">SUMOLab / P09</p>
+          <h1>Road cross-section</h1>
+          <p class="intro">Edit the section and inspect the generated 3D road segment.</p>
+        </header>
+
+        <section class="model-summary" aria-label="Model summary">
+          <div><span>Total width</span><strong id="total-width">—</strong></div>
+          <div><span>Travel lanes</span><strong id="travel-lanes">—</strong></div>
+          <div><span>Bike lanes</span><strong id="bike-lanes">—</strong></div>
+        </section>
+
+        <section class="editor-section" aria-labelledby="segment-heading">
+          <div class="section-heading">
+            <h2 id="segment-heading">Segment</h2>
+            <span>metres</span>
+          </div>
+          <label class="field" for="segment-length">
+            <span>Length</span>
+            <input id="segment-length" type="number" min="10" max="500" step="1" value="60" />
+          </label>
+        </section>
+
+        <section class="editor-section components-section" aria-labelledby="components-heading">
+          <div class="section-heading">
+            <h2 id="components-heading">Cross-section</h2>
+            <span>left → right</span>
+          </div>
+          <div id="component-list" class="component-list"></div>
+          <div class="add-component">
+            <label class="sr-only" for="add-kind">Component type to add</label>
+            <select id="add-kind">
+              <option value="travel-lane">Travel lane</option>
+              <option value="bike-lane">Bike lane</option>
+              <option value="buffer">Buffer</option>
+              <option value="parking">Parking</option>
+              <option value="median">Median</option>
+              <option value="sidewalk">Sidewalk</option>
+            </select>
+            <button id="add-component" class="button secondary" type="button">Add</button>
+          </div>
+        </section>
+
+        <div class="panel-actions">
+          <button id="reset-model" class="button secondary" type="button">Reset example</button>
+          <span id="status" class="status" role="status" aria-live="polite"></span>
+        </div>
+      </aside>
+
+      <section class="viewport" aria-label="3D road preview">
+        <div id="scene" class="scene"></div>
+        <div class="scene-toolbar" aria-label="Camera controls">
+          <button class="button camera-button" type="button" data-view="perspective">Perspective</button>
+          <button class="button camera-button" type="button" data-view="top">Top</button>
+        </div>
+        <div class="scene-help">Drag to orbit · scroll to zoom · right-drag to pan</div>
+        <div class="axis-key" aria-hidden="true">
+          <span class="axis-x">X width</span>
+          <span class="axis-y">Y elevation</span>
+          <span class="axis-z">Z length</span>
+        </div>
+      </section>
+    </main>
+    <noscript>This prototype requires JavaScript and WebGL.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
