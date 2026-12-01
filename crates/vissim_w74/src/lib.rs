@@ -22,6 +22,7 @@ pub mod platoon;
 pub mod slot13;
 pub mod state_extract;
 pub mod state_fill;
+pub mod step;
 pub mod thresholds;
 
 /// Model ids stored in `CDrivingBehavior + 0x30`.
