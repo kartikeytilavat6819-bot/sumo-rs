@@ -37,3 +37,18 @@ export interface ScenarioPreset {
   metrics: ScenarioMetrics;
   series: MetricPoint[];
 }
+
+/** Bridge/frame contract shared with tests/product. */
+export interface VehiclePose {
+  x: number;
+  z: number;
+  rotationY: number;
+}
+
+export type SignalColor = 'green' | 'amber' | 'red';
+
+export interface SignalState {
+  ns: SignalColor;
+  ew: SignalColor;
+  label: string;
+}
