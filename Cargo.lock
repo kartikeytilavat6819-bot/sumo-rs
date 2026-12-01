@@ -233,6 +233,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "standards_adapter"
+version = "0.1.0"
+dependencies = [
+ "scenario",
+ "serde",
+ "serde_json",
+ "standards",
+]
+
+[[package]]
 name = "sumo"
 version = "0.1.0"
 dependencies = [

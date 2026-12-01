@@ -99,6 +99,13 @@ pub enum Predicate {
         operator: ComparisonOperator,
         value: Value,
     },
+    /// Compare one context field against another, for rules such as
+    /// "the dwell zone is at least one bus length".
+    CompareFields {
+        field: String,
+        operator: ComparisonOperator,
+        other_field: String,
+    },
     In {
         field: String,
         values: Vec<Value>,

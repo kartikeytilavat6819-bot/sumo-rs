@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "id": "ma-intersection",
+  "revision": 1,
+  "name": "Sample Massachusetts signalized intersection",
+  "road": {
+    "nodes": [
+      {"id": "west", "position": {"x": 0.0, "y": 0.0, "z": 0.0}},
+      {"id": "center", "position": {"x": 100.0, "y": 0.0, "z": 0.0}},
+      {"id": "east", "position": {"x": 200.0, "y": 0.0, "z": 0.0}}
+    ],
+    "edges": [
+      {
+        "id": "in",
+        "from_node": "west",
+        "to_node": "center",
+        "geometry": [{"x": 0.0, "y": 0.0, "z": 0.0}, {"x": 100.0, "y": 0.0, "z": 0.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "car", "use": "general", "direction": "forward", "width_m": 3.5},
+          {"id": "bus", "use": "bus", "direction": "forward", "width_m": 3.3},
+          {"id": "bike", "use": "bicycle", "direction": "forward", "width_m": 2.0}
+        ]
+      }
+    ]
+  },
+  "demand": {
+    "flows": [
+      {"id": "commuters", "origin_edge": "in", "destination_edge": "in", "vehicle_type": "passenger", "count": 10, "start_s": 0.0, "interval_s": 5.0},
+      {"id": "bikes", "origin_edge": "in", "destination_edge": "in", "vehicle_type": "bicycle", "count": 5, "start_s": 0.0, "interval_s": 10.0}
+    ]
+  },
+  "signals": {
+    "plans": [
+      {
+        "id": "center-signal",
+        "node_id": "center",
+        "offset_s": 0.0,
+        "phases": [
+          {"name": "green", "duration_s": 30.0, "movements": []}
+        ]
+      }
+    ]
+  },
+  "transit": {
+    "stops": [
+      {"id": "stop-a", "name": "Stop A", "edge_id": "in", "position_m": 40.0, "length_m": 20.0, "accessible": true}
+    ],
+    "lines": [
+      {"id": "bus-a", "name": "Bus A", "route_edge_ids": ["in"], "stops": [{"stop_id": "stop-a", "dwell_time_s": 15.0}]}
+    ]
+  },
+  "simulation": {"begin_s": 0.0, "end_s": 600.0, "step_s": 0.1, "random_seed": 42}
+}
