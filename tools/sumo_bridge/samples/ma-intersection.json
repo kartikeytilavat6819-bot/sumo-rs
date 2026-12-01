@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "id": "ma-intersection",
+  "revision": 1,
+  "name": "Synthetic Massachusetts-style signalized intersection",
+  "road": {
+    "nodes": [
+      { "id": "west", "position": { "x": -150.0, "y": 0.0 } },
+      { "id": "center", "position": { "x": 0.0, "y": 0.0 } },
+      { "id": "east", "position": { "x": 150.0, "y": 0.0 } },
+      { "id": "north", "position": { "x": 0.0, "y": 150.0 } },
+      { "id": "south", "position": { "x": 0.0, "y": -150.0 } }
+    ],
+    "edges": [
+      {
+        "id": "west_in", "from_node": "west", "to_node": "center",
+        "geometry": [{ "x": -150.0, "y": 0.0 }, { "x": 0.0, "y": 0.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "west_in_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "west_in_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      },
+      {
+        "id": "east_in", "from_node": "east", "to_node": "center",
+        "geometry": [{ "x": 150.0, "y": 0.0 }, { "x": 0.0, "y": 0.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "east_in_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "east_in_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      },
+      {
+        "id": "north_in", "from_node": "north", "to_node": "center",
+        "geometry": [{ "x": 0.0, "y": 150.0 }, { "x": 0.0, "y": 0.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "north_in_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "north_in_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      },
+      {
+        "id": "south_in", "from_node": "south", "to_node": "center",
+        "geometry": [{ "x": 0.0, "y": -150.0 }, { "x": 0.0, "y": 0.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "south_in_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "south_in_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      },
+      {
+        "id": "west_out", "from_node": "center", "to_node": "west",
+        "geometry": [{ "x": 0.0, "y": 0.0 }, { "x": -150.0, "y": 0.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "west_out_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "west_out_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      },
+      {
+        "id": "east_out", "from_node": "center", "to_node": "east",
+        "geometry": [{ "x": 0.0, "y": 0.0 }, { "x": 150.0, "y": 0.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "east_out_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "east_out_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      },
+      {
+        "id": "north_out", "from_node": "center", "to_node": "north",
+        "geometry": [{ "x": 0.0, "y": 0.0 }, { "x": 0.0, "y": 150.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "north_out_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "north_out_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      },
+      {
+        "id": "south_out", "from_node": "center", "to_node": "south",
+        "geometry": [{ "x": 0.0, "y": 0.0 }, { "x": 0.0, "y": -150.0 }],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          { "id": "south_out_0", "use": "general", "direction": "forward", "width_m": 3.5 },
+          { "id": "south_out_1", "use": "general", "direction": "forward", "width_m": 3.5 }
+        ]
+      }
+    ]
+  },
+  "demand": {
+    "flows": [
+      {
+        "id": "eb", "origin_edge": "west_in", "destination_edge": "east_out",
+        "vehicle_type": "passenger", "count": 150, "start_s": 0.0, "interval_s": 4.0
+      },
+      {
+        "id": "wb", "origin_edge": "east_in", "destination_edge": "west_out",
+        "vehicle_type": "passenger", "count": 150, "start_s": 0.0, "interval_s": 4.0
+      },
+      {
+        "id": "nb", "origin_edge": "south_in", "destination_edge": "north_out",
+        "vehicle_type": "passenger", "count": 150, "start_s": 0.0, "interval_s": 4.0
+      },
+      {
+        "id": "sb", "origin_edge": "north_in", "destination_edge": "south_out",
+        "vehicle_type": "passenger", "count": 150, "start_s": 0.0, "interval_s": 4.0
+      },
+      {
+        "id": "eb-truck", "origin_edge": "west_in", "destination_edge": "south_out",
+        "vehicle_type": "truck", "count": 20, "start_s": 10.0, "interval_s": 25.0
+      },
+      {
+        "id": "eb-bus", "origin_edge": "west_in", "destination_edge": "north_out",
+        "vehicle_type": "bus", "count": 10, "start_s": 5.0, "interval_s": 50.0
+      }
+    ]
+  },
+  "signals": {
+    "plans": [
+      {
+        "id": "center-signal",
+        "node_id": "center",
+        "offset_s": 0.0,
+        "phases": [
+          {
+            "name": "NS green", "duration_s": 30.0,
+            "movements": [
+              { "from_edge": "south_in", "to_edge": "north_out", "turn": "straight", "indication": "green" },
+              { "from_edge": "north_in", "to_edge": "south_out", "turn": "straight", "indication": "green" }
+            ]
+          },
+          {
+            "name": "NS yellow", "duration_s": 4.0,
+            "movements": [
+              { "from_edge": "south_in", "to_edge": "north_out", "turn": "straight", "indication": "yellow" },
+              { "from_edge": "north_in", "to_edge": "south_out", "turn": "straight", "indication": "yellow" }
+            ]
+          },
+          {
+            "name": "EW green", "duration_s": 30.0,
+            "movements": [
+              { "from_edge": "west_in", "to_edge": "east_out", "turn": "straight", "indication": "green" },
+              { "from_edge": "east_in", "to_edge": "west_out", "turn": "straight", "indication": "green" }
+            ]
+          },
+          {
+            "name": "EW yellow", "duration_s": 4.0,
+            "movements": [
+              { "from_edge": "west_in", "to_edge": "east_out", "turn": "straight", "indication": "yellow" },
+              { "from_edge": "east_in", "to_edge": "west_out", "turn": "straight", "indication": "yellow" }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "transit": { "stops": [], "lines": [] },
+  "simulation": { "begin_s": 0.0, "end_s": 600.0, "step_s": 1.0, "random_seed": 42 }
+}
