@@ -272,10 +272,14 @@ impl MSCFModel_Wiedemann {
                         0.
                     },
                 );
-                if gap2pred < 10.0 {
+                let v_new = max2(0., veh.get_speed() + accel * ts());
+                // One-step gap prediction: refuse the VISSIM acceleration if it
+                // would leave less than 2 m of net gap.
+                let predicted_gap = gap2pred - (v_new - predSpeed) * ts();
+                if predicted_gap < 2.0 {
                     return sumo_speed;
                 }
-                return max2(0., veh.get_speed() + accel * ts());
+                return v_new;
             }
         }
         self.v(
