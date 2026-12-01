@@ -34,10 +34,12 @@ model. Normal SUMO behavior is unchanged unless `vissimW74` is set:
 
 ```xml
 <vType id="car" carFollowModel="Wiedemann">
-    <parameter key="vissimW74" value="true"/>
-    <parameter key="w74ax" value="2.0"/>
-    <parameter key="w74bxAdd" value="2.0"/>
-    <parameter key="w74bxMult" value="3.0"/>
+    <param key="vissimW74" value="true"/>
+    <param key="w74ax" value="2.0"/>
+    <param key="w74bxAdd" value="2.0"/>
+    <param key="w74bxMult" value="3.0"/>
+    <!-- optional experimental full acceleration step -->
+    <!-- <param key="vissimW74Full" value="true"/> -->
 </vType>
 ```
 
@@ -51,9 +53,13 @@ Verified mapping from VISSIM's XML loader:
 
 ## Current integration scope
 
-In SUMO, VISSIM mode currently replaces **secure-gap / safety-distance**
-calculation. The translated acceleration builders exist as standalone Rust
-functions but are not yet wired into SUMO's acceleration decision tree.
+In SUMO, `vissimW74` replaces **secure-gap / safety-distance** calculation.
+
+`vissimW74Full` is an experimental mode that also runs the translated W74
+acceleration step. SUMO approximates VISSIM's seven-double state array, and the
+mode falls back to SUMO's Wiedemann result whenever the net gap is under 10 m.
+It is opt-in and has not shown a stable accuracy gain in Project1 yet.
+
 Lane-change, insertion and signal behavior remain SUMO.
 
 ## Not translated yet
