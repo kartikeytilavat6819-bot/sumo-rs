@@ -12,6 +12,28 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x180385db0` | `ComputeAccelerationOfPlatoonFollowerVehicle` | `platoon::compute_acceleration_of_platoon_follower_vehicle` |
 | `0x180386360` | `CMotionCalculatorForLastVehicleOfPlatoonPartImpl::ComputeAccelerationOfLastVehicleTowardsDesiredGap` | `platoon::compute_acceleration_of_last_vehicle_towards_desired_gap` |
 
+## SUMO integration
+
+The translated model is opt-in on SUMO's existing `Wiedemann` car-following
+model. Normal SUMO behavior is unchanged unless `vissimW74` is set:
+
+```xml
+<vType id="car" carFollowModel="Wiedemann">
+    <parameter key="vissimW74" value="true"/>
+    <parameter key="w74ax" value="2.0"/>
+    <parameter key="w74bxAdd" value="2.0"/>
+    <parameter key="w74bxMult" value="3.0"/>
+</vType>
+```
+
+Verified mapping from VISSIM's XML loader:
+
+| VISSIM | SUMO parameter | Internal role |
+|---|---|---|
+| `w74ax` | `w74ax` | standstill distance |
+| `w74bxAdd` | `w74bxAdd` | constant term |
+| `w74bxMult` | `w74bxMult` | speed coefficient |
+
 ## Not translated yet
 
 The recovered W74 vtable has 15 methods. The remaining methods include the acceleration step, action-state selection, result construction, and object lifecycle. Their field semantics are not fully recovered, so they are intentionally omitted rather than guessed.

@@ -8,3 +8,4 @@ description = "Port of SUMO's simulation, network-building and routing code (ske
 [dependencies]
 utils = { path = "../utils" }
 foreign = { path = "../foreign" }
+vissim_w74 = { path = "../vissim_w74" }
