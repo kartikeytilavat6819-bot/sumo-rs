@@ -86,7 +86,11 @@ pub fn finalize_direction(
             if cur < 2 {
                 return -1; // faithful: no right lane check here
             }
-            return if can_reach_lane(lanes, cur, -1) { -1 } else { 0 };
+            return if can_reach_lane(lanes, cur, -1) {
+                -1
+            } else {
+                0
+            };
         }
         let up = c + 1;
         if lanes.num_lanes() < up {
@@ -142,7 +146,11 @@ pub fn finalize_direction(
     } else if !right_bad {
         return -1;
     }
-    if (left_lane - c) < (c - right_lane) { 1 } else { -1 }
+    if (left_lane - c) < (c - right_lane) {
+        1
+    } else {
+        -1
+    }
 }
 
 /// One `CConcreteLaneInformation`-like result of the lane-info concretizer (vtable call on
@@ -308,7 +316,10 @@ pub fn rear_adjacent_reaches_front_earlier(i: &RearReachInput) -> bool {
         return false;
     }
     let a = i.accel;
-    assert!(a > 0.0, "RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes::<lambda_1>");
+    assert!(
+        a > 0.0,
+        "RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes::<lambda_1>"
+    );
     let mut d = i.dist_a - i.dist_b;
     if d <= 0.0 {
         return false;
@@ -325,7 +336,10 @@ pub fn rear_adjacent_reaches_front_earlier(i: &RearReachInput) -> bool {
         t_acc = if t5 <= t14 { t5 } else { t14 };
         if t5 < t14 {
             d = d - (a * 0.5 * t_acc * t_acc + d4 * t_acc);
-            assert!(!(d < 0.0), "RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes::<lambda_2>");
+            assert!(
+                !(d < 0.0),
+                "RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes::<lambda_2>"
+            );
         } else {
             d = 0.0;
             cruise = false;
@@ -347,7 +361,11 @@ pub fn rear_adjacent_reaches_front_earlier(i: &RearReachInput) -> bool {
 mod tests {
     use super::*;
 
-    const FREE: LaneFlags = LaneFlags { blocked: false, no_lane_change_left: false, no_lane_change_right: false };
+    const FREE: LaneFlags = LaneFlags {
+        blocked: false,
+        no_lane_change_left: false,
+        no_lane_change_right: false,
+    };
 
     #[test]
     fn reach_lane_respects_restrictions() {
@@ -376,8 +394,14 @@ mod tests {
         assert_eq!(finalize_direction(&ll, 2, 1, false, false), 1);
         l[2].blocked = true; // now left nearest is lane 4 (2 away)
         assert_eq!(finalize_direction(&LinkLanes(&l), 2, 0, true, true), -1);
-        assert_eq!(finalize_direction(&LinkLanes(&[FREE, FREE]), 1, 1, false, false), 1);
-        assert_eq!(finalize_direction(&LinkLanes(&[FREE]), 1, -1, false, false), -1); // faithful quirk
+        assert_eq!(
+            finalize_direction(&LinkLanes(&[FREE, FREE]), 1, 1, false, false),
+            1
+        );
+        assert_eq!(
+            finalize_direction(&LinkLanes(&[FREE]), 1, -1, false, false),
+            -1
+        ); // faithful quirk
     }
 
     fn input<'a>(lanes: &'a [LaneFlags]) -> WunschInput<'a> {
@@ -388,9 +412,21 @@ mod tests {
             pos: 60.0,
             on_route: true,
             dwelling: false,
-            cur: LaneInfo { value: 100.0, pos_limit: 50.0, tie_dir: 1 },
-            left: LaneInfo { value: 200.0, pos_limit: 0.0, tie_dir: 0 },
-            right: LaneInfo { value: 50.0, pos_limit: 10.0, tie_dir: 0 },
+            cur: LaneInfo {
+                value: 100.0,
+                pos_limit: 50.0,
+                tie_dir: 1,
+            },
+            left: LaneInfo {
+                value: 200.0,
+                pos_limit: 0.0,
+                tie_dir: 0,
+            },
+            right: LaneInfo {
+                value: 50.0,
+                pos_limit: 10.0,
+                tie_dir: 0,
+            },
             reserve: 0.0,
             want_left_flag: true,
             want_right_flag: true,
@@ -401,14 +437,28 @@ mod tests {
     fn wunsch_decisions() {
         let l = [FREE; 3];
         let mut v = input(&l);
-        assert_eq!(wunsch_spw_richtung(&v), WunschOutput { dir: 1, left_bad: false, right_bad: true });
+        assert_eq!(
+            wunsch_spw_richtung(&v),
+            WunschOutput {
+                dir: 1,
+                left_bad: false,
+                right_bad: true
+            }
+        );
         v.reserve = 20.0; // 50 - 20 < 60 still
         assert_eq!(wunsch_spw_richtung(&v).dir, 1);
         v.reserve = -20.0; // 70 >= 60: not yet
         assert_eq!(wunsch_spw_richtung(&v).dir, 0);
         v.reserve = 0.0;
         v.right.value = 300.0;
-        assert_eq!(wunsch_spw_richtung(&v), WunschOutput { dir: -1, left_bad: false, right_bad: false });
+        assert_eq!(
+            wunsch_spw_richtung(&v),
+            WunschOutput {
+                dir: -1,
+                left_bad: false,
+                right_bad: false
+            }
+        );
         v.right.value = 200.0;
         assert_eq!(wunsch_spw_richtung(&v).dir, 1); // tie -> cur.tie_dir
         v.cur.tie_dir = -1;
@@ -417,10 +467,24 @@ mod tests {
         assert_eq!(wunsch_spw_richtung(&v).dir, 0);
         v.on_route = true;
         v.dwelling = true;
-        assert_eq!(wunsch_spw_richtung(&v), WunschOutput { dir: 0, left_bad: false, right_bad: false });
+        assert_eq!(
+            wunsch_spw_richtung(&v),
+            WunschOutput {
+                dir: 0,
+                left_bad: false,
+                right_bad: false
+            }
+        );
         v.dwelling = false;
         v.ongoing_lc_target = Some(2);
-        assert_eq!(wunsch_spw_richtung(&v), WunschOutput { dir: 0, left_bad: true, right_bad: true });
+        assert_eq!(
+            wunsch_spw_richtung(&v),
+            WunschOutput {
+                dir: 0,
+                left_bad: true,
+                right_bad: true
+            }
+        );
         v.ongoing_lc_target = Some(1);
         assert_eq!(wunsch_spw_richtung(&v).dir, -1);
     }
@@ -431,7 +495,14 @@ mod tests {
         l[1].no_lane_change_left = true;
         let mut v = input(&l);
         v.right.value = 150.0; // both want; left value 200 but left finalises to 0 -> -DBL_MAX
-        assert_eq!(wunsch_spw_richtung(&v), WunschOutput { dir: -1, left_bad: true, right_bad: false });
+        assert_eq!(
+            wunsch_spw_richtung(&v),
+            WunschOutput {
+                dir: -1,
+                left_bad: true,
+                right_bad: false
+            }
+        );
     }
 
     fn rear() -> RearReachInput {
@@ -452,24 +523,45 @@ mod tests {
         // t_acc = 5, residual d = 20 - (25 - 10) = 5, cruise 5/8 -> 5.625; gap 25/3 = 8.33.
         assert!(!rear_adjacent_reaches_front_earlier(&rear()));
         // gap 10/3 = 3.33 < 5.625
-        assert!(rear_adjacent_reaches_front_earlier(&RearReachInput { gross_distance: -10.0, ..rear() }));
-        assert!(rear_adjacent_reaches_front_earlier(&RearReachInput { gross_distance: -20.0, ..rear() }));
+        assert!(rear_adjacent_reaches_front_earlier(&RearReachInput {
+            gross_distance: -10.0,
+            ..rear()
+        }));
+        assert!(rear_adjacent_reaches_front_earlier(&RearReachInput {
+            gross_distance: -20.0,
+            ..rear()
+        }));
     }
 
     #[test]
     fn rear_reach_early_exits_and_short_accel() {
-        assert!(!rear_adjacent_reaches_front_earlier(&RearReachInput { front_speed: 12.0, ..rear() }));
-        assert!(!rear_adjacent_reaches_front_earlier(&RearReachInput { dist_b: 30.0, ..rear() }));
+        assert!(!rear_adjacent_reaches_front_earlier(&RearReachInput {
+            front_speed: 12.0,
+            ..rear()
+        }));
+        assert!(!rear_adjacent_reaches_front_earlier(&RearReachInput {
+            dist_b: 30.0,
+            ..rear()
+        }));
         // rear 0: d4 = 10, d = 20, t14 = (sqrt(180) - 10) / 2 = 1.708 < t5 = 5 -> total 1.708;
         // gap 25 / 15 = 1.667 < 1.708
-        let i = RearReachInput { rear_speed: 0.0, ..rear() };
+        let i = RearReachInput {
+            rear_speed: 0.0,
+            ..rear()
+        };
         assert!(rear_adjacent_reaches_front_earlier(&i));
-        assert!(!rear_adjacent_reaches_front_earlier(&RearReachInput { gross_distance: 6.0, ..i }));
+        assert!(!rear_adjacent_reaches_front_earlier(&RearReachInput {
+            gross_distance: 6.0,
+            ..i
+        }));
     }
 
     #[test]
     #[should_panic(expected = "lambda_1")]
     fn rear_reach_asserts_positive_accel() {
-        rear_adjacent_reaches_front_earlier(&RearReachInput { accel: 0.0, ..rear() });
+        rear_adjacent_reaches_front_earlier(&RearReachInput {
+            accel: 0.0,
+            ..rear()
+        });
     }
 }
