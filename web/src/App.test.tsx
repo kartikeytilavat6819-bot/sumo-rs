@@ -11,7 +11,10 @@ describe('bridge-backed browser workspace', () => {
     expect(markup).toContain('Snapshot contract v1');
     expect(markup).toContain('No signal data');
     expect(markup).toContain('Not evaluated');
+    expect(markup).toContain('Not captured');
+    expect(markup).toContain('Not available: no bridge steps recorded');
     expect(markup).not.toContain('Compliant');
     expect(markup).not.toContain('Mock workspace');
+    expect(markup).not.toContain('Illustrative metrics');
   });
 });

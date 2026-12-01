@@ -108,6 +108,19 @@ class CompileTest(unittest.TestCase):
         with self.assertRaises(scenario.CompileError):
             scenario.run_tool([sys.executable, "-c", "import sys; sys.exit(3)"])
 
+    def test_scenario_hash_is_canonical_and_content_addressed(self):
+        document = sample()
+        digest = scenario.scenario_hash(document)
+        self.assertEqual(len(digest), 64)
+        self.assertEqual(digest, scenario.scenario_hash(json.loads(json.dumps(document))))
+        reordered = {key: document[key] for key in reversed(list(document))}
+        self.assertEqual(digest, scenario.scenario_hash(reordered))
+        document["demand"]["flows"][0]["count"] += 1
+        self.assertNotEqual(digest, scenario.scenario_hash(document))
+
+    def test_canonical_json_sorts_keys_and_drops_padding(self):
+        self.assertEqual(scenario.canonical_json({"b": 1, "a": [1.5]}), '{"a":[1.5],"b":1}')
+
 
 class TraCIProtocolTest(unittest.TestCase):
     def subscription_block(self, command, object_id, values):
@@ -257,6 +270,14 @@ class SessionCommandTest(unittest.TestCase):
         self.assertEqual(status["schemaVersion"], 1)
         self.assertEqual(status["state"], "loading")
         self.assertEqual(status["endTimeMs"], 600000)
+        self.assertEqual(status["seed"], 42)
+        self.assertIsNone(status["scenarioHash"])
+
+    def test_status_carries_the_scenario_hash_for_result_identity(self):
+        run = session.Session("net.xml", "routes.xml", "sumo", 0.0, 600.0, 1.0, 7,
+                              scenario_hash="deadbeef")
+        self.assertEqual(run.status()["scenarioHash"], "deadbeef")
+        self.assertEqual(run.status()["seed"], 7)
 
     def test_sumo_command_sets_traci_and_step_options(self):
         command = session.sumo_command("sumo", "n.xml", "r.xml", 0.0, 0.5, 7, 9000)

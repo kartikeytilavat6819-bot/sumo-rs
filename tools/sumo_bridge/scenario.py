@@ -9,6 +9,7 @@ Not compiled (documented in README.md): signal phase timings and movements, lane
 over TraCI; the rest has no SUMO counterpart until the scenario->SUMO compiler
 maps it (MVP spec gap G5).
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -40,6 +41,21 @@ def load_scenario(path):
             % (scenario.get("schema_version"),)
         )
     return scenario
+
+
+def canonical_json(document):
+    """Canonical JSON text: sorted keys, no padding, UTF-8.
+
+    Python's float repr is the shortest round-trip form, which is also what
+    serde_json writes, so the hash matches the Rust side for the values a
+    scenario uses. Cross-language bit-identity is not claimed.
+    """
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def scenario_hash(document):
+    """SHA-256 hex over the canonical scenario document (MVP spec section 9)."""
+    return hashlib.sha256(canonical_json(document).encode("utf-8")).hexdigest()
 
 
 def nodes_xml(scenario):

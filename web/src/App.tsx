@@ -3,6 +3,7 @@ import { baselineScenario, freshExperiment } from './data/scenarioFixtures';
 import { BRIDGE_URL, useBridge, type ConnectionStatus } from './lib/bridge';
 import { standardsEndpoint, useStandards } from './lib/standards';
 import { formatClock } from './lib/format';
+import { captureBaseline, deriveResults, type ResultsDocument } from './lib/results';
 import {
   firstTimeMs,
   frameAt,
@@ -11,8 +12,7 @@ import {
   previousStepMs,
   type SnapshotTrafficLight,
 } from './lib/timeline';
-import type { CrossSection, DemandSettings, ScenarioKind, ScenarioPreset } from './types';
-import { CrossSectionPanel } from './components/CrossSectionPanel';
+import type { CrossSection, DemandSettings, ScenarioKind, ScenarioPreset } from './types';import { CrossSectionPanel } from './components/CrossSectionPanel';
 import { DemandPanel } from './components/DemandPanel';
 import { Icon, type IconName } from './components/Icon';
 import { MetricsPanel } from './components/MetricsPanel';
@@ -77,6 +77,33 @@ export function App() {
   const standardsAttention = standards.report
     ? standards.report.counts.error + standards.report.counts.warning + standards.report.counts.exception
     : 0;
+
+  // shortcut: the whole recording is re-scanned on every step (O(frames) per
+  // frame, cheap at the 36 000-frame cap); fold incrementally if runs get longer.
+  const results = useMemo(
+    () =>
+      frames.length === 0
+        ? null
+        : deriveResults(frames, bridge.scene, {
+            run: bridge.run
+              ? {
+                  seed: bridge.run.seed,
+                  scenarioHash: bridge.run.scenarioHash,
+                  beginMs: bridge.run.beginTimeMs,
+                  endMs: bridge.run.endTimeMs,
+                  stepMs: bridge.run.stepMs,
+                  complete: bridge.run.finished,
+                }
+              : undefined,
+          }),
+    [frames, bridge.scene, bridge.run],
+  );
+  // The baseline is a frozen copy; edits and later runs cannot mutate it.
+  const [baseline, setBaseline] = useState<ResultsDocument | null>(null);
+  const captureBaselineFromRun = () => {
+    if (results !== null) setBaseline(captureBaseline(results));
+  };
+  const shownResults = isBaseline ? baseline : results;
 
   useEffect(() => {
     if (!hasTimeline) return;
@@ -166,7 +193,7 @@ export function App() {
             aria-pressed={isBaseline}
           >
             <span className="scenario-icon"><Icon name="shield" size={17} /></span>
-            <span><strong>Baseline</strong><small>Preserved</small></span>
+            <span><strong>Baseline</strong><small>{baseline ? 'Preserved' : 'Not captured'}</small></span>
             <span className="scenario-radio" />
           </button>
           <button
@@ -405,7 +432,12 @@ export function App() {
           </aside>
         </div>
 
-        <MetricsPanel scenario={scenario} timeSeconds={playheadMs / 1000} isBaseline={isBaseline} />
+        <MetricsPanel
+          results={shownResults}
+          baseline={baseline}
+          isBaselineView={isBaseline}
+          onCaptureBaseline={captureBaselineFromRun}
+        />
 
         <footer className="workspace-footer">
           <span>

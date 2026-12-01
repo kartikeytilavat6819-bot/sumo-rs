@@ -23,7 +23,7 @@ import tornado.web
 import tornado.websocket
 
 import standards
-from scenario import CompileError, compile_scenario, load_scenario
+from scenario import CompileError, compile_scenario, load_scenario, scenario_hash
 from session import CommandError, SNAPSHOT_SCHEMA_VERSION, Session
 
 
@@ -31,14 +31,14 @@ class Bridge:
     """The session plus its connected browsers."""
 
     def __init__(self, loop, net_file, route_file, sumo_bin, begin, end, step, seed, speed,
-                 scenario=None, standards_bin=None):
+                 scenario=None, standards_bin=None, scenario_hash=None):
         self.loop = loop
         self.sockets = set()
         self.scenario = scenario
         self.standards_bin = standards_bin
         self.session = Session(net_file, route_file, sumo_bin, begin, end, step, seed,
                                on_snapshot=self.on_snapshot, on_status=self.on_status,
-                               speed=speed, host="127.0.0.1")
+                               speed=speed, host="127.0.0.1", scenario_hash=scenario_hash)
 
     # Called from the session thread; hop onto the IOLoop before touching sockets.
     def on_snapshot(self, snapshot):
@@ -243,11 +243,11 @@ def parse_args(argv):
 
 
 def run_config(args, scenario_document=None):
-    """Return (net_file, route_file, begin, end, step, seed)."""
+    """Return (net_file, route_file, begin, end, step, seed, scenario_hash)."""
     if args.scenario is None:
         if not args.net_file or not args.route_file:
             raise SystemExit("pass --scenario, or both --net-file and --route-file")
-        return args.net_file, args.route_file, args.begin, args.end, args.step, args.seed
+        return args.net_file, args.route_file, args.begin, args.end, args.step, args.seed, None
     scenario_document = scenario_document or load_scenario(args.scenario)
     simulation = scenario_document["simulation"]
     net_file, route_file = args.net_file, args.route_file
@@ -258,7 +258,8 @@ def run_config(args, scenario_document=None):
         files = compile_scenario(scenario_document, args.netconvert, out_dir)
         net_file, route_file = files["net"], files["routes"]
     return (net_file, route_file, simulation["begin_s"], simulation["end_s"],
-            simulation["step_s"], simulation["random_seed"])
+            simulation["step_s"], simulation["random_seed"],
+            scenario_hash(scenario_document))
 
 
 def main(argv=None):
@@ -267,13 +268,15 @@ def main(argv=None):
         raise SystemExit("pass --sumo (or set SUMO_BIN)")
     try:
         scenario_document = load_scenario(args.scenario) if args.scenario else None
-        net_file, route_file, begin, end, step, seed = run_config(args, scenario_document)
+        net_file, route_file, begin, end, step, seed, scenario_digest = run_config(
+            args, scenario_document)
     except CompileError as error:
         raise SystemExit("scenario compile failed: %s" % error)
 
     loop = tornado.ioloop.IOLoop.current()
     bridge = Bridge(loop, net_file, route_file, args.sumo, begin, end, step, seed, args.speed,
-                    scenario=scenario_document, standards_bin=args.standards_bin)
+                    scenario=scenario_document, standards_bin=args.standards_bin,
+                    scenario_hash=scenario_digest)
 
     app = tornado.web.Application(
         [

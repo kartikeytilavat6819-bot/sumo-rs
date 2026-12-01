@@ -87,8 +87,9 @@ next step because the TraCI socket belongs to the step thread, so it becomes
 visible in the following snapshot.
 
 `{"type":"status",...}` messages report `state` (`loading`, `running`, `paused`,
-`finished`, `error`), `simTimeMs`, the run window, `speed` and a terminal
-`error` string.
+`finished`, `error`), `simTimeMs`, the run window, `speed`, a terminal `error` string,
+and the run identity a results view needs: `seed` and `scenarioHash` (the SHA-256 of
+the canonical scenario JSON, `null` when `--net-file` was used instead of `--scenario`).
 
 ## Standards endpoint
 
@@ -154,9 +155,11 @@ Not compiled, and why:
 python -m unittest discover -s tools/sumo_bridge/tests
 ```
 
-46 tests, stdlib `unittest` only. They cover the generated XML, the TraCI wire
-framing and value decoding, the snapshot contract, every command rejection, and
-the `/standards` endpoint (report passthrough, failure codes, HTTP contract).
+46 tests, stdlib `unittest` only. They cover the generated XML, the canonical
+scenario hash, the TraCI wire framing and value decoding, the snapshot contract,
+the status payload (including `seed` and `scenarioHash`), every command
+rejection, and the `/standards` endpoint (report passthrough, failure codes,
+HTTP contract).
 
 The end-to-end test (compile the sample, run sumo, step, assert vehicles and a
 signal state) is skipped unless binaries are provided:
