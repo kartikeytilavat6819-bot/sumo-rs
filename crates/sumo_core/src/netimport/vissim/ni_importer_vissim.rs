@@ -1961,8 +1961,14 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                 self.isConnector = true;
             }
             let mut ok = true;
-            let laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, true);
+            let mut laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, false);
+            if laneStr.is_empty() {
+                // .inpx stores only the link here; lane membership lives in fromLanes/toLanes.
+                let link: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
+                laneStr = format!("{link} 1");
+            }
             let from: Vec<String> = StringTokenizer::with_token(&laneStr, " ", false).get_vector();
+            assert!(from.len() >= 2, "invalid VISSIM fromLinkEndPt lane reference: {laneStr}");
             elem_push(&self.myElemData, "from_pos", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true));
             elem_push(&self.myElemData, "from_id", from[0].clone());
             elem_push(&self.myElemData, "from_lane", from[1].clone());
@@ -1970,8 +1976,13 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
 
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_TO as i32 {
             let mut ok = true;
-            let laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, true);
+            let mut laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, false);
+            if laneStr.is_empty() {
+                let link: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
+                laneStr = format!("{link} 1");
+            }
             let to: Vec<String> = StringTokenizer::with_token(&laneStr, " ", false).get_vector();
+            assert!(to.len() >= 2, "invalid VISSIM toLinkEndPt lane reference: {laneStr}");
             elem_push(&self.myElemData, "to_pos", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true));
             elem_push(&self.myElemData, "to_id", to[0].clone());
             elem_push(&self.myElemData, "to_lane", to[1].clone());
@@ -2875,3 +2886,74 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
 
 }
 
+
+#[cfg(test)]
+mod vissim_streckendefinition_from_to_tests {
+    use super::*;
+    use std::collections::VecDeque;
+    use std::sync::Arc;
+
+    /// SAX attributes using the same id->name table the handler is built with.
+    fn attrs(pairs: &[(&str, &str)]) -> SUMOSAXAttributes {
+        let mut mml: Vec<String> = Vec::new();
+        for &(name, key) in VISSIM_ATTRS {
+            if key == NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NOTHING as i32 {
+                break;
+            }
+            if key as usize >= mml.len() {
+                mml.resize(key as usize + 1, String::new());
+            }
+            mml[key as usize] = name.to_string();
+        }
+        SUMOSAXAttributes::new(
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            Arc::new(mml),
+            "fromLinkEndPt",
+        )
+    }
+
+    fn front(elem: &NIImporter_Vissim_nodeMap, key: &str) -> String {
+        elem.get(key).and_then(VecDeque::front).cloned().unwrap_or_default()
+    }
+
+    /// .inpx form: fromLinkEndPt carries only `link`; lane must fall back to 1.
+    #[test]
+    fn from_without_lane_uses_link_and_lane_one() {
+        let mut elem: NIImporter_Vissim_nodeMap = Default::default();
+        let mut h = NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::new(&mut elem);
+        h.my_start_element(
+            NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_FROM as i32,
+            &attrs(&[("link", "17"), ("pos", "12.5")]),
+        );
+        assert!(h.isConnector);
+        assert_eq!(front(&elem, "from_id"), "17");
+        assert_eq!(front(&elem, "from_lane"), "1");
+        assert_eq!(front(&elem, "from_pos"), "12.5");
+    }
+
+    /// The old inpx-less XML form with `lane="link lane"` keeps its lane number.
+    #[test]
+    fn from_with_lane_keeps_lane_number() {
+        let mut elem: NIImporter_Vissim_nodeMap = Default::default();
+        let mut h = NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::new(&mut elem);
+        h.my_start_element(
+            NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_FROM as i32,
+            &attrs(&[("lane", "17 2"), ("pos", "3")]),
+        );
+        assert_eq!(front(&elem, "from_id"), "17");
+        assert_eq!(front(&elem, "from_lane"), "2");
+    }
+
+    #[test]
+    fn to_without_lane_uses_link_and_lane_one() {
+        let mut elem: NIImporter_Vissim_nodeMap = Default::default();
+        let mut h = NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::new(&mut elem);
+        h.my_start_element(
+            NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_TO as i32,
+            &attrs(&[("link", "8"), ("pos", "0.0")]),
+        );
+        assert_eq!(front(&elem, "to_id"), "8");
+        assert_eq!(front(&elem, "to_lane"), "1");
+        assert_eq!(front(&elem, "to_pos"), "0.0");
+    }
+}
