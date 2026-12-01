@@ -45,8 +45,9 @@ Verified mapping from VISSIM's XML loader:
 ## Current integration scope
 
 In SUMO, VISSIM mode currently replaces **secure-gap / safety-distance**
-calculation. It does not yet replace SUMO's acceleration decision tree,
-lane-change model, insertion logic, or signal interface.
+calculation. The translated acceleration builders exist as standalone Rust
+functions but are not yet wired into SUMO's acceleration decision tree.
+Lane-change, insertion and signal behavior remain SUMO.
 
 ## Not translated yet
 
