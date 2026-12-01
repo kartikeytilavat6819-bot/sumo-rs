@@ -45,6 +45,13 @@ impl fmt::Display for InvalidModelId {
 
 impl Error for InvalidModelId {}
 
+/// Result of `ICarFollowingModel::Create`, including its platooning wrapper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreatedModel {
+    Plain(CarFollowingModel),
+    PlatoonApproacher(CarFollowingModel),
+}
+
 impl CarFollowingModel {
     /// Translate `ICarFollowingModel::Create`'s dispatch on the behavior's
     /// `carFollowModType` field. The C++ implementation throws for other ids.
@@ -56,6 +63,19 @@ impl CarFollowingModel {
             4 => Ok(Self::Cacc),
             _ => Err(InvalidModelId { id }),
         }
+    }
+
+    /// Translate the `IsPlatooningActive` wrapper applied after model creation.
+    pub fn from_vissim_id_with_platooning(
+        id: i32,
+        platooning: bool,
+    ) -> Result<CreatedModel, InvalidModelId> {
+        let model = Self::from_vissim_id(id)?;
+        Ok(if platooning {
+            CreatedModel::PlatoonApproacher(model)
+        } else {
+            CreatedModel::Plain(model)
+        })
     }
 }
 
@@ -173,6 +193,12 @@ mod tests {
         assert_eq!(
             CarFollowingModel::from_vissim_id(5),
             Err(InvalidModelId { id: 5 })
+        );
+        assert_eq!(
+            CarFollowingModel::from_vissim_id_with_platooning(2, true),
+            Ok(CreatedModel::PlatoonApproacher(
+                CarFollowingModel::Wiedemann74
+            ))
         );
     }
 

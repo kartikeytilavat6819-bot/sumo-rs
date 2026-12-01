@@ -78,7 +78,9 @@ pub fn build_acceleration(
 
     if d_var1 == 0.0 {
         return Slot14Result {
-            field0: if recovery_flag { state[2] } else { 0.0 },
+            // The decompiled zero branch never writes *param_2; use 0.0
+            // rather than copying an uninitialized slot.
+            field0: 0.0,
             flag: 0,
             reserved: [0; 7],
             record: zero_record(),
@@ -189,7 +191,7 @@ mod tests {
     fn zero_route_coord_selects_the_zero_record() {
         let state = [0.5, 0.0, 0.2, 1.0, 0.0, 0.4];
         let out = build_acceleration(subject(0.0), other(), &state, 1.0, true);
-        assert_eq!(out.field0, 0.2);
+        assert_eq!(out.field0, 0.0);
         assert_eq!(out.record_count, 1);
         assert_eq!(out.acceleration, 0.0);
         assert_eq!(out.record[3], f64::from_bits(1));
