@@ -164,21 +164,6 @@ mod tests {
         let mut v2 = Vehicle::default();
         v2.route_coord = 5.0;
 
-        let records = [
-            PlatoonRecord {
-                vehicle: &v0,
-                position: 0.0,
-            },
-            PlatoonRecord {
-                vehicle: &v1,
-                position: 10.0,
-            },
-            PlatoonRecord {
-                vehicle: &v2,
-                position: 20.0,
-            },
-        ];
-
         let mut calculate = |route_coord| {
             v2.route_coord = route_coord;
             let records = [
