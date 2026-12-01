@@ -12,6 +12,7 @@
 use std::error::Error;
 use std::fmt;
 
+pub mod acceleration_builder;
 pub mod action;
 pub mod desired_distance;
 pub mod platoon;
