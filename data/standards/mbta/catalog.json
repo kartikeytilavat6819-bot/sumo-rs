@@ -1,0 +1,1571 @@
+{
+  "schema_version": "1.0",
+  "catalog_id": "mbta-bus-stop-operations",
+  "revision": "2026-11-30",
+  "jurisdiction": "US-MA",
+  "sources": [
+    {
+      "id": "mbta-bus-stop-design-guide-2025",
+      "title": "Bus Stop Design Guide",
+      "publisher": "Massachusetts Bay Transportation Authority",
+      "edition": "February 2025",
+      "url": "https://cdn.mbta.com/sites/default/files/2025-02/2025-02-bus-stop-design-guide.pdf",
+      "sha256": "bd2e6240640865c189b1026d60422b20f26bf60aa9bb783ce6843fa04de71161",
+      "accessed": "2026-11-30",
+      "authorization": "Public MBTA design guide; criteria paraphrased, no guide text reproduced"
+    }
+  ],
+  "coverage": {
+    "status": "partial",
+    "categories": [
+      "placement",
+      "length",
+      "accessibility",
+      "dwell",
+      "bike_conflict",
+      "queue_jump"
+    ],
+    "not_evaluated": [
+      "Full ADA/PROWAG and 521 CMR compliance",
+      "MUTCD signal, pedestrian-timing, and accessible pedestrian signal compliance",
+      "Stop spacing ranges from Chapter 2",
+      "Title VI, shelter eligibility, and amenity framework decisions",
+      "Complete swept-path, turnout, and multi-bus berthing geometry",
+      "Median platform and busway station design criteria",
+      "Utility, drainage, lighting, signage, and property approvals"
+    ],
+    "disclaimer": "Screening results are not MBTA approval or a compliance certificate."
+  },
+  "test_defaults": {
+    "context": {
+      "project.stop_action": "new",
+      "fleet.bus_length_ft": 40,
+      "stop.placement": "far-side",
+      "stop.stop_type": "parking-lane",
+      "stop.midblock_crosswalk_position": "none",
+      "street.through_lanes": 1,
+      "street.bike_lane_present": false,
+      "street.bike_lane_parking_protected": false,
+      "street.queue_jump_or_tsp": false,
+      "design.additional_buses": 0
+    }
+  },
+  "rules": [
+    {
+      "id": "MBTA-BS-PLACE-001",
+      "category": "placement",
+      "title": "Far-side stop preference",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 3, Bus Stop Locations, pp. 27-28",
+      "applicability": {
+        "operator": "in",
+        "field": "stop.placement",
+        "value": ["near-side", "mid-block"]
+      },
+      "severity": "warning",
+      "requirement": "The MBTA generally prefers far-side stops. A near-side or mid-block location needs a documented siting justification.",
+      "check": {"operator": "eq", "field": "stop.location_justification_documented", "value": true},
+      "tests": [
+        {
+          "name": "far-side stop is the preferred location",
+          "context": {"stop.placement": "far-side"},
+          "input": {},
+          "expected": "not_applicable"
+        },
+        {
+          "name": "near-side stop with justification",
+          "context": {"stop.placement": "near-side"},
+          "input": {"stop.location_justification_documented": true},
+          "expected": "pass"
+        },
+        {
+          "name": "near-side stop without justification",
+          "context": {"stop.placement": "near-side"},
+          "input": {"stop.location_justification_documented": false},
+          "expected": "warning"
+        },
+        {
+          "name": "mid-block justification not documented",
+          "context": {"stop.placement": "mid-block"},
+          "input": {},
+          "expected": "not_evaluated"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-002",
+      "category": "placement",
+      "title": "Near-side stop avoids complex intersections and bus turns",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 3, Near-Side Bus Stop, p. 43",
+      "applicability": {"operator": "eq", "field": "stop.placement", "value": "near-side"},
+      "severity": "warning",
+      "requirement": "Avoid near-side stops at high-volume or complex intersections and before bus turning movements.",
+      "check": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.complex_or_high_volume_intersection", "value": false},
+          {"operator": "eq", "field": "stop.before_bus_turning_movement", "value": false}
+        ]
+      },
+      "tests": [
+        {
+          "name": "simple intersection and no bus turn",
+          "context": {"stop.placement": "near-side"},
+          "input": {
+            "stop.complex_or_high_volume_intersection": false,
+            "stop.before_bus_turning_movement": false
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "near-side stop at a complex intersection",
+          "context": {"stop.placement": "near-side"},
+          "input": {
+            "stop.complex_or_high_volume_intersection": true,
+            "stop.before_bus_turning_movement": false
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "near-side stop before a bus turn",
+          "context": {"stop.placement": "near-side"},
+          "input": {
+            "stop.complex_or_high_volume_intersection": false,
+            "stop.before_bus_turning_movement": true
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "far-side stop is outside this check",
+          "context": {"stop.placement": "far-side"},
+          "input": {
+            "stop.complex_or_high_volume_intersection": true,
+            "stop.before_bus_turning_movement": true
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-003",
+      "category": "placement",
+      "title": "Near-side front-of-bus visibility setback",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 3, Near-Side Bus Stop, p. 43; Chapter 5, Front Signs, p. 65",
+      "applicability": {"operator": "eq", "field": "stop.placement", "value": "near-side"},
+      "severity": "error",
+      "requirement": "The front of the bus must be at least 15 ft from the crosswalk so passing drivers can see people crossing.",
+      "check": {"operator": "gte", "field": "stop.near_side_front_clearance_ft", "value": 15},
+      "tests": [
+        {
+          "name": "15 ft boundary",
+          "context": {"stop.placement": "near-side"},
+          "input": {"stop.near_side_front_clearance_ft": 15},
+          "expected": "pass"
+        },
+        {
+          "name": "14.9 ft is too close",
+          "context": {"stop.placement": "near-side"},
+          "input": {"stop.near_side_front_clearance_ft": 14.9},
+          "expected": "error"
+        },
+        {
+          "name": "clearance not measured",
+          "context": {"stop.placement": "near-side"},
+          "input": {},
+          "expected": "not_evaluated"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-004",
+      "category": "placement",
+      "title": "Far-side rear setback behind the crosswalk",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Bus Stop Length Guidelines, p. 37; Far-Side Bus Stop, p. 42",
+      "applicability": {"operator": "eq", "field": "stop.placement", "value": "far-side"},
+      "severity": "error",
+      "requirement": "A far-side stop needs at least 5 ft between the rear of the bus and the crosswalk or intersection.",
+      "check": {"operator": "gte", "field": "stop.rear_setback_ft", "value": 5},
+      "tests": [
+        {
+          "name": "5 ft boundary",
+          "context": {"stop.placement": "far-side"},
+          "input": {"stop.rear_setback_ft": 5},
+          "expected": "pass"
+        },
+        {
+          "name": "4.9 ft setback",
+          "context": {"stop.placement": "far-side"},
+          "input": {"stop.rear_setback_ft": 4.9},
+          "expected": "error"
+        },
+        {
+          "name": "setback not measured",
+          "context": {"stop.placement": "far-side"},
+          "input": {},
+          "expected": "not_evaluated"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-005",
+      "category": "placement",
+      "title": "Mid-block rear setback behind the crosswalk",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Bus Stop Length Guidelines, p. 37",
+      "applicability": {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+      "severity": "warning",
+      "requirement": "At a mid-block stop the rear of the bus should be at least 5 ft from the crosswalk or intersection.",
+      "check": {"operator": "gte", "field": "stop.rear_setback_ft", "value": 5},
+      "tests": [
+        {
+          "name": "5 ft boundary",
+          "context": {"stop.placement": "mid-block"},
+          "input": {"stop.rear_setback_ft": 5},
+          "expected": "pass"
+        },
+        {
+          "name": "4.9 ft setback",
+          "context": {"stop.placement": "mid-block"},
+          "input": {"stop.rear_setback_ft": 4.9},
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-006",
+      "category": "placement",
+      "title": "Front sign setback from the crosswalk",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 5, Front Signs, p. 65",
+      "applicability": {
+        "operator": "any",
+        "conditions": [
+          {"operator": "eq", "field": "stop.placement", "value": "near-side"},
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+              {"operator": "eq", "field": "stop.midblock_crosswalk_position", "value": "before"}
+            ]
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "The front bus stop sign must be at least 8 ft from the crosswalk or intersection; if the stop bar is more than 8 ft back, place the sign 1 ft behind the stop bar.",
+      "check": {"operator": "gte", "field": "stop.front_sign_setback_ft", "value": 8},
+      "tests": [
+        {
+          "name": "8 ft sign setback",
+          "context": {"stop.placement": "near-side"},
+          "input": {"stop.front_sign_setback_ft": 8},
+          "expected": "pass"
+        },
+        {
+          "name": "7.9 ft sign setback",
+          "context": {"stop.placement": "mid-block", "stop.midblock_crosswalk_position": "before"},
+          "input": {"stop.front_sign_setback_ft": 7.9},
+          "expected": "error"
+        },
+        {
+          "name": "far-side stop is outside this check",
+          "context": {"stop.placement": "far-side"},
+          "input": {"stop.front_sign_setback_ft": 0},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-007",
+      "category": "placement",
+      "title": "Mid-block stop co-located with a crosswalk",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 3, Mid-Block Stop, p. 45; Chapter 2, p. 20",
+      "applicability": {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+      "severity": "warning",
+      "requirement": "Mid-block stops should be co-located with a mid-block crosswalk and enhanced crossing treatment to avoid unsafe mid-block crossings.",
+      "check": {"operator": "eq", "field": "stop.midblock_crosswalk_provided", "value": true},
+      "tests": [
+        {
+          "name": "crosswalk provided",
+          "context": {"stop.placement": "mid-block"},
+          "input": {"stop.midblock_crosswalk_provided": true},
+          "expected": "pass"
+        },
+        {
+          "name": "no crosswalk at mid-block stop",
+          "context": {"stop.placement": "mid-block"},
+          "input": {"stop.midblock_crosswalk_provided": false},
+          "expected": "warning"
+        },
+        {
+          "name": "near-side stop is outside this check",
+          "context": {"stop.placement": "near-side"},
+          "input": {"stop.midblock_crosswalk_provided": false},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-008",
+      "category": "placement",
+      "title": "Stopped bus does not overhang a side street or driveway",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 3, Driveways, p. 31",
+      "applicability": {"operator": "constant", "value": true},
+      "severity": "warning",
+      "requirement": "A stopped bus should not overhang a side street or obstruct a driveway; short low-volume driveway blockages may be permitted.",
+      "check": {"operator": "eq", "field": "stop.overhangs_side_street_or_driveway", "value": false},
+      "tests": [
+        {
+          "name": "bus clears side street and driveway",
+          "context": {},
+          "input": {"stop.overhangs_side_street_or_driveway": false},
+          "expected": "pass"
+        },
+        {
+          "name": "bus overhangs side street or driveway",
+          "context": {},
+          "input": {"stop.overhangs_side_street_or_driveway": true},
+          "expected": "warning"
+        },
+        {
+          "name": "overhang not surveyed",
+          "context": {},
+          "input": {},
+          "expected": "not_evaluated"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-PLACE-009",
+      "category": "placement",
+      "title": "Stopping sight distance for the posted speed",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 3, Sightlines, p. 30, Table 6",
+      "applicability": {
+        "operator": "in",
+        "field": "street.speed_limit_mph",
+        "value": [15, 20, 25, 30, 35, 40, 45, 50]
+      },
+      "severity": "warning",
+      "requirement": "A stop needs the sight distance in Table 6 for the posted speed, assuming a 9-second re-entry gap: 85 ft at 15 mph, 115 at 20, 155 at 25, 200 at 30, 250 at 35, 305 at 40, 425 at 45, and 495 at 50.",
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 15},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 85}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 20},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 115}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 25},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 155}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 30},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 200}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 35},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 250}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 40},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 305}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 45},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 425}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "street.speed_limit_mph", "value": 50},
+              {"operator": "gte", "field": "review.available_sight_distance_ft", "value": 495}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "25 mph boundary",
+          "context": {"street.speed_limit_mph": 25},
+          "input": {"review.available_sight_distance_ft": 155},
+          "expected": "pass"
+        },
+        {
+          "name": "25 mph below Table 6",
+          "context": {"street.speed_limit_mph": 25},
+          "input": {"review.available_sight_distance_ft": 154},
+          "expected": "warning"
+        },
+        {
+          "name": "50 mph boundary",
+          "context": {"street.speed_limit_mph": 50},
+          "input": {"review.available_sight_distance_ft": 495},
+          "expected": "pass"
+        },
+        {
+          "name": "speed outside Table 6",
+          "context": {"street.speed_limit_mph": 55},
+          "input": {"review.available_sight_distance_ft": 600},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-001",
+      "category": "length",
+      "title": "Far-side in the parking lane, 8 ft lateral",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 7",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "parking-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "far-side"}
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum total stop length is 65 ft for a 40 ft bus and 85 ft for a 60 ft bus: 20 ft merge zone, dwell zone equal to bus length, 5 ft setback.",
+      "source_value_ft": {"40": 65, "60": 85},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 20, "setback": 5},
+        "60": {"dwell": 60, "merge": 20, "setback": 5}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 65}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 85}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 65 ft",
+          "context": {"stop.stop_type": "parking-lane", "stop.placement": "far-side"},
+          "input": {"design.available_length_ft": 65},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 64.9 ft",
+          "context": {"stop.stop_type": "parking-lane", "stop.placement": "far-side"},
+          "input": {"design.available_length_ft": 64.9},
+          "expected": "error"
+        },
+        {
+          "name": "60 ft bus at 85 ft",
+          "context": {"stop.stop_type": "parking-lane", "stop.placement": "far-side", "fleet.bus_length_ft": 60},
+          "input": {"design.available_length_ft": 85},
+          "expected": "pass"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-002",
+      "category": "length",
+      "title": "Near-side in the parking lane, 8 ft lateral",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 7",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "parking-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "near-side"}
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum total stop length is 88 ft for a 40 ft bus and 108 ft for a 60 ft bus: 40 ft pull-in merge zone, dwell zone equal to bus length, 8 ft setback.",
+      "source_value_ft": {"40": 88, "60": 108},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 40, "setback": 8},
+        "60": {"dwell": 60, "merge": 40, "setback": 8}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 88}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 108}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 88 ft",
+          "context": {"stop.stop_type": "parking-lane", "stop.placement": "near-side"},
+          "input": {"design.available_length_ft": 88},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 87.9 ft",
+          "context": {"stop.stop_type": "parking-lane", "stop.placement": "near-side"},
+          "input": {"design.available_length_ft": 87.9},
+          "expected": "error"
+        },
+        {
+          "name": "60 ft bus at 108 ft",
+          "context": {"stop.stop_type": "parking-lane", "stop.placement": "near-side", "fleet.bus_length_ft": 60},
+          "input": {"design.available_length_ft": 108},
+          "expected": "pass"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-003",
+      "category": "length",
+      "title": "Mid-block in the parking lane, no crosswalk",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 7",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "parking-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+          {"operator": "eq", "field": "stop.midblock_crosswalk_position", "value": "none"}
+        ]
+      },
+      "severity": "error",
+      "requirement": "With no crosswalk the minimum total stop length is 100 ft for a 40 ft bus and 120 ft for a 60 ft bus: 60 ft merge zone, dwell zone equal to bus length, no setback.",
+      "source_value_ft": {"40": 100, "60": 120},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 60, "setback": 0},
+        "60": {"dwell": 60, "merge": 60, "setback": 0}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 100}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 120}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 100 ft",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "none"
+          },
+          "input": {"design.available_length_ft": 100},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 99.9 ft",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "none"
+          },
+          "input": {"design.available_length_ft": 99.9},
+          "expected": "error"
+        },
+        {
+          "name": "stop before a crosswalk uses another rule",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before"
+          },
+          "input": {"design.available_length_ft": 100},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-004",
+      "category": "length",
+      "title": "Mid-block in the parking lane, before a crosswalk",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 7",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "parking-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+          {"operator": "eq", "field": "stop.midblock_crosswalk_position", "value": "before"}
+        ]
+      },
+      "severity": "error",
+      "requirement": "Before a crosswalk the minimum total stop length is 98 ft for a 40 ft bus and 118 ft for a 60 ft bus: 50 ft merge zone, dwell zone equal to bus length, 8 ft setback.",
+      "source_value_ft": {"40": 98, "60": 118},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 50, "setback": 8},
+        "60": {"dwell": 60, "merge": 50, "setback": 8}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 98}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 118}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 98 ft",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before"
+          },
+          "input": {"design.available_length_ft": 98},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 97.9 ft",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before"
+          },
+          "input": {"design.available_length_ft": 97.9},
+          "expected": "error"
+        },
+        {
+          "name": "60 ft bus at 118 ft",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before",
+            "fleet.bus_length_ft": 60
+          },
+          "input": {"design.available_length_ft": 118},
+          "expected": "pass"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-005",
+      "category": "length",
+      "title": "Mid-block in the parking lane, after a crosswalk",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 7 and note 10",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "parking-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+          {"operator": "eq", "field": "stop.midblock_crosswalk_position", "value": "after"}
+        ]
+      },
+      "severity": "error",
+      "requirement": "After a crosswalk the minimum total stop length is 95 ft for a 40 ft bus and 115 ft for a 60 ft bus: 50 ft merge zone, dwell zone equal to bus length, 5 ft setback.",
+      "source_value_ft": {"40": 95, "60": 115},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 50, "setback": 5},
+        "60": {"dwell": 60, "merge": 50, "setback": 5}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 95}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 115}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 95 ft",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "after"
+          },
+          "input": {"design.available_length_ft": 95},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 94.9 ft",
+          "context": {
+            "stop.stop_type": "parking-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "after"
+          },
+          "input": {"design.available_length_ft": 94.9},
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-006",
+      "category": "length",
+      "title": "Far-side in-lane stop length",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 8",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "in-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "far-side"}
+        ]
+      },
+      "severity": "error",
+      "requirement": "An in-lane far-side stop has no merge zone: minimum total length is 45 ft for a 40 ft bus and 65 ft for a 60 ft bus, including a 5 ft setback.",
+      "source_value_ft": {"40": 45, "60": 65},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 0, "setback": 5},
+        "60": {"dwell": 60, "merge": 0, "setback": 5}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 45}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 65}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 45 ft",
+          "context": {"stop.stop_type": "in-lane", "stop.placement": "far-side"},
+          "input": {"design.available_length_ft": 45},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 44.9 ft",
+          "context": {"stop.stop_type": "in-lane", "stop.placement": "far-side"},
+          "input": {"design.available_length_ft": 44.9},
+          "expected": "error"
+        },
+        {
+          "name": "60 ft bus at 65 ft",
+          "context": {"stop.stop_type": "in-lane", "stop.placement": "far-side", "fleet.bus_length_ft": 60},
+          "input": {"design.available_length_ft": 65},
+          "expected": "pass"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-007",
+      "category": "length",
+      "title": "Near-side in-lane stop length, two or more lanes",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 8 and note 11",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "in-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "near-side"},
+          {"operator": "gte", "field": "street.through_lanes", "value": 2}
+        ]
+      },
+      "severity": "error",
+      "requirement": "A near-side in-lane stop with two or more through lanes is 48 ft for a 40 ft bus and 68 ft for a 60 ft bus: no merge zone, bus length, 8 ft crosswalk setback.",
+      "source_value_ft": {"40": 48, "60": 68},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 0, "setback": 8},
+        "60": {"dwell": 60, "merge": 0, "setback": 8}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 48}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 68}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 48 ft",
+          "context": {"stop.stop_type": "in-lane", "stop.placement": "near-side", "street.through_lanes": 2},
+          "input": {"design.available_length_ft": 48},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 47.9 ft",
+          "context": {"stop.stop_type": "in-lane", "stop.placement": "near-side", "street.through_lanes": 3},
+          "input": {"design.available_length_ft": 47.9},
+          "expected": "error"
+        },
+        {
+          "name": "single lane uses another rule",
+          "context": {"stop.stop_type": "in-lane", "stop.placement": "near-side", "street.through_lanes": 1},
+          "input": {"design.available_length_ft": 48},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-008",
+      "category": "length",
+      "title": "Near-side in-lane stop length, one lane",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 8 and note 11",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "in-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "near-side"},
+          {"operator": "eq", "field": "street.through_lanes", "value": 1}
+        ]
+      },
+      "severity": "error",
+      "requirement": "A near-side in-lane stop on a single-lane street is 45 ft for a 40 ft bus and 65 ft for a 60 ft bus: no merge zone, bus length, 5 ft crosswalk setback.",
+      "source_value_ft": {"40": 45, "60": 65},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 0, "setback": 5},
+        "60": {"dwell": 60, "merge": 0, "setback": 5}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 45}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 65}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 45 ft",
+          "context": {"stop.stop_type": "in-lane", "stop.placement": "near-side", "street.through_lanes": 1},
+          "input": {"design.available_length_ft": 45},
+          "expected": "pass"
+        },
+        {
+          "name": "60 ft bus at 64.9 ft",
+          "context": {
+            "stop.stop_type": "in-lane",
+            "stop.placement": "near-side",
+            "street.through_lanes": 1,
+            "fleet.bus_length_ft": 60
+          },
+          "input": {"design.available_length_ft": 64.9},
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-009",
+      "category": "length",
+      "title": "Mid-block in-lane stop before a crosswalk, two or more lanes",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 8",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "in-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+          {"operator": "eq", "field": "stop.midblock_crosswalk_position", "value": "before"},
+          {"operator": "gte", "field": "street.through_lanes", "value": 2}
+        ]
+      },
+      "severity": "error",
+      "requirement": "A mid-block in-lane stop before a crosswalk on a street with two or more lanes is 48 ft for a 40 ft bus and 68 ft for a 60 ft bus.",
+      "source_value_ft": {"40": 48, "60": 68},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 0, "setback": 8},
+        "60": {"dwell": 60, "merge": 0, "setback": 8}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 48}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 68}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 48 ft",
+          "context": {
+            "stop.stop_type": "in-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before",
+            "street.through_lanes": 2
+          },
+          "input": {"design.available_length_ft": 48},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 47.9 ft",
+          "context": {
+            "stop.stop_type": "in-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before",
+            "street.through_lanes": 2
+          },
+          "input": {"design.available_length_ft": 47.9},
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-010",
+      "category": "length",
+      "title": "Mid-block in-lane stop before a crosswalk, one lane",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 8",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "in-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+          {"operator": "eq", "field": "stop.midblock_crosswalk_position", "value": "before"},
+          {"operator": "eq", "field": "street.through_lanes", "value": 1}
+        ]
+      },
+      "severity": "error",
+      "requirement": "A mid-block in-lane stop before a crosswalk on a single-lane street is 45 ft for a 40 ft bus and 65 ft for a 60 ft bus.",
+      "source_value_ft": {"40": 45, "60": 65},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 0, "setback": 5},
+        "60": {"dwell": 60, "merge": 0, "setback": 5}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 45}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 65}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "40 ft bus at 45 ft",
+          "context": {
+            "stop.stop_type": "in-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before",
+            "street.through_lanes": 1
+          },
+          "input": {"design.available_length_ft": 45},
+          "expected": "pass"
+        },
+        {
+          "name": "40 ft bus at 44.9 ft",
+          "context": {
+            "stop.stop_type": "in-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "before",
+            "street.through_lanes": 1
+          },
+          "input": {"design.available_length_ft": 44.9},
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-011",
+      "category": "length",
+      "title": "Mid-block in-lane stop after a crosswalk",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Simplified Bus Stop Lengths, p. 38, Table 8",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "eq", "field": "stop.stop_type", "value": "in-lane"},
+          {"operator": "eq", "field": "stop.placement", "value": "mid-block"},
+          {"operator": "eq", "field": "stop.midblock_crosswalk_position", "value": "after"}
+        ]
+      },
+      "severity": "error",
+      "requirement": "A mid-block in-lane stop after a crosswalk is 45 ft for a 40 ft bus and 65 ft for a 60 ft bus.",
+      "source_value_ft": {"40": 45, "60": 65},
+      "source_components_ft": {
+        "40": {"dwell": 40, "merge": 0, "setback": 5},
+        "60": {"dwell": 60, "merge": 0, "setback": 5}
+      },
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 40},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 45}
+            ]
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+              {"operator": "gte", "field": "design.available_length_ft", "value": 65}
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "60 ft bus at 65 ft",
+          "context": {
+            "stop.stop_type": "in-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "after",
+            "fleet.bus_length_ft": 60
+          },
+          "input": {"design.available_length_ft": 65},
+          "expected": "pass"
+        },
+        {
+          "name": "60 ft bus at 64.9 ft",
+          "context": {
+            "stop.stop_type": "in-lane",
+            "stop.placement": "mid-block",
+            "stop.midblock_crosswalk_position": "after",
+            "fleet.bus_length_ft": 60
+          },
+          "input": {"design.available_length_ft": 64.9},
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-LEN-012",
+      "category": "length",
+      "title": "Turn zone after a bus turning movement",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Bus Stop Length Guidelines, p. 37",
+      "applicability": {"operator": "eq", "field": "stop.after_bus_turn", "value": true},
+      "severity": "error",
+      "requirement": "Add 30 ft to the stop length at a stop directly after a right or left turn so the bus can align with the curb.",
+      "check": {"operator": "gte", "field": "design.turn_zone_length_ft", "value": 30},
+      "tests": [
+        {
+          "name": "30 ft turn zone",
+          "context": {"stop.after_bus_turn": true},
+          "input": {"design.turn_zone_length_ft": 30},
+          "expected": "pass"
+        },
+        {
+          "name": "29.9 ft turn zone",
+          "context": {"stop.after_bus_turn": true},
+          "input": {"design.turn_zone_length_ft": 29.9},
+          "expected": "error"
+        },
+        {
+          "name": "stop not after a turn",
+          "context": {"stop.after_bus_turn": false},
+          "input": {"design.turn_zone_length_ft": 0},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-DWELL-001",
+      "category": "dwell",
+      "title": "Dwell zone holds one bus",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Bus Stop Length Guidelines, p. 37",
+      "applicability": {"operator": "constant", "value": true},
+      "severity": "warning",
+      "requirement": "The dwell zone is normally one bus length: 40 ft for a standard bus or 60 ft for an articulated bus.",
+      "check": {"operator": "gte_field", "field": "design.dwell_zone_length_ft", "other_field": "fleet.bus_length_ft"},
+      "tests": [
+        {
+          "name": "40 ft dwell zone for a 40 ft bus",
+          "context": {"fleet.bus_length_ft": 40},
+          "input": {"design.dwell_zone_length_ft": 40},
+          "expected": "pass"
+        },
+        {
+          "name": "short dwell zone",
+          "context": {"fleet.bus_length_ft": 40},
+          "input": {"design.dwell_zone_length_ft": 39.9},
+          "expected": "warning"
+        },
+        {
+          "name": "60 ft dwell zone for a 60 ft bus",
+          "context": {"fleet.bus_length_ft": 60},
+          "input": {"design.dwell_zone_length_ft": 60},
+          "expected": "pass"
+        },
+        {
+          "name": "dwell zone not supplied",
+          "context": {"fleet.bus_length_ft": 40},
+          "input": {},
+          "expected": "not_evaluated"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-DWELL-002",
+      "category": "dwell",
+      "title": "Layover and frequent-service buffer",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 4, Bus Stop Length Guidelines, p. 37",
+      "applicability": {"operator": "gte", "field": "design.additional_buses", "value": 1},
+      "severity": "error",
+      "requirement": "For each additional bus at a layover or frequent-service stop, add one bus length plus a 10 ft buffer: required dwell zone = bus length + additional buses x (bus length + 10 ft).",
+      "check": {"operator": "gte_field", "field": "design.dwell_zone_length_ft", "other_field": "design.required_dwell_zone_ft"},
+      "tests": [
+        {
+          "name": "one extra 40 ft bus at 90 ft",
+          "context": {"design.additional_buses": 1, "fleet.bus_length_ft": 40},
+          "input": {"design.dwell_zone_length_ft": 90, "design.required_dwell_zone_ft": 90},
+          "expected": "pass"
+        },
+        {
+          "name": "one extra 40 ft bus at 89.9 ft",
+          "context": {"design.additional_buses": 1, "fleet.bus_length_ft": 40},
+          "input": {"design.dwell_zone_length_ft": 89.9, "design.required_dwell_zone_ft": 90},
+          "expected": "error"
+        },
+        {
+          "name": "no extra bus",
+          "context": {"design.additional_buses": 0},
+          "input": {"design.dwell_zone_length_ft": 40, "design.required_dwell_zone_ft": 40},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-DWELL-003",
+      "category": "dwell",
+      "title": "Two rear door clear zones on a 60 ft bus",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 5, Rear Door Clear Zone, p. 64",
+      "applicability": {"operator": "eq", "field": "fleet.bus_length_ft", "value": 60},
+      "severity": "error",
+      "requirement": "A 60 ft bus with a middle and a rear door needs two rear door clear zones.",
+      "check": {"operator": "gte", "field": "accessibility.rear_door_clear_zones", "value": 2},
+      "tests": [
+        {
+          "name": "two clear zones",
+          "context": {"fleet.bus_length_ft": 60},
+          "input": {"accessibility.rear_door_clear_zones": 2},
+          "expected": "pass"
+        },
+        {
+          "name": "one clear zone",
+          "context": {"fleet.bus_length_ft": 60},
+          "input": {"accessibility.rear_door_clear_zones": 1},
+          "expected": "error"
+        },
+        {
+          "name": "40 ft bus has one rear door",
+          "context": {"fleet.bus_length_ft": 40},
+          "input": {"accessibility.rear_door_clear_zones": 1},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-DWELL-004",
+      "category": "dwell",
+      "title": "Planning cost of serving a stop",
+      "rule_kind": "planning_factor",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 2, Benefits of Increasing Stop Spacing, p. 18",
+      "applicability": {"operator": "constant", "value": true},
+      "severity": "information",
+      "requirement": "Each stop served costs riders up to 20 seconds; this is a planning input for dwell and stop-spacing trade-offs, not a pass/fail design check.",
+      "check": {"operator": "constant", "value": true},
+      "tests": [
+        {
+          "name": "reported as information",
+          "context": {},
+          "input": {"operations.expected_dwell_s": 45},
+          "expected": "information"
+        },
+        {
+          "name": "no dwell estimate supplied",
+          "context": {},
+          "input": {},
+          "expected": "information"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-ACCESS-001",
+      "category": "accessibility",
+      "title": "Front door landing area at new or changed stops",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 5, New Construction and Alterations, p. 61",
+      "applicability": {
+        "operator": "in",
+        "field": "project.stop_action",
+        "value": ["new", "relocated", "altered"]
+      },
+      "severity": "error",
+      "requirement": "A new, relocated, or altered stop must provide an accessible front door landing area.",
+      "check": {"operator": "eq", "field": "accessibility.landing_pad_present", "value": true},
+      "tests": [
+        {
+          "name": "landing area provided",
+          "context": {"project.stop_action": "new"},
+          "input": {"accessibility.landing_pad_present": true},
+          "expected": "pass"
+        },
+        {
+          "name": "landing area missing at a relocated stop",
+          "context": {"project.stop_action": "relocated"},
+          "input": {"accessibility.landing_pad_present": false},
+          "expected": "error"
+        },
+        {
+          "name": "existing stop outside the trigger",
+          "context": {"project.stop_action": "existing"},
+          "input": {"accessibility.landing_pad_present": false},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-ACCESS-002",
+      "category": "accessibility",
+      "title": "Front door landing area depth",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 5, Table 9 and Front Door Landing Area, pp. 59-63",
+      "applicability": {
+        "operator": "in",
+        "field": "project.stop_action",
+        "value": ["new", "relocated", "altered"]
+      },
+      "severity": "error",
+      "requirement": "The front door landing area must be at least 8 ft deep, measured from the back of the curb to the back of the sidewalk, so the 47.95-inch ramp can deploy and a wheeled mobility device can turn.",
+      "check": {"operator": "gte", "field": "accessibility.landing_pad_depth_ft", "value": 8},
+      "tests": [
+        {
+          "name": "8 ft boundary",
+          "context": {},
+          "input": {"accessibility.landing_pad_depth_ft": 8},
+          "expected": "pass"
+        },
+        {
+          "name": "7.9 ft depth",
+          "context": {},
+          "input": {"accessibility.landing_pad_depth_ft": 7.9},
+          "expected": "error"
+        },
+        {
+          "name": "depth not measured",
+          "context": {},
+          "input": {},
+          "expected": "not_evaluated"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-ACCESS-003",
+      "category": "accessibility",
+      "title": "Minimum landing area width",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 5, Table 9 and Front Door Landing Area, pp. 59-63",
+      "applicability": {
+        "operator": "in",
+        "field": "project.stop_action",
+        "value": ["new", "relocated", "altered"]
+      },
+      "severity": "error",
+      "requirement": "The front door landing area must be at least 5 ft wide, measured parallel to the curb.",
+      "check": {"operator": "gte", "field": "accessibility.landing_pad_width_ft", "value": 5},
+      "tests": [
+        {
+          "name": "5 ft minimum width",
+          "context": {},
+          "input": {"accessibility.landing_pad_width_ft": 5},
+          "expected": "pass"
+        },
+        {
+          "name": "4.9 ft width",
+          "context": {},
+          "input": {"accessibility.landing_pad_width_ft": 4.9},
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-ACCESS-004",
+      "category": "accessibility",
+      "title": "Preferred 10 ft landing area width",
+      "rule_kind": "recommendation",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 5, Table 9 and Front Door Landing Area, pp. 59-63",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {"operator": "in", "field": "project.stop_action", "value": ["new", "relocated", "altered"]},
+          {"operator": "eq", "field": "design.new_or_widened_sidewalk", "value": true}
+        ]
+      },
+      "severity": "warning",
+      "requirement": "A 10 ft wide landing area is preferred because it lets the operator align the bus with the boarding area.",
+      "check": {"operator": "gte", "field": "accessibility.landing_pad_width_ft", "value": 10},
+      "tests": [
+        {
+          "name": "10 ft preferred width",
+          "context": {"design.new_or_widened_sidewalk": true},
+          "input": {"accessibility.landing_pad_width_ft": 10},
+          "expected": "pass"
+        },
+        {
+          "name": "minimum width only",
+          "context": {"design.new_or_widened_sidewalk": true},
+          "input": {"accessibility.landing_pad_width_ft": 5},
+          "expected": "warning"
+        },
+        {
+          "name": "no new or widened sidewalk",
+          "context": {"design.new_or_widened_sidewalk": false},
+          "input": {"accessibility.landing_pad_width_ft": 5},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MBTA-BS-ACCESS-005",
+      "category": "accessibility",
+      "title": "Accessible path of travel width",
+      "rule_kind": "requirement",
+      "source": "mbta-bus-stop-design-guide-2025",
+      "edition": "February 2025",
+      "section": "Chapter 5, Table 9 and Sidewalk and Path of Travel, pp. 59-64",
+      "applicability": {
+        "operator": "in",
+        "field": "project.stop_action",
+        "value": ["new", "relocated", "altered"]
+      },
+      "severity": "error",
+      "requirement": "The clear path of travel must be 5 ft wide; a documented exception for fixed infrastructure that needs subsurface work may reduce it, but never below 4 ft.",
+      "exception": {
+        "when": {
+          "operator": "all",
+          "conditions": [
+            {"operator": "gte", "field": "accessibility.path_width_ft", "value": 4},
+            {"operator": "eq", "field": "approvals.fixed_infrastructure_exception", "value": true}
+          ]
+        },
+        "required_evidence": ["approvals.fixed_infrastructure_exception_reference"]
+      },
+      "check": {"operator": "gte", "field": "accessibility.path_width_ft", "value": 5},
+      "tests": [
+        {
+          "name": "5 ft boundary",
+          "context": {},
+          "input": {"accessibility.path_width_ft": 5},
+          "expected": "pass"
+        },
+        {
+          "name": "4 ft with documented fixed-infrastructure exception",
+          "context": {},
+          "input": {
+            "accessibility.path_width_ft": 4,
+            "approvals.fixed_infrastructure_exception": true,
+            "approvals.fixed_infrastructure_exception_reference": "MBTA SWA exception letter"
+          },
+          "expected": "exception"
+        },
+        {
+          "name": "4 ft without documented exception",
+          "context": {},
+          "input": {"accessibility.path_width_ft": 4},
+          "expected": "error"
+        },
+        {
+          "name": "3.9 ft is below the absolute minimum",
+          "context": {},
+          "input": {
+            "accessibility.path_width_ft": 3.9,
+            "approvals.fixed_infrastructure_exception": true,
+            "approvals.fixed_infrastructure_exception_reference": "MBTA SWA exception letter"
+          },
+          "expected": "error"
+        },
+        {
+          "name": "exception claimed without evidence",
+          "context": {},
+          "input": {
+            "accessibility.path_width_ft": 4,
+            "approvals.fixed_infrastructure_exception": true
+          },
+          "expected": "error"
+        }
+      ]
+    }
+  ]
+}
