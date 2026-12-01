@@ -277,7 +277,28 @@ impl MSCFModel_Wiedemann {
                 // would leave less than 2 m of net gap.
                 let predicted_gap = gap2pred - (v_new - predSpeed) * ts();
                 if predicted_gap < 2.0 {
-                    return sumo_speed;
+                    let behavior = match self.vissimBehavior.as_ref() {
+                        Some(b) => b,
+                        None => return sumo_speed,
+                    };
+                    let params = vissim_w74::controller::ControllerParams {
+                        ax: behavior.ax,
+                        bx_add: behavior.const_term,
+                        bx_mult: behavior.speed_coef,
+                        z: 0.5,
+                        max_accel: self.myAccel,
+                        max_decel: self.myEmergencyDecel,
+                        min_gap: 0.5,
+                    };
+                    let ctrl = vissim_w74::controller::acceleration(
+                        &params,
+                        veh.get_speed(),
+                        veh.get_max_speed(),
+                        gap2pred,
+                        predSpeed,
+                        ts(),
+                    );
+                    return max2(0., veh.get_speed() + ctrl * ts());
                 }
                 return v_new;
             }
