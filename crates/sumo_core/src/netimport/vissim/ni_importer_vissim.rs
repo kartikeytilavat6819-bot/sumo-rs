@@ -1,9 +1,19 @@
 //! Port of netimport/vissim/NIImporter_Vissim.{h,cpp} — GENERATED SKELETON (tools/skeleton/gen.py). Replace every todo!() with a faithful translation of the C++ shown above it.
-#![allow(non_snake_case, non_camel_case_types, dead_code, unused_imports, unused_variables, unreachable_code, clippy::all)]
+#![allow(
+    non_snake_case,
+    non_camel_case_types,
+    dead_code,
+    unused_imports,
+    unused_variables,
+    unreachable_code,
+    clippy::all
+)]
 use crate::prelude::*;
-use utils::common::string_utils::{convert_umlaute_latin1, ends_with, hex_to_int, to_double, to_int, to_lower_case};
 use utils::common::msg_handler::{progress_begin_message, progress_done_message};
 use utils::common::string_tokenizer::StringTokenizer;
+use utils::common::string_utils::{
+    convert_umlaute_latin1, ends_with, hex_to_int, to_double, to_int, to_lower_case,
+};
 use utils::common::util_exceptions::ProcessError;
 use utils::xml::generic_sax_handler::{GenericSAXHandler, SaxHandler};
 use utils::xml::xml_sub_sys::run_parser;
@@ -73,7 +83,8 @@ pub type NIImporter_Vissim_ColorMap = BTreeMap<String, RGBColor>;
 pub type NIImporter_Vissim_ToElemIDMap = BTreeMap<String, NIVissimElement>;
 
 /// C++ typedef `std::map<NIVissimElement, VissimSingleTypeParser *> NIImporter_Vissim::ToParserMap`
-pub type NIImporter_Vissim_ToParserMap = BTreeMap<NIVissimElement, Box<dyn NIImporter_Vissim_VissimParserDispatch>>;
+pub type NIImporter_Vissim_ToParserMap =
+    BTreeMap<NIVissimElement, Box<dyn NIImporter_Vissim_VissimParserDispatch>>;
 
 /// C++ typedef `std::map<std::string, std::list<std::string>> NIImporter_Vissim::nodeMap`
 pub type NIImporter_Vissim_nodeMap = BTreeMap<String, VecDeque<String>>;
@@ -106,12 +117,20 @@ fn vissim_base_handler() -> GenericSAXHandler {
 
 /// C++ `myElemData[key].front()` (operator[] inserts the key when missing; front of an empty deque is UB, empty string here)
 fn elem_front(elem: &Ptr<NIImporter_Vissim_nodeMap>, key: &str) -> String {
-    elem.m().entry(key.to_string()).or_default().front().cloned().unwrap_or_default()
+    elem.m()
+        .entry(key.to_string())
+        .or_default()
+        .front()
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// C++ `myElemData[key].push_back(value)`
 fn elem_push(elem: &Ptr<NIImporter_Vissim_nodeMap>, key: &str, value: String) {
-    elem.m().entry(key.to_string()).or_default().push_back(value);
+    elem.m()
+        .entry(key.to_string())
+        .or_default()
+        .push_back(value);
 }
 
 /// C++ `myElemData[key].pop_front()` returning the removed value, None when empty
@@ -206,6 +225,44 @@ fn vissim_read_i32(from: &mut std::io::Cursor<Vec<u8>>) -> i32 {
     vissim_read_number(from, false).parse::<i32>().unwrap_or(0)
 }
 
+/// Convert a VISSIM unit label to its metre (or m/s) factor.
+pub fn vissim_unit_to_meters(unit: &str) -> f64 {
+    match unit.trim().to_uppercase().as_str() {
+        "FEET" | "FOOT" | "FT" => 0.3048,
+        "INCHES" | "INCH" | "IN" => 0.0254,
+        "MILESPERHOUR" | "MPH" => 0.44704,
+        _ => 1.0,
+    }
+}
+
+/// Extract a named attribute from the .inpx <netPara> element.
+pub fn extract_netpara_attr_bytes(bytes: &[u8], attr: &str) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let lower = text.to_lowercase();
+    let np = match lower.find("<netpara") {
+        Some(i) => i,
+        None => return String::new(),
+    };
+    let gt = match text[np..].find('>') {
+        Some(i) => np + i,
+        None => return String::new(),
+    };
+    let tag = &text[np..=gt];
+    let tag_lower = tag.to_lowercase();
+    let needle = format!("{}=\"", attr.to_lowercase());
+    let idx = match tag_lower.find(&needle) {
+        Some(i) => i,
+        None => return String::new(),
+    };
+    let val_start = idx + needle.len();
+    let rest = &tag[val_start..];
+    let endq = match rest.find('"') {
+        Some(i) => i,
+        None => return String::new(),
+    };
+    rest[..endq].to_string()
+}
+
 #[cfg(test)]
 mod vissim_read_number_tests {
     use super::*;
@@ -259,54 +316,180 @@ fn vissim_getline(from: &mut std::io::Cursor<Vec<u8>>) -> String {
 //   static SequentialStringBijection::Entry[] NIImporter_Vissim::vissimTags;
 //   static SequentialStringBijection::Entry[] NIImporter_Vissim::vissimAttrs;
 const VISSIM_TAGS: &[(&str, i32)] = &[
-    ("network", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_NETWORK as i32),
-    ("lanes", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LANES as i32),
-    ("lane", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LANE as i32),
-    ("link", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINK as i32),
-    ("links", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKS as i32),
-    ("points3D", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_POINTS3D as i32),
-    ("point3D", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_POINT3D as i32),
-    ("linkPolyPoint", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKPOLYPOINT as i32),
-    ("linkPolyPts", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKPOLYPTS as i32),
-    ("fromLinkEndPt", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_FROM as i32),
-    ("toLinkEndPt", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_TO as i32),
-    ("vehicleInput", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_INPUT as i32),
-    ("parkingLot", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_PARKINGLOT as i32),
-    ("vehicleClass", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_CLASS as i32),
-    ("intObjectRef", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_INTOBJECTREF as i32),
-    ("desSpeedDecision", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DECISION as i32),
-    ("desSpeedDistribution", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DIST as i32),
-    ("speedDistributionDataPoint", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_DATAPOINT as i32),
-    ("vehicleRoutingDecisionStatic", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_DECISION_STATIC as i32),
-    ("vehicleRouteStatic", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_ROUTE_STATIC as i32),
-    ("conflictArea", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_CA as i32),
-    ("", NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_NOTHING as i32),
+    (
+        "network",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_NETWORK as i32,
+    ),
+    (
+        "lanes",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LANES as i32,
+    ),
+    (
+        "lane",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LANE as i32,
+    ),
+    (
+        "link",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINK as i32,
+    ),
+    (
+        "links",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKS as i32,
+    ),
+    (
+        "points3D",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_POINTS3D as i32,
+    ),
+    (
+        "point3D",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_POINT3D as i32,
+    ),
+    (
+        "linkPolyPoint",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKPOLYPOINT as i32,
+    ),
+    (
+        "linkPolyPts",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKPOLYPTS as i32,
+    ),
+    (
+        "fromLinkEndPt",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_FROM as i32,
+    ),
+    (
+        "toLinkEndPt",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_TO as i32,
+    ),
+    (
+        "vehicleInput",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_INPUT as i32,
+    ),
+    (
+        "parkingLot",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_PARKINGLOT as i32,
+    ),
+    (
+        "vehicleClass",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_CLASS as i32,
+    ),
+    (
+        "intObjectRef",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_INTOBJECTREF as i32,
+    ),
+    (
+        "desSpeedDecision",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DECISION as i32,
+    ),
+    (
+        "desSpeedDistribution",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DIST as i32,
+    ),
+    (
+        "speedDistributionDataPoint",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_DATAPOINT as i32,
+    ),
+    (
+        "vehicleRoutingDecisionStatic",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_DECISION_STATIC as i32,
+    ),
+    (
+        "vehicleRouteStatic",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_ROUTE_STATIC as i32,
+    ),
+    (
+        "conflictArea",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_CA as i32,
+    ),
+    (
+        "",
+        NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_NOTHING as i32,
+    ),
 ];
 const VISSIM_ATTRS: &[(&str, i32)] = &[
     ("no", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32),
-    ("name", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32),
+    (
+        "name",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32,
+    ),
     ("x", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_X as i32),
     ("y", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_Y as i32),
-    ("zOffset", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZOFFSET as i32),
-    ("surch1", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG1 as i32),
-    ("surch2", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG2 as i32),
-    ("width", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_WIDTH as i32),
-    ("linkBehavType", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINKBEHAVETYPE as i32),
-    ("lane", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32),
-    ("pos", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32),
-    ("link", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32),
-    ("intLink", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_INTLINK as i32),
-    ("relFlow", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_PERCENTAGE as i32),
-    ("zone", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DISTRICT as i32),
-    ("color", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_COLOR as i32),
-    ("key", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_KEY as i32),
+    (
+        "zOffset",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZOFFSET as i32,
+    ),
+    (
+        "surch1",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG1 as i32,
+    ),
+    (
+        "surch2",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG2 as i32,
+    ),
+    (
+        "width",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_WIDTH as i32,
+    ),
+    (
+        "linkBehavType",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINKBEHAVETYPE as i32,
+    ),
+    (
+        "lane",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32,
+    ),
+    (
+        "pos",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32,
+    ),
+    (
+        "link",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32,
+    ),
+    (
+        "intLink",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_INTLINK as i32,
+    ),
+    (
+        "relFlow",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_PERCENTAGE as i32,
+    ),
+    (
+        "zone",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DISTRICT as i32,
+    ),
+    (
+        "color",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_COLOR as i32,
+    ),
+    (
+        "key",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_KEY as i32,
+    ),
     ("fx", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_FX as i32),
-    ("destLink", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTLINK as i32),
-    ("destPos", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTPOS as i32),
-    ("link1", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK1 as i32),
-    ("link2", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK2 as i32),
-    ("status", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_STATUS as i32),
-    ("", NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NOTHING as i32),
+    (
+        "destLink",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTLINK as i32,
+    ),
+    (
+        "destPos",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTPOS as i32,
+    ),
+    (
+        "link1",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK1 as i32,
+    ),
+    (
+        "link2",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK2 as i32,
+    ),
+    (
+        "status",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_STATUS as i32,
+    ),
+    (
+        "",
+        NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NOTHING as i32,
+    ),
 ];
 
 impl NIImporter_Vissim {
@@ -485,21 +668,46 @@ impl NIImporter_Vissim {
                 return;
             }
         };
+        let unit_len_short = extract_netpara_attr_bytes(&bytes, "unitLenShort");
+        let length_factor = vissim_unit_to_meters(&unit_len_short);
         let mut strm = std::io::Cursor::new(bytes);
         let token = vissim_read_token(&mut strm);
-        if ends_with(&file, ".inpx") || ends_with(&token, "<?xml") || ends_with(&token, "<network") {
+        if ends_with(&file, ".inpx") || ends_with(&token, "<?xml") || ends_with(&token, "<network")
+        {
             // Create NIVissimXMLHandlers
-            let mut XMLHandler_Streckendefinition = NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::new(&mut self.elementData);
-            let mut XMLHandler_Zuflussdefinition = NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition::new();
+            let mut XMLHandler_Streckendefinition =
+                NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::new(&mut self.elementData);
+            XMLHandler_Streckendefinition.length_factor = length_factor;
+            let mut XMLHandler_Zuflussdefinition =
+                NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition::new();
             //NIVissimXMLHandler_Parkplatzdefinition XMLHandler_Parkplatzdefinition;
-            let mut XMLHandler_Fahrzeugklassendefinition = NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition::new(&mut self.elementData);
-            let mut XMLHandler_Geschwindigkeitsverteilung = NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition::new(&mut self.elementData);
-            let mut XMLHandler_ConflictAreas = NIImporter_Vissim_NIVissimXMLHandler_ConflictArea::new();
+            let mut XMLHandler_Fahrzeugklassendefinition =
+                NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition::new(
+                    &mut self.elementData,
+                );
+            let mut XMLHandler_Geschwindigkeitsverteilung =
+                NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition::new(
+                    &mut self.elementData,
+                );
+            let mut XMLHandler_ConflictAreas =
+                NIImporter_Vissim_NIVissimXMLHandler_ConflictArea::new();
 
             // Strecken + Verbinder
             XMLHandler_Streckendefinition.set_file_name(&file);
-            progress_begin_message(&format!("Parsing strecken+verbinder from vissim-file '{}'", file));
-            if !run_parser(&mut XMLHandler_Streckendefinition, &file, false, false, false, true).unwrap_or(false) {
+            progress_begin_message(&format!(
+                "Parsing strecken+verbinder from vissim-file '{}'",
+                file
+            ));
+            if !run_parser(
+                &mut XMLHandler_Streckendefinition,
+                &file,
+                false,
+                false,
+                false,
+                true,
+            )
+            .unwrap_or(false)
+            {
                 return;
             }
             progress_done_message();
@@ -507,7 +715,16 @@ impl NIImporter_Vissim {
             // Zuflüsse
             XMLHandler_Zuflussdefinition.set_file_name(&file);
             progress_begin_message(&format!("Parsing zuflüsse from vissim-file '{}'", file));
-            if !run_parser(&mut XMLHandler_Zuflussdefinition, &file, false, false, false, true).unwrap_or(false) {
+            if !run_parser(
+                &mut XMLHandler_Zuflussdefinition,
+                &file,
+                false,
+                false,
+                false,
+                true,
+            )
+            .unwrap_or(false)
+            {
                 return;
             }
             progress_done_message();
@@ -515,7 +732,16 @@ impl NIImporter_Vissim {
             //Geschwindigkeitsverteilungen
             XMLHandler_Geschwindigkeitsverteilung.set_file_name(&file);
             progress_begin_message(&format!("Parsing parkplätze from vissim-file '{}'", file));
-            if !run_parser(&mut XMLHandler_Geschwindigkeitsverteilung, &file, false, false, false, true).unwrap_or(false) {
+            if !run_parser(
+                &mut XMLHandler_Geschwindigkeitsverteilung,
+                &file,
+                false,
+                false,
+                false,
+                true,
+            )
+            .unwrap_or(false)
+            {
                 return;
             }
             progress_done_message();
@@ -523,7 +749,16 @@ impl NIImporter_Vissim {
             //Fahrzeugklassen
             XMLHandler_Fahrzeugklassendefinition.set_file_name(&file);
             progress_begin_message(&format!("Parsing parkplätze from vissim-file '{}'", file));
-            if !run_parser(&mut XMLHandler_Fahrzeugklassendefinition, &file, false, false, false, true).unwrap_or(false) {
+            if !run_parser(
+                &mut XMLHandler_Fahrzeugklassendefinition,
+                &file,
+                false,
+                false,
+                false,
+                true,
+            )
+            .unwrap_or(false)
+            {
                 return;
             }
             progress_done_message();
@@ -538,8 +773,20 @@ impl NIImporter_Vissim {
 
             //Konfliktflächen
             XMLHandler_ConflictAreas.set_file_name(&file);
-            progress_begin_message(&format!("Parsing conflict areas from vissim-file '{}'", file));
-            if !run_parser(&mut XMLHandler_ConflictAreas, &file, false, false, false, true).unwrap_or(false) {
+            progress_begin_message(&format!(
+                "Parsing conflict areas from vissim-file '{}'",
+                file
+            ));
+            if !run_parser(
+                &mut XMLHandler_ConflictAreas,
+                &file,
+                false,
+                false,
+                false,
+                true,
+            )
+            .unwrap_or(false)
+            {
                 return;
             }
             progress_done_message();
@@ -613,7 +860,10 @@ impl NIImporter_Vissim {
     //     return ok;
     // }
     #[allow(unused_variables)]
-    pub fn read_contents(&mut self, strm: &mut std::io::Cursor<Vec<u8>> /* std::istream */) -> bool {
+    pub fn read_contents(
+        &mut self,
+        strm: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+    ) -> bool {
         // read contents
         let mut ok = true;
         while vissim_good(strm) && ok {
@@ -639,7 +889,9 @@ impl NIImporter_Vissim {
                     loop {
                         pos = strm.position();
                         line = vissim_getline(strm);
-                        if !(vissim_good(strm) && (line == "" || line.starts_with(' ') || line.starts_with('-'))) {
+                        if !(vissim_good(strm)
+                            && (line == "" || line.starts_with(' ') || line.starts_with('-')))
+                        {
                             break;
                         }
                     }
@@ -733,15 +985,31 @@ impl NIImporter_Vissim {
             };
         }
         NIVissimNodeCluster::build_nb_nodes(nbc!(get_node_cont));
-        NIVissimDistrictConnection::dict_build_district_nodes(nbc!(get_district_cont), nbc!(get_node_cont));
+        NIVissimDistrictConnection::dict_build_district_nodes(
+            nbc!(get_district_cont),
+            nbc!(get_node_cont),
+        );
         NIVissimEdge::dict_propagate_speeds();
-        NIVissimEdge::dict_build_nb_edges(nbc!(get_district_cont), nbc!(get_node_cont), nbc!(get_edge_cont), offset);
+        NIVissimEdge::dict_build_nb_edges(
+            nbc!(get_district_cont),
+            nbc!(get_node_cont),
+            nbc!(get_edge_cont),
+            offset,
+        );
         if utils::options::options_cont::get_bool("vissim.report-unset-speeds") {
             NIVissimEdge::report_unset_speeds();
         }
-        NIVissimDistrictConnection::dict_build_districts(nbc!(get_district_cont), nbc!(get_edge_cont), nbc!(get_node_cont));
+        NIVissimDistrictConnection::dict_build_districts(
+            nbc!(get_district_cont),
+            nbc!(get_edge_cont),
+            nbc!(get_node_cont),
+        );
         NIVissimConnection::dict_build_nb_edge_connections(nbc!(get_edge_cont));
-        NIVissimNodeCluster::dict_add_disturbances(nbc!(get_district_cont), nbc!(get_node_cont), nbc!(get_edge_cont));
+        NIVissimNodeCluster::dict_add_disturbances(
+            nbc!(get_district_cont),
+            nbc!(get_node_cont),
+            nbc!(get_edge_cont),
+        );
         NIVissimConflictArea::set_priority_regulation(nbc!(get_edge_cont));
         NIVissimTL::dict_set_signals(nbc!(get_tl_logic_cont), nbc!(get_edge_cont));
     }
@@ -821,65 +1089,206 @@ impl NIImporter_Vissim {
     pub fn insert_known_elements(&mut self) {
         let m = &mut self.myKnownElements;
         m.insert("kennung".to_string(), NIVissimElement::VE_Kennungszeile);
-        m.insert("zufallszahl".to_string(), NIVissimElement::VE_Startzufallszahl);
+        m.insert(
+            "zufallszahl".to_string(),
+            NIVissimElement::VE_Startzufallszahl,
+        );
         m.insert("simulationsdauer".to_string(), NIVissimElement::VE_Simdauer);
         m.insert("startuhrzeit".to_string(), NIVissimElement::VE_Startuhrzeit);
         m.insert("simulationsrate".to_string(), NIVissimElement::VE_SimRate);
-        m.insert("zeitschritt".to_string(), NIVissimElement::VE_Zeitschrittfaktor);
+        m.insert(
+            "zeitschritt".to_string(),
+            NIVissimElement::VE_Zeitschrittfaktor,
+        );
         m.insert("linksverkehr".to_string(), NIVissimElement::VE_Linksverkehr);
         m.insert("dynuml".to_string(), NIVissimElement::VE_DynUml);
-        m.insert("stau".to_string(), NIVissimElement::VE_Stauparameterdefinition);
-        m.insert("gelbverhalten".to_string(), NIVissimElement::VE_Gelbverhaltendefinition);
-        m.insert("strecke".to_string(), NIVissimElement::VE_Streckendefinition);
-        m.insert("verbindung".to_string(), NIVissimElement::VE_Verbindungsdefinition);
-        m.insert("richtungsentscheidung".to_string(), NIVissimElement::VE_Richtungsentscheidungsdefinition);
-        m.insert("routenentscheidung".to_string(), NIVissimElement::VE_Routenentscheidungsdefinition);
-        m.insert("vwunschentscheidung".to_string(), NIVissimElement::VE_VWunschentscheidungsdefinition);
-        m.insert("langsamfahrbereich".to_string(), NIVissimElement::VE_Langsamfahrbereichdefinition);
+        m.insert(
+            "stau".to_string(),
+            NIVissimElement::VE_Stauparameterdefinition,
+        );
+        m.insert(
+            "gelbverhalten".to_string(),
+            NIVissimElement::VE_Gelbverhaltendefinition,
+        );
+        m.insert(
+            "strecke".to_string(),
+            NIVissimElement::VE_Streckendefinition,
+        );
+        m.insert(
+            "verbindung".to_string(),
+            NIVissimElement::VE_Verbindungsdefinition,
+        );
+        m.insert(
+            "richtungsentscheidung".to_string(),
+            NIVissimElement::VE_Richtungsentscheidungsdefinition,
+        );
+        m.insert(
+            "routenentscheidung".to_string(),
+            NIVissimElement::VE_Routenentscheidungsdefinition,
+        );
+        m.insert(
+            "vwunschentscheidung".to_string(),
+            NIVissimElement::VE_VWunschentscheidungsdefinition,
+        );
+        m.insert(
+            "langsamfahrbereich".to_string(),
+            NIVissimElement::VE_Langsamfahrbereichdefinition,
+        );
         m.insert("zufluss".to_string(), NIVissimElement::VE_Zuflussdefinition);
-        m.insert("fahrzeugtyp".to_string(), NIVissimElement::VE_Fahrzeugtypdefinition);
-        m.insert("fahrzeugklasse".to_string(), NIVissimElement::VE_Fahrzeugklassendefinition);
-        m.insert("zusammensetzung".to_string(), NIVissimElement::VE_Verkehrszusammensetzungsdefinition);
-        m.insert("vwunsch".to_string(), NIVissimElement::VE_Geschwindigkeitsverteilungsdefinition);
-        m.insert("laengen".to_string(), NIVissimElement::VE_Laengenverteilungsdefinition);
-        m.insert("zeiten".to_string(), NIVissimElement::VE_Zeitenverteilungsdefinition);
-        m.insert("baujahre".to_string(), NIVissimElement::VE_Baujahrverteilungsdefinition);
-        m.insert("leistungen".to_string(), NIVissimElement::VE_Laufleistungsverteilungsdefinition);
-        m.insert("massen".to_string(), NIVissimElement::VE_Massenverteilungsdefinition);
-        m.insert("leistungen".to_string(), NIVissimElement::VE_Leistungsverteilungsdefinition);
-        m.insert("maxbeschleunigung".to_string(), NIVissimElement::VE_Maxbeschleunigungskurvedefinition);
-        m.insert("wunschbeschleunigung".to_string(), NIVissimElement::VE_Wunschbeschleunigungskurvedefinition);
-        m.insert("maxverzoegerung".to_string(), NIVissimElement::VE_Maxverzoegerungskurvedefinition);
-        m.insert("wunschverzoegerung".to_string(), NIVissimElement::VE_Wunschverzoegerungskurvedefinition);
-        m.insert("querverkehrsstoerung".to_string(), NIVissimElement::VE_Querverkehrsstoerungsdefinition);
-        m.insert("lsa".to_string(), NIVissimElement::VE_Lichtsignalanlagendefinition);
-        m.insert("signalgruppe".to_string(), NIVissimElement::VE_Signalgruppendefinition);
-        m.insert("signalgeber".to_string(), NIVissimElement::VE_Signalgeberdefinition);
-        m.insert("lsakopplung".to_string(), NIVissimElement::VE_LSAKopplungdefinition);
-        m.insert("detektor".to_string(), NIVissimElement::VE_Detektorendefinition);
-        m.insert("haltestelle".to_string(), NIVissimElement::VE_Haltestellendefinition);
+        m.insert(
+            "fahrzeugtyp".to_string(),
+            NIVissimElement::VE_Fahrzeugtypdefinition,
+        );
+        m.insert(
+            "fahrzeugklasse".to_string(),
+            NIVissimElement::VE_Fahrzeugklassendefinition,
+        );
+        m.insert(
+            "zusammensetzung".to_string(),
+            NIVissimElement::VE_Verkehrszusammensetzungsdefinition,
+        );
+        m.insert(
+            "vwunsch".to_string(),
+            NIVissimElement::VE_Geschwindigkeitsverteilungsdefinition,
+        );
+        m.insert(
+            "laengen".to_string(),
+            NIVissimElement::VE_Laengenverteilungsdefinition,
+        );
+        m.insert(
+            "zeiten".to_string(),
+            NIVissimElement::VE_Zeitenverteilungsdefinition,
+        );
+        m.insert(
+            "baujahre".to_string(),
+            NIVissimElement::VE_Baujahrverteilungsdefinition,
+        );
+        m.insert(
+            "leistungen".to_string(),
+            NIVissimElement::VE_Laufleistungsverteilungsdefinition,
+        );
+        m.insert(
+            "massen".to_string(),
+            NIVissimElement::VE_Massenverteilungsdefinition,
+        );
+        m.insert(
+            "leistungen".to_string(),
+            NIVissimElement::VE_Leistungsverteilungsdefinition,
+        );
+        m.insert(
+            "maxbeschleunigung".to_string(),
+            NIVissimElement::VE_Maxbeschleunigungskurvedefinition,
+        );
+        m.insert(
+            "wunschbeschleunigung".to_string(),
+            NIVissimElement::VE_Wunschbeschleunigungskurvedefinition,
+        );
+        m.insert(
+            "maxverzoegerung".to_string(),
+            NIVissimElement::VE_Maxverzoegerungskurvedefinition,
+        );
+        m.insert(
+            "wunschverzoegerung".to_string(),
+            NIVissimElement::VE_Wunschverzoegerungskurvedefinition,
+        );
+        m.insert(
+            "querverkehrsstoerung".to_string(),
+            NIVissimElement::VE_Querverkehrsstoerungsdefinition,
+        );
+        m.insert(
+            "lsa".to_string(),
+            NIVissimElement::VE_Lichtsignalanlagendefinition,
+        );
+        m.insert(
+            "signalgruppe".to_string(),
+            NIVissimElement::VE_Signalgruppendefinition,
+        );
+        m.insert(
+            "signalgeber".to_string(),
+            NIVissimElement::VE_Signalgeberdefinition,
+        );
+        m.insert(
+            "lsakopplung".to_string(),
+            NIVissimElement::VE_LSAKopplungdefinition,
+        );
+        m.insert(
+            "detektor".to_string(),
+            NIVissimElement::VE_Detektorendefinition,
+        );
+        m.insert(
+            "haltestelle".to_string(),
+            NIVissimElement::VE_Haltestellendefinition,
+        );
         m.insert("linie".to_string(), NIVissimElement::VE_Liniendefinition);
-        m.insert("stopschild".to_string(), NIVissimElement::VE_Stopschilddefinition);
-        m.insert("messung".to_string(), NIVissimElement::VE_Messungsdefinition);
-        m.insert("reisezeit".to_string(), NIVissimElement::VE_Reisezeitmessungsdefinition);
-        m.insert("verlustzeit".to_string(), NIVissimElement::VE_Verlustzeitmessungsdefinition);
-        m.insert("querschnittsmessung".to_string(), NIVissimElement::VE_Querschnittsmessungsdefinition);
-        m.insert("stauzaehler".to_string(), NIVissimElement::VE_Stauzaehlerdefinition);
-        m.insert("auswertung".to_string(), NIVissimElement::VE_Auswertungsdefinition);
+        m.insert(
+            "stopschild".to_string(),
+            NIVissimElement::VE_Stopschilddefinition,
+        );
+        m.insert(
+            "messung".to_string(),
+            NIVissimElement::VE_Messungsdefinition,
+        );
+        m.insert(
+            "reisezeit".to_string(),
+            NIVissimElement::VE_Reisezeitmessungsdefinition,
+        );
+        m.insert(
+            "verlustzeit".to_string(),
+            NIVissimElement::VE_Verlustzeitmessungsdefinition,
+        );
+        m.insert(
+            "querschnittsmessung".to_string(),
+            NIVissimElement::VE_Querschnittsmessungsdefinition,
+        );
+        m.insert(
+            "stauzaehler".to_string(),
+            NIVissimElement::VE_Stauzaehlerdefinition,
+        );
+        m.insert(
+            "auswertung".to_string(),
+            NIVissimElement::VE_Auswertungsdefinition,
+        );
         m.insert("fenster".to_string(), NIVissimElement::VE_Fensterdefinition);
-        m.insert("motiv".to_string(), NIVissimElement::VE_Gefahrenwarnsystemdefinition);
-        m.insert("parkplatz".to_string(), NIVissimElement::VE_Parkplatzdefinition);
+        m.insert(
+            "motiv".to_string(),
+            NIVissimElement::VE_Gefahrenwarnsystemdefinition,
+        );
+        m.insert(
+            "parkplatz".to_string(),
+            NIVissimElement::VE_Parkplatzdefinition,
+        );
         m.insert("knoten".to_string(), NIVissimElement::VE_Knotendefinition);
         m.insert("teapac".to_string(), NIVissimElement::VE_TEAPACdefinition);
-        m.insert("netzobjekt".to_string(), NIVissimElement::VE_Netzobjektdefinition);
-        m.insert("richtungspfeil".to_string(), NIVissimElement::VE_Richtungspfeildefinition);
+        m.insert(
+            "netzobjekt".to_string(),
+            NIVissimElement::VE_Netzobjektdefinition,
+        );
+        m.insert(
+            "richtungspfeil".to_string(),
+            NIVissimElement::VE_Richtungspfeildefinition,
+        );
         m.insert("raute".to_string(), NIVissimElement::VE_Rautedefinition);
-        m.insert("fahrverhalten".to_string(), NIVissimElement::VE_Fahrverhaltendefinition);
-        m.insert("fahrtverlaufdateien".to_string(), NIVissimElement::VE_Fahrtverlaufdateien);
+        m.insert(
+            "fahrverhalten".to_string(),
+            NIVissimElement::VE_Fahrverhaltendefinition,
+        );
+        m.insert(
+            "fahrtverlaufdateien".to_string(),
+            NIVissimElement::VE_Fahrtverlaufdateien,
+        );
         m.insert("emission".to_string(), NIVissimElement::VE_Emission);
-        m.insert("einheit".to_string(), NIVissimElement::VE_Einheitendefinition);
-        m.insert("streckentyp".to_string(), NIVissimElement::VE_Streckentypdefinition);
-        m.insert("kantensperrung".to_string(), NIVissimElement::VE_Kantensperrung);
+        m.insert(
+            "einheit".to_string(),
+            NIVissimElement::VE_Einheitendefinition,
+        );
+        m.insert(
+            "streckentyp".to_string(),
+            NIVissimElement::VE_Streckentypdefinition,
+        );
+        m.insert(
+            "kantensperrung".to_string(),
+            NIVissimElement::VE_Kantensperrung,
+        );
         m.insert("kante".to_string(), NIVissimElement::VE_Kantensperrung);
         m.insert("advance".to_string(), NIVissimElement::VE_DUMMY);
         m.insert("temperatur".to_string(), NIVissimElement::VE_DUMMY);
@@ -1014,7 +1423,9 @@ impl NIImporter_Vissim {
     // }
     #[allow(unused_variables)]
     pub fn build_parsers(&mut self) {
-        fn box_parser<T: NIImporter_Vissim_VissimParserDispatch + 'static>(p: T) -> Box<dyn NIImporter_Vissim_VissimParserDispatch> {
+        fn box_parser<T: NIImporter_Vissim_VissimParserDispatch + 'static>(
+            p: T,
+        ) -> Box<dyn NIImporter_Vissim_VissimParserDispatch> {
             Box::new(p)
         }
         // the parsers keep a reference to myColorMap, which lives inside *this, exactly as the C++ reference does
@@ -1027,119 +1438,194 @@ impl NIImporter_Vissim {
         let p = box_parser(NIVissimSingleTypeParser_DynUml::new(self));
         self.myParsers.insert(NIVissimElement::VE_DynUml, p);
         let p = box_parser(NIVissimSingleTypeParser_Streckendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Streckendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Streckendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Verbindungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Verbindungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Verbindungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Richtungsentscheidungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Richtungsentscheidungsdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Routenentscheidungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Routenentscheidungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Richtungsentscheidungsdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Routenentscheidungsdefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Routenentscheidungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_VWunschentscheidungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_VWunschentscheidungsdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Langsamfahrbereichdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Langsamfahrbereichdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_VWunschentscheidungsdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Langsamfahrbereichdefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Langsamfahrbereichdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Zuflussdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Zuflussdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Fahrzeugtypdefinition::new(self, unsafe { &mut *colorMap }));
-        self.myParsers.insert(NIVissimElement::VE_Fahrzeugtypdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Fahrzeugklassendefinition::new(self, unsafe { &mut *colorMap }));
-        self.myParsers.insert(NIVissimElement::VE_Fahrzeugklassendefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Geschwindigkeitsverteilungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Geschwindigkeitsverteilungsdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Laengenverteilungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Laengenverteilungsdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Zeitenverteilungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Zeitenverteilungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Zuflussdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Fahrzeugtypdefinition::new(
+            self,
+            unsafe { &mut *colorMap },
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Fahrzeugtypdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Fahrzeugklassendefinition::new(
+            self,
+            unsafe { &mut *colorMap },
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Fahrzeugklassendefinition, p);
+        let p =
+            box_parser(NIVissimSingleTypeParser_Geschwindigkeitsverteilungsdefinition::new(self));
+        self.myParsers
+            .insert(NIVissimElement::VE_Geschwindigkeitsverteilungsdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Laengenverteilungsdefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Laengenverteilungsdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Zeitenverteilungsdefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Zeitenverteilungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Querverkehrsstoerungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Querverkehrsstoerungsdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Lichtsignalanlagendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Lichtsignalanlagendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Querverkehrsstoerungsdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Lichtsignalanlagendefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Lichtsignalanlagendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Signalgruppendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Signalgruppendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Signalgruppendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Stopschilddefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Stopschilddefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Stopschilddefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Knotendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Knotendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Knotendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Signalgeberdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Signalgeberdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Signalgeberdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Detektordefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Detektorendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Detektorendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Haltestellendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Haltestellendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Haltestellendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Liniendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Liniendefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Reisezeitmessungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Reisezeitmessungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Liniendefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Reisezeitmessungsdefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Reisezeitmessungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Querschnittsmessungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Querschnittsmessungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Querschnittsmessungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Messungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Messungsdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Verlustzeitmessungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Verlustzeitmessungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Messungsdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Verlustzeitmessungsdefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Verlustzeitmessungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Stauzaehlerdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Stauzaehlerdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Stauzaehlerdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Rautedefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Rautedefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Rautedefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Richtungspfeildefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Richtungspfeildefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Richtungspfeildefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Parkplatzdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Parkplatzdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Parkplatzdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Fahrverhaltendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Fahrverhaltendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Fahrverhaltendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Streckentypdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Streckentypdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Streckentypdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Kennungszeile::new(self));
         self.myParsers.insert(NIVissimElement::VE_Kennungszeile, p);
         let p = box_parser(NIVissimSingleTypeParser_Fensterdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Fensterdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Fensterdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Auswertungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Auswertungsdefinition, p);
-        let p = box_parser(NIVissimSingleTypeParser_Zusammensetzungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Verkehrszusammensetzungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Auswertungsdefinition, p);
+        let p = box_parser(NIVissimSingleTypeParser_Zusammensetzungsdefinition::new(
+            self,
+        ));
+        self.myParsers
+            .insert(NIVissimElement::VE_Verkehrszusammensetzungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Kantensperrung::new(self));
         self.myParsers.insert(NIVissimElement::VE_Kantensperrung, p);
         let p = box_parser(NIVissimSingleTypeParser_Startzufallszahl::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Startzufallszahl, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Startzufallszahl, p);
         let p = box_parser(NIVissimSingleTypeParser_SimRate::new(self));
         self.myParsers.insert(NIVissimElement::VE_SimRate, p);
         let p = box_parser(NIVissimSingleTypeParser_Zeitschrittfaktor::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Zeitschrittfaktor, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Zeitschrittfaktor, p);
         let p = box_parser(NIVissimSingleTypeParser_Linksverkehr::new(self));
         self.myParsers.insert(NIVissimElement::VE_Linksverkehr, p);
         let p = box_parser(NIVissimSingleTypeParser_Stauparameterdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Stauparameterdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Stauparameterdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Gelbverhaltendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Gelbverhaltendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Gelbverhaltendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_LSAKopplungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_LSAKopplungdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_LSAKopplungdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Gefahrwarnungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Gefahrenwarnsystemdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Gefahrenwarnsystemdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_TEAPACDefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_TEAPACdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_TEAPACdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Netzobjektdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Netzobjektdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Netzobjektdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser_Fahrtverlaufdateien::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Fahrtverlaufdateien, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Fahrtverlaufdateien, p);
         let p = box_parser(NIVissimSingleTypeParser_Emission::new(self));
         self.myParsers.insert(NIVissimElement::VE_Emission, p);
         let p = box_parser(NIVissimSingleTypeParser_Einheitendefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Einheitendefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Einheitendefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XVerteilungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Baujahrverteilungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Baujahrverteilungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XVerteilungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Laufleistungsverteilungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Laufleistungsverteilungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XVerteilungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Massenverteilungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Massenverteilungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XVerteilungsdefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Leistungsverteilungsdefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Leistungsverteilungsdefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XKurvedefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Maxbeschleunigungskurvedefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Maxbeschleunigungskurvedefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XKurvedefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Wunschbeschleunigungskurvedefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Wunschbeschleunigungskurvedefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XKurvedefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Maxverzoegerungskurvedefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Maxverzoegerungskurvedefinition, p);
         let p = box_parser(NIVissimSingleTypeParser__XKurvedefinition::new(self));
-        self.myParsers.insert(NIVissimElement::VE_Wunschverzoegerungskurvedefinition, p);
+        self.myParsers
+            .insert(NIVissimElement::VE_Wunschverzoegerungskurvedefinition, p);
     }
 
     /// C++: `void NIImporter_Vissim::NIImporter_Vissim(const NIImporter_Vissim &)` [private]
@@ -1157,7 +1643,6 @@ impl NIImporter_Vissim {
     pub fn assign_op(&mut self, arg0: &NIImporter_Vissim) -> &mut NIImporter_Vissim {
         panic!("NIImporter_Vissim assignment operator is private and invalidated in C++")
     }
-
 }
 
 /// A class which extracts VISSIM-ConflictAreas from a parsed VISSIM-file
@@ -1189,7 +1674,9 @@ impl NIImporter_Vissim_NIVissimXMLHandler_ConflictArea {
     //                         "vissim - file") {}
     #[allow(unused_variables)]
     pub fn new() -> Self {
-        Self { base: vissim_base_handler() }
+        Self {
+            base: vissim_base_handler(),
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_ConflictArea::~NIVissimXMLHandler_ConflictArea() noexcept` [virtual]
@@ -1225,12 +1712,32 @@ impl NIImporter_Vissim_NIVissimXMLHandler_ConflictArea {
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_CA as i32 {
             //parse all flows
             let mut ok = true;
-            let status: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_STATUS as i32, "", &mut ok, true);
+            let status: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_STATUS as i32,
+                "",
+                &mut ok,
+                true,
+            );
             //get only the conflict areas which were set in VISSIM
             if status != "PASSIVE" {
-                let no: i32 = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true);
-                let link1: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK1 as i32, "", &mut ok, true);
-                let link2: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK2 as i32, "", &mut ok, true);
+                let no: i32 = attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                    "",
+                    &mut ok,
+                    true,
+                );
+                let link1: String = attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK1 as i32,
+                    "",
+                    &mut ok,
+                    true,
+                );
+                let link2: String = attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK2 as i32,
+                    "",
+                    &mut ok,
+                    true,
+                );
                 NIVissimConflictArea::dictionary(no, &link1, &link2, &status);
             }
         }
@@ -1248,10 +1755,14 @@ impl NIImporter_Vissim_NIVissimXMLHandler_ConflictArea {
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, c: &NIImporter_Vissim_NIVissimXMLHandler_ConflictArea) -> &mut NIImporter_Vissim_NIVissimXMLHandler_ConflictArea {
-        panic!("NIVissimXMLHandler_ConflictArea assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        c: &NIImporter_Vissim_NIVissimXMLHandler_ConflictArea,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_ConflictArea {
+        panic!(
+            "NIVissimXMLHandler_ConflictArea assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 /// A class which extracts VISSIM-Fahrzeugklassen from a parsed VISSIM-file
@@ -1293,7 +1804,12 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition {
     #[allow(unused_variables)]
     pub fn new(elemData: &mut NIImporter_Vissim_nodeMap) -> Self {
         elemData.clear();
-        Self { base: vissim_base_handler(), myElemData: Ptr::from_mut(elemData), myHierarchyLevel: 0, myLastNodeID: 0 }
+        Self {
+            base: vissim_base_handler(),
+            myElemData: Ptr::from_mut(elemData),
+            myHierarchyLevel: 0,
+            myLastNodeID: 0,
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_Fahrzeugklassendefinition::~NIVissimXMLHandler_Fahrzeugklassendefinition() noexcept` [virtual]
@@ -1333,22 +1849,58 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition {
 
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_CLASS as i32 {
             let mut ok = true;
-            let id: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true);
-            self.myElemData.m().entry("id".to_string()).or_default().push_back(id);
-            let name: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32, "", &mut ok, false);
-            self.myElemData.m().entry("name".to_string()).or_default().push_back(name);
-            let mut colorStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_COLOR as i32, "", &mut ok, true);
+            let id: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("id".to_string())
+                .or_default()
+                .push_back(id);
+            let name: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32,
+                "",
+                &mut ok,
+                false,
+            );
+            self.myElemData
+                .m()
+                .entry("name".to_string())
+                .or_default()
+                .push_back(name);
+            let mut colorStr: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_COLOR as i32,
+                "",
+                &mut ok,
+                true,
+            );
             let mut pos = colorStr.len() as i64 - 2;
             while pos > 0 {
                 colorStr.insert_str(pos as usize, " ");
                 pos -= 2;
             }
-            self.myElemData.m().entry("color".to_string()).or_default().push_back(colorStr);
+            self.myElemData
+                .m()
+                .entry("color".to_string())
+                .or_default()
+                .push_back(colorStr);
         }
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_INTOBJECTREF as i32 {
             let mut ok = true;
-            let key: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_KEY as i32, "", &mut ok, true);
-            self.myElemData.m().entry("types".to_string()).or_default().push_back(key);
+            let key: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_KEY as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("types".to_string())
+                .or_default()
+                .push_back(key);
         }
     }
 
@@ -1383,24 +1935,67 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition {
     // }
     #[allow(unused_variables)]
     pub fn my_end_element(&mut self, element: i32) {
-        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_CLASS as i32 && self.myHierarchyLevel == 3 {
-            let colorFront: String = self.myElemData.m().entry("color".to_string()).or_default().front().cloned().unwrap_or_default();
-            let sCol_v: Vec<String> = StringTokenizer::with_token(&colorFront, " ", false).get_vector();
-            let myColorVector: Vec<i32> = sCol_v.iter().map(|s| hex_to_int(s).unwrap_or_else(|e| panic!("{e}"))).collect();
+        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_CLASS as i32
+            && self.myHierarchyLevel == 3
+        {
+            let colorFront: String = self
+                .myElemData
+                .m()
+                .entry("color".to_string())
+                .or_default()
+                .front()
+                .cloned()
+                .unwrap_or_default();
+            let sCol_v: Vec<String> =
+                StringTokenizer::with_token(&colorFront, " ", false).get_vector();
+            let myColorVector: Vec<i32> = sCol_v
+                .iter()
+                .map(|s| hex_to_int(s).unwrap_or_else(|e| panic!("{e}")))
+                .collect();
 
-            let color = RGBColor::new(myColorVector[0] as u8, myColorVector[1] as u8, myColorVector[2] as u8, myColorVector[3] as u8);
+            let color = RGBColor::new(
+                myColorVector[0] as u8,
+                myColorVector[1] as u8,
+                myColorVector[2] as u8,
+                myColorVector[3] as u8,
+            );
             let mut types: Vec<i32> = Vec::new();
             loop {
-                let front = match self.myElemData.m().entry("types".to_string()).or_default().pop_front() {
+                let front = match self
+                    .myElemData
+                    .m()
+                    .entry("types".to_string())
+                    .or_default()
+                    .pop_front()
+                {
                     Some(f) => f,
                     None => break,
                 };
                 types.push(to_int(&front).unwrap_or_else(|e| panic!("{e}")));
             }
 
-            let idFront: String = self.myElemData.m().entry("id".to_string()).or_default().front().cloned().unwrap_or_default();
-            let nameFront: String = self.myElemData.m().entry("name".to_string()).or_default().front().cloned().unwrap_or_default();
-            NIVissimVehTypeClass::dictionary(to_int(&idFront).unwrap_or_else(|e| panic!("{e}")), &nameFront, &color, &mut types);
+            let idFront: String = self
+                .myElemData
+                .m()
+                .entry("id".to_string())
+                .or_default()
+                .front()
+                .cloned()
+                .unwrap_or_default();
+            let nameFront: String = self
+                .myElemData
+                .m()
+                .entry("name".to_string())
+                .or_default()
+                .front()
+                .cloned()
+                .unwrap_or_default();
+            NIVissimVehTypeClass::dictionary(
+                to_int(&idFront).unwrap_or_else(|e| panic!("{e}")),
+                &nameFront,
+                &color,
+                &mut types,
+            );
             self.myElemData.m().clear();
         }
         self.myHierarchyLevel -= 1;
@@ -1411,17 +2006,23 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition {
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
     pub fn new_2(f: &NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition) -> Self {
-        panic!("NIVissimXMLHandler_Fahrzeugklassendefinition copy constructor is private and invalidated in C++")
+        panic!(
+            "NIVissimXMLHandler_Fahrzeugklassendefinition copy constructor is private and invalidated in C++"
+        )
     }
 
     /// C++: `NIVissimXMLHandler_Fahrzeugklassendefinition & NIVissimXMLHandler_Fahrzeugklassendefinition::operator=(const NIVissimXMLHandler_Fahrzeugklassendefinition &)` [private]
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, f: &NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition {
-        panic!("NIVissimXMLHandler_Fahrzeugklassendefinition assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        f: &NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition {
+        panic!(
+            "NIVissimXMLHandler_Fahrzeugklassendefinition assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 /// A class which extracts VISSIM-Geschwindigkeitsverteilung from a parsed VISSIM-file
@@ -1437,13 +2038,17 @@ pub struct NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefin
     pub myLastNodeID: i32,
 }
 
-impl std::ops::Deref for NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition {
+impl std::ops::Deref
+    for NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition
+{
     type Target = GenericSAXHandler;
     fn deref(&self) -> &GenericSAXHandler {
         &self.base
     }
 }
-impl std::ops::DerefMut for NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition {
+impl std::ops::DerefMut
+    for NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition
+{
     fn deref_mut(&mut self) -> &mut GenericSAXHandler {
         &mut self.base
     }
@@ -1463,7 +2068,12 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition 
     #[allow(unused_variables)]
     pub fn new(elemData: &mut NIImporter_Vissim_nodeMap) -> Self {
         elemData.clear();
-        Self { base: vissim_base_handler(), myElemData: Ptr::from_mut(elemData), myHierarchyLevel: 0, myLastNodeID: 0 }
+        Self {
+            base: vissim_base_handler(),
+            myElemData: Ptr::from_mut(elemData),
+            myHierarchyLevel: 0,
+            myLastNodeID: 0,
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition::~NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition() noexcept` [virtual]
@@ -1500,18 +2110,41 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition 
         self.myHierarchyLevel += 1;
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DIST as i32 {
             let mut ok = true;
-            let id: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true);
-            self.myElemData.m().entry("id".to_string()).or_default().push_back(id);
+            let id: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("id".to_string())
+                .or_default()
+                .push_back(id);
         }
 
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_DATAPOINT as i32 {
             let mut ok = true;
             let sep = " ";
-            let mut posS: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_X as i32, "", &mut ok, true);
+            let mut posS: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_X as i32,
+                "",
+                &mut ok,
+                true,
+            );
             posS += sep;
-            let fx: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_FX as i32, "", &mut ok, true);
+            let fx: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_FX as i32,
+                "",
+                &mut ok,
+                true,
+            );
             posS.push_str(&fx);
-            self.myElemData.m().entry("points".to_string()).or_default().push_back(posS);
+            self.myElemData
+                .m()
+                .entry("points".to_string())
+                .or_default()
+                .push_back(posS);
         }
     }
 
@@ -1533,21 +2166,48 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition 
     // }
     #[allow(unused_variables)]
     pub fn my_end_element(&mut self, element: i32) {
-        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DIST as i32 && self.myHierarchyLevel == 3 {
-            let idFront: String = self.myElemData.m().entry("id".to_string()).or_default().front().cloned().unwrap_or_default();
+        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DIST as i32
+            && self.myHierarchyLevel == 3
+        {
+            let idFront: String = self
+                .myElemData
+                .m()
+                .entry("id".to_string())
+                .or_default()
+                .front()
+                .cloned()
+                .unwrap_or_default();
             let mut points = DistributionPoints::new(&idFront);
             loop {
-                let front = match self.myElemData.m().entry("points".to_string()).or_default().pop_front() {
+                let front = match self
+                    .myElemData
+                    .m()
+                    .entry("points".to_string())
+                    .or_default()
+                    .pop_front()
+                {
                     Some(f) => f,
                     None => break,
                 };
-                let sPos_v: Vec<String> = StringTokenizer::with_token(&front, " ", false).get_vector();
+                let sPos_v: Vec<String> =
+                    StringTokenizer::with_token(&front, " ", false).get_vector();
                 let x = to_double(&sPos_v[0]).unwrap_or_else(|e| panic!("{e}"));
                 let y = to_double(&sPos_v[1]).unwrap_or_else(|e| panic!("{e}"));
                 points.add(x, y, true);
             }
-            let idFront: String = self.myElemData.m().entry("id".to_string()).or_default().front().cloned().unwrap_or_default();
-            utils::distribution::distribution_cont::dictionary_add("speed", &idFront, std::sync::Arc::new(points));
+            let idFront: String = self
+                .myElemData
+                .m()
+                .entry("id".to_string())
+                .or_default()
+                .front()
+                .cloned()
+                .unwrap_or_default();
+            utils::distribution::distribution_cont::dictionary_add(
+                "speed",
+                &idFront,
+                std::sync::Arc::new(points),
+            );
             self.myElemData.m().clear();
         }
         self.myHierarchyLevel -= 1;
@@ -1557,18 +2217,26 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition 
     /// invalidated copy constructor
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn new_2(vW: &NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition) -> Self {
-        panic!("NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition copy constructor is private and invalidated in C++")
+    pub fn new_2(
+        vW: &NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition,
+    ) -> Self {
+        panic!(
+            "NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition copy constructor is private and invalidated in C++"
+        )
     }
 
     /// C++: `NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition & NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition::operator=(const NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition &)` [private]
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, vW: &NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition {
-        panic!("NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        vW: &NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition {
+        panic!(
+            "NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 /// A class which extracts VISSIM-Parkplätze from a parsed VISSIM-file
@@ -1601,7 +2269,9 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition {
     // }
     #[allow(unused_variables)]
     pub fn new() -> Self {
-        Self { base: vissim_base_handler() }
+        Self {
+            base: vissim_base_handler(),
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_Parkplatzdefinition::~NIVissimXMLHandler_Parkplatzdefinition() noexcept` [virtual]
@@ -1648,20 +2318,58 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition {
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_PARKINGLOT as i32 {
             //parse all parkinglots
             let mut ok = true;
-            let id: i32 = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true);
-            let edgeid: i32 = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_INTLINK as i32, "", &mut ok, true);
-            let name: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32, "", &mut ok, false);
-            let position: f64 = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true);
+            let id: i32 = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            let edgeid: i32 = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_INTLINK as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            let name: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32,
+                "",
+                &mut ok,
+                false,
+            );
+            let position: f64 = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32,
+                "",
+                &mut ok,
+                true,
+            );
             let assignedVehicles: Vec<(i32, i32)> = Vec::new(); // (vclass, vwunsch)
             //FIXME: vWunsch + Fahzeugklassen einlesen
             // There can be s
             let mut districts: Vec<i32> = Vec::new();
             //FIXME: Parkplatzdefinition für mehrere Zonen implementieren
             let mut percentages: Vec<f64> = Vec::new();
-            districts.push(attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DISTRICT as i32, "", &mut ok, true));
-            percentages.push(attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_PERCENTAGE as i32, "", &mut ok, true));
+            districts.push(attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DISTRICT as i32,
+                "",
+                &mut ok,
+                true,
+            ));
+            percentages.push(attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_PERCENTAGE as i32,
+                "",
+                &mut ok,
+                true,
+            ));
 
-            NIVissimDistrictConnection::dictionary(id, &name, &districts, &percentages, edgeid, position, &assignedVehicles);
+            NIVissimDistrictConnection::dictionary(
+                id,
+                &name,
+                &districts,
+                &percentages,
+                edgeid,
+                position,
+                &assignedVehicles,
+            );
         }
     }
 
@@ -1670,17 +2378,23 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition {
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
     pub fn new_2(z: &NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition) -> Self {
-        panic!("NIVissimXMLHandler_Parkplatzdefinition copy constructor is private and invalidated in C++")
+        panic!(
+            "NIVissimXMLHandler_Parkplatzdefinition copy constructor is private and invalidated in C++"
+        )
     }
 
     /// C++: `NIVissimXMLHandler_Parkplatzdefinition & NIVissimXMLHandler_Parkplatzdefinition::operator=(const NIVissimXMLHandler_Parkplatzdefinition &)` [private]
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, z: &NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition {
-        panic!("NIVissimXMLHandler_Parkplatzdefinition assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        z: &NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Parkplatzdefinition {
+        panic!(
+            "NIVissimXMLHandler_Parkplatzdefinition assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 /// A class which extracts VISSIM-Routes from a parsed VISSIM-file
@@ -1722,7 +2436,12 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition {
     #[allow(unused_variables)]
     pub fn new(elemData: &mut NIImporter_Vissim_nodeMap) -> Self {
         elemData.clear();
-        Self { base: vissim_base_handler(), myElemData: Ptr::from_mut(elemData), myHierarchyLevel: 0, myLastNodeID: 0 }
+        Self {
+            base: vissim_base_handler(),
+            myElemData: Ptr::from_mut(elemData),
+            myHierarchyLevel: 0,
+            myLastNodeID: 0,
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_Routenentscheidungsdefinition::~NIVissimXMLHandler_Routenentscheidungsdefinition() noexcept` [virtual]
@@ -1759,19 +2478,64 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition {
         self.myHierarchyLevel += 1;
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_DECISION_STATIC as i32 {
             let mut ok = true;
-            let startLink: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
-            self.myElemData.m().entry("startLink".to_string()).or_default().push_back(startLink);
-            let startPos: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true);
-            self.myElemData.m().entry("startPos".to_string()).or_default().push_back(startPos);
+            let startLink: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("startLink".to_string())
+                .or_default()
+                .push_back(startLink);
+            let startPos: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("startPos".to_string())
+                .or_default()
+                .push_back(startPos);
         }
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_ROUTE_STATIC as i32 {
             let mut ok = true;
-            let destLink: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTLINK as i32, "", &mut ok, true);
-            self.myElemData.m().entry("destLink".to_string()).or_default().push_back(destLink);
-            let destPos: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTPOS as i32, "", &mut ok, true);
-            self.myElemData.m().entry("destPos".to_string()).or_default().push_back(destPos);
-            let id: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true);
-            self.myElemData.m().entry("id".to_string()).or_default().push_back(id);
+            let destLink: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTLINK as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("destLink".to_string())
+                .or_default()
+                .push_back(destLink);
+            let destPos: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_DESTPOS as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("destPos".to_string())
+                .or_default()
+                .push_back(destPos);
+            let id: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            self.myElemData
+                .m()
+                .entry("id".to_string())
+                .or_default()
+                .push_back(id);
         }
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_INTOBJECTREF as i32 {
             // bool ok = true;
@@ -1793,17 +2557,23 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition {
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
     pub fn new_2(r: &NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition) -> Self {
-        panic!("NIVissimXMLHandler_Routenentscheidungsdefinition copy constructor is private and invalidated in C++")
+        panic!(
+            "NIVissimXMLHandler_Routenentscheidungsdefinition copy constructor is private and invalidated in C++"
+        )
     }
 
     /// C++: `NIVissimXMLHandler_Routenentscheidungsdefinition & NIVissimXMLHandler_Routenentscheidungsdefinition::operator=(const NIVissimXMLHandler_Routenentscheidungsdefinition &)` [private]
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, r: &NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition {
-        panic!("NIVissimXMLHandler_Routenentscheidungsdefinition assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        r: &NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Routenentscheidungsdefinition {
+        panic!(
+            "NIVissimXMLHandler_Routenentscheidungsdefinition assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 /// A class which extracts VISSIM-Strecken from a parsed VISSIM-file
@@ -1819,6 +2589,8 @@ pub struct NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
     pub isConnector: bool,
     /// ID of the currently parsed node, for reporting mainly
     pub myLastNodeID: i32,
+    /// Length unit conversion factor (metres per source unit)
+    pub length_factor: f64,
 }
 
 impl std::ops::Deref for NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
@@ -1849,7 +2621,14 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
     #[allow(unused_variables)]
     pub fn new(elemData: &mut NIImporter_Vissim_nodeMap) -> Self {
         // C++ leaves myLastNodeID uninitialized; 0 is used here
-        Self { base: vissim_base_handler(), myElemData: Ptr::from_mut(elemData), myHierarchyLevel: 0, isConnector: false, myLastNodeID: 0 }
+        Self {
+            base: vissim_base_handler(),
+            myElemData: Ptr::from_mut(elemData),
+            myHierarchyLevel: 0,
+            isConnector: false,
+            myLastNodeID: 0,
+            length_factor: 1.0,
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_Streckendefinition::~NIVissimXMLHandler_Streckendefinition() noexcept` [virtual]
@@ -1937,23 +2716,82 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINK as i32 {
             //parse all links
             let mut ok = true;
-            let id: i32 = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true);
+            let id: i32 = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                "",
+                &mut ok,
+                true,
+            );
             self.myLastNodeID = id;
 
             // !!! assuming empty myElemData
-            elem_push(&self.myElemData, "id", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true));
+            elem_push(
+                &self.myElemData,
+                "id",
+                attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                    "",
+                    &mut ok,
+                    true,
+                ),
+            );
             // error ignored if name is empty
-            elem_push(&self.myElemData, "name", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32, "", &mut ok, false));
-            elem_push(&self.myElemData, "type", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINKBEHAVETYPE as i32, "", &mut ok, true));
-            elem_push(&self.myElemData, "zuschlag1", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG1 as i32, "", &mut ok, true));
-            elem_push(&self.myElemData, "zuschlag2", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG2 as i32, "", &mut ok, true));
+            elem_push(
+                &self.myElemData,
+                "name",
+                attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32,
+                    "",
+                    &mut ok,
+                    false,
+                ),
+            );
+            elem_push(
+                &self.myElemData,
+                "type",
+                attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINKBEHAVETYPE as i32,
+                    "",
+                    &mut ok,
+                    true,
+                ),
+            );
+            elem_push(
+                &self.myElemData,
+                "zuschlag1",
+                attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG1 as i32,
+                    "",
+                    &mut ok,
+                    true,
+                ),
+            );
+            elem_push(
+                &self.myElemData,
+                "zuschlag2",
+                attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZUSCHLAG2 as i32,
+                    "",
+                    &mut ok,
+                    true,
+                ),
+            );
         }
 
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LANE as i32 {
             let mut ok = true;
             // appends empty element if no width found
             // error ignored if name is empty
-            elem_push(&self.myElemData, "width", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_WIDTH as i32, "", &mut ok, false));
+            elem_push(
+                &self.myElemData,
+                "width",
+                attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_WIDTH as i32,
+                    "",
+                    &mut ok,
+                    false,
+                ),
+            );
         }
 
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_FROM as i32 {
@@ -1961,44 +2799,107 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                 self.isConnector = true;
             }
             let mut ok = true;
-            let mut laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, false);
+            let mut laneStr: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32,
+                "",
+                &mut ok,
+                false,
+            );
             if laneStr.is_empty() {
                 // .inpx stores only the link here; lane membership lives in fromLanes/toLanes.
-                let link: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
+                let link: String = attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32,
+                    "",
+                    &mut ok,
+                    true,
+                );
                 laneStr = format!("{link} 1");
             }
             let from: Vec<String> = StringTokenizer::with_token(&laneStr, " ", false).get_vector();
-            assert!(from.len() >= 2, "invalid VISSIM fromLinkEndPt lane reference: {laneStr}");
-            elem_push(&self.myElemData, "from_pos", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true));
+            assert!(
+                from.len() >= 2,
+                "invalid VISSIM fromLinkEndPt lane reference: {laneStr}"
+            );
+            let from_pos: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            elem_push(
+                &self.myElemData,
+                "from_pos",
+                (vissim_parse(to_double(&from_pos)) * self.length_factor).to_string(),
+            );
             elem_push(&self.myElemData, "from_id", from[0].clone());
             elem_push(&self.myElemData, "from_lane", from[1].clone());
         }
 
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_TO as i32 {
             let mut ok = true;
-            let mut laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, false);
+            let mut laneStr: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32,
+                "",
+                &mut ok,
+                false,
+            );
             if laneStr.is_empty() {
-                let link: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
+                let link: String = attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32,
+                    "",
+                    &mut ok,
+                    true,
+                );
                 laneStr = format!("{link} 1");
             }
             let to: Vec<String> = StringTokenizer::with_token(&laneStr, " ", false).get_vector();
-            assert!(to.len() >= 2, "invalid VISSIM toLinkEndPt lane reference: {laneStr}");
-            elem_push(&self.myElemData, "to_pos", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true));
+            assert!(
+                to.len() >= 2,
+                "invalid VISSIM toLinkEndPt lane reference: {laneStr}"
+            );
+            let to_pos: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            elem_push(
+                &self.myElemData,
+                "to_pos",
+                (vissim_parse(to_double(&to_pos)) * self.length_factor).to_string(),
+            );
             elem_push(&self.myElemData, "to_id", to[0].clone());
             elem_push(&self.myElemData, "to_lane", to[1].clone());
         }
 
-        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_POINT3D as i32 || element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKPOLYPOINT as i32 {
+        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_POINT3D as i32
+            || element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINKPOLYPOINT as i32
+        {
             let mut ok = true;
             // create a <sep> separated string of coordinate data
             let sep = " ";
 
-            let mut posS: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_X as i32, "", &mut ok, true);
+            let mut posS: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_X as i32,
+                "",
+                &mut ok,
+                true,
+            );
             posS += sep;
-            let y: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_Y as i32, "", &mut ok, true);
+            let y: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_Y as i32,
+                "",
+                &mut ok,
+                true,
+            );
             posS.push_str(&y);
             // allow for no Z
-            let z: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZOFFSET as i32, "", &mut ok, false);
+            let z: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_ZOFFSET as i32,
+                "",
+                &mut ok,
+                false,
+            );
             if z.len() > 0 {
                 posS += sep;
                 posS.push_str(&z);
@@ -2099,7 +3000,9 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
     // }
     #[allow(unused_variables)]
     pub fn my_end_element(&mut self, element: i32) {
-        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINK as i32 && self.myHierarchyLevel == 3 {
+        if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_LINK as i32
+            && self.myHierarchyLevel == 3
+        {
             //std::cout << "elemData len:" << myElemData.size() << std::endl;
 
             let clv: NIVissimClosedLanesVector = Vec::new(); //FIXME -> clv einlesen
@@ -2113,7 +3016,8 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                     Some(p) => p,
                     None => break,
                 };
-                let sPos_v: Vec<String> = StringTokenizer::with_token(&posFront, " ", false).get_vector();
+                let sPos_v: Vec<String> =
+                    StringTokenizer::with_token(&posFront, " ", false).get_vector();
                 // std::transform into pos_v(3): only the first three values fit
                 let mut pos_v = vec![0.0f64; 3];
                 for (i, sPos) in sPos_v.iter().enumerate() {
@@ -2122,6 +3026,8 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                         pos_v[i] = v;
                     }
                 }
+                pos_v[0] *= self.length_factor;
+                pos_v[1] *= self.length_factor;
                 geom.push_back_no_double_pos(&Position::new3(pos_v[0], pos_v[1], pos_v[2]));
             }
             // FIXME: a length = 0 PosVec seems fatal -> segfault
@@ -2130,7 +3036,14 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
             if !self.isConnector {
                 // Add Edge
                 let mut laneWidths: Vec<f64> = Vec::new();
-                let widths: Vec<String> = self.myElemData.m().entry("width".to_string()).or_default().iter().cloned().collect();
+                let widths: Vec<String> = self
+                    .myElemData
+                    .m()
+                    .entry("width".to_string())
+                    .or_default()
+                    .iter()
+                    .cloned()
+                    .collect();
                 for w in widths.iter() {
                     laneWidths.push(vissim_parse(to_double(w)));
                 }
@@ -2138,12 +3051,19 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                 let type_ = elem_front(&self.myElemData, "type");
                 let zuschlag1 = vissim_parse(to_double(&elem_front(&self.myElemData, "zuschlag1")));
                 let zuschlag2 = vissim_parse(to_double(&elem_front(&self.myElemData, "zuschlag2")));
-                let mut edge = NIVissimEdge::new(id, &name, &type_, laneWidths, zuschlag1, zuschlag2, length, &geom, &clv);
+                let mut edge = NIVissimEdge::new(
+                    id, &name, &type_, laneWidths, zuschlag1, zuschlag2, length, &geom, &clv,
+                );
                 NIVissimEdge::dictionary_2(id, Ptr::from_mut(&mut *edge));
                 // shortcut: the dictionary keeps the edge for the rest of the run (C++ never frees it here), so leak the Box
                 Box::leak(edge);
             } else {
-                let numLanes = self.myElemData.m().entry("width".to_string()).or_default().len() as i32;
+                let numLanes = self
+                    .myElemData
+                    .m()
+                    .entry("width".to_string())
+                    .or_default()
+                    .len() as i32;
                 let mut laneVec: Vec<i32> = vec![0; numLanes as usize];
                 // Add Connector
 
@@ -2162,7 +3082,8 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                     vissim_parse(to_int(&elem_front(&self.myElemData, "from_id"))),
                     &laneVec,
                     vissim_parse(to_double(&elem_front(&self.myElemData, "from_pos"))),
-                    &assignedVehicles);
+                    &assignedVehicles,
+                );
 
                 //NOTE: there should be only 1 lane number in XML
                 // subtraction of 1 as in readExtEdgePointDef()
@@ -2179,10 +3100,19 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                     vissim_parse(to_int(&elem_front(&self.myElemData, "to_id"))),
                     &laneVec,
                     vissim_parse(to_double(&elem_front(&self.myElemData, "to_pos"))),
-                    &assignedVehicles);
+                    &assignedVehicles,
+                );
 
                 let name = elem_front(&self.myElemData, "name");
-                let connector = Box::new(NIVissimConnection::new(id, &name, &from_def, &to_def, &geom, &assignedVehicles, &clv));
+                let connector = Box::new(NIVissimConnection::new(
+                    id,
+                    &name,
+                    &from_def,
+                    &to_def,
+                    &geom,
+                    &assignedVehicles,
+                    &clv,
+                ));
                 NIVissimConnection::dictionary(id, Ptr::from_box(&connector));
                 // shortcut: the dictionary keeps the connector for the rest of the run (C++ never frees it here), so leak the Box
                 Box::leak(connector);
@@ -2192,7 +3122,6 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
             self.isConnector = false;
             //std::cout << "elemData len (clear):" << myElemData.size() << std::endl;
             //std::cout.flush();
-
         }
         self.myHierarchyLevel -= 1;
     }
@@ -2202,17 +3131,23 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
     pub fn new_2(s: &NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition) -> Self {
-        panic!("NIVissimXMLHandler_Streckendefinition copy constructor is private and invalidated in C++")
+        panic!(
+            "NIVissimXMLHandler_Streckendefinition copy constructor is private and invalidated in C++"
+        )
     }
 
     /// C++: `NIVissimXMLHandler_Streckendefinition & NIVissimXMLHandler_Streckendefinition::operator=(const NIVissimXMLHandler_Streckendefinition &)` [private]
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, s: &NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
-        panic!("NIVissimXMLHandler_Streckendefinition assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        s: &NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
+        panic!(
+            "NIVissimXMLHandler_Streckendefinition assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 /// A class which extracts VISSIM-VWunschentscheidungen from a parsed VISSIM-file
@@ -2254,7 +3189,12 @@ impl NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition {
     #[allow(unused_variables)]
     pub fn new(elemData: &mut NIImporter_Vissim_nodeMap) -> Self {
         elemData.clear();
-        Self { base: vissim_base_handler(), myElemData: Ptr::from_mut(elemData), myHierarchyLevel: 0, myLastNodeID: 0 }
+        Self {
+            base: vissim_base_handler(),
+            myElemData: Ptr::from_mut(elemData),
+            myHierarchyLevel: 0,
+            myLastNodeID: 0,
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_VWunschentscheidungsdefinition::~NIVissimXMLHandler_VWunschentscheidungsdefinition() noexcept` [virtual]
@@ -2282,7 +3222,16 @@ impl NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition {
         self.myHierarchyLevel += 1;
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_SPEED_DECISION as i32 {
             let mut ok = true;
-            elem_push(&self.myElemData, "name", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32, "", &mut ok, false));
+            elem_push(
+                &self.myElemData,
+                "name",
+                attrs.get(
+                    NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32,
+                    "",
+                    &mut ok,
+                    false,
+                ),
+            );
             //FIXME: 2 vWunsch in the xml file, but only 1 of them is set???
         }
     }
@@ -2302,17 +3251,23 @@ impl NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition {
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
     pub fn new_2(vW: &NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition) -> Self {
-        panic!("NIVissimXMLHandler_VWunschentscheidungsdefinition copy constructor is private and invalidated in C++")
+        panic!(
+            "NIVissimXMLHandler_VWunschentscheidungsdefinition copy constructor is private and invalidated in C++"
+        )
     }
 
     /// C++: `NIVissimXMLHandler_VWunschentscheidungsdefinition & NIVissimXMLHandler_VWunschentscheidungsdefinition::operator=(const NIVissimXMLHandler_VWunschentscheidungsdefinition &)` [private]
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, vW: &NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition) -> &mut NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition {
-        panic!("NIVissimXMLHandler_VWunschentscheidungsdefinition assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        vW: &NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_VWunschentscheidungsdefinition {
+        panic!(
+            "NIVissimXMLHandler_VWunschentscheidungsdefinition assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 /// A class which extracts VISSIM-Zuflüsse from a parsed VISSIM-file
@@ -2345,7 +3300,9 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition {
     // }
     #[allow(unused_variables)]
     pub fn new() -> Self {
-        Self { base: vissim_base_handler() }
+        Self {
+            base: vissim_base_handler(),
+        }
     }
 
     /// C++: `void NIVissimXMLHandler_Zuflussdefinition::~NIVissimXMLHandler_Zuflussdefinition() noexcept` [virtual]
@@ -2379,9 +3336,24 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition {
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_VEHICLE_INPUT as i32 {
             //parse all flows
             let mut ok = true;
-            let id: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32, "", &mut ok, true);
-            let edgeid: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
-            let name: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32, "", &mut ok, false);
+            let id: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NO as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            let edgeid: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32,
+                "",
+                &mut ok,
+                true,
+            );
+            let name: String = attrs.get(
+                NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_NAME as i32,
+                "",
+                &mut ok,
+                false,
+            );
 
             NIVissimSource::dictionary(&id, &name, &edgeid);
         }
@@ -2392,17 +3364,23 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition {
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
     pub fn new_2(z: &NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition) -> Self {
-        panic!("NIVissimXMLHandler_Zuflussdefinition copy constructor is private and invalidated in C++")
+        panic!(
+            "NIVissimXMLHandler_Zuflussdefinition copy constructor is private and invalidated in C++"
+        )
     }
 
     /// C++: `NIVissimXMLHandler_Zuflussdefinition & NIVissimXMLHandler_Zuflussdefinition::operator=(const NIVissimXMLHandler_Zuflussdefinition &)` [private]
     /// invalidated assignment operator
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, z: &NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition {
-        panic!("NIVissimXMLHandler_Zuflussdefinition assignment operator is private and invalidated in C++")
+    pub fn assign_op(
+        &mut self,
+        z: &NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition,
+    ) -> &mut NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition {
+        panic!(
+            "NIVissimXMLHandler_Zuflussdefinition assignment operator is private and invalidated in C++"
+        )
     }
-
 }
 
 // The handlers that load() runs through XMLSubSys::runParser implement the SaxHandler trait; the
@@ -2411,7 +3389,11 @@ impl SaxHandler for NIImporter_Vissim_NIVissimXMLHandler_ConflictArea {
     fn handler(&mut self) -> &mut GenericSAXHandler {
         &mut self.base
     }
-    fn my_start_element(&mut self, element: i32, attrs: &SUMOSAXAttributes) -> Result<(), ProcessError> {
+    fn my_start_element(
+        &mut self,
+        element: i32,
+        attrs: &SUMOSAXAttributes,
+    ) -> Result<(), ProcessError> {
         NIImporter_Vissim_NIVissimXMLHandler_ConflictArea::my_start_element(self, element, attrs);
         Ok(())
     }
@@ -2421,12 +3403,20 @@ impl SaxHandler for NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefiniti
     fn handler(&mut self) -> &mut GenericSAXHandler {
         &mut self.base
     }
-    fn my_start_element(&mut self, element: i32, attrs: &SUMOSAXAttributes) -> Result<(), ProcessError> {
-        NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition::my_start_element(self, element, attrs);
+    fn my_start_element(
+        &mut self,
+        element: i32,
+        attrs: &SUMOSAXAttributes,
+    ) -> Result<(), ProcessError> {
+        NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition::my_start_element(
+            self, element, attrs,
+        );
         Ok(())
     }
     fn my_end_element(&mut self, element: i32) -> Result<(), ProcessError> {
-        NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition::my_end_element(self, element);
+        NIImporter_Vissim_NIVissimXMLHandler_Fahrzeugklassendefinition::my_end_element(
+            self, element,
+        );
         Ok(())
     }
 }
@@ -2435,12 +3425,18 @@ impl SaxHandler for NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteil
     fn handler(&mut self) -> &mut GenericSAXHandler {
         &mut self.base
     }
-    fn my_start_element(&mut self, element: i32, attrs: &SUMOSAXAttributes) -> Result<(), ProcessError> {
+    fn my_start_element(
+        &mut self,
+        element: i32,
+        attrs: &SUMOSAXAttributes,
+    ) -> Result<(), ProcessError> {
         NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition::my_start_element(self, element, attrs);
         Ok(())
     }
     fn my_end_element(&mut self, element: i32) -> Result<(), ProcessError> {
-        NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition::my_end_element(self, element);
+        NIImporter_Vissim_NIVissimXMLHandler_Geschwindigkeitsverteilungsdefinition::my_end_element(
+            self, element,
+        );
         Ok(())
     }
 }
@@ -2449,8 +3445,14 @@ impl SaxHandler for NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
     fn handler(&mut self) -> &mut GenericSAXHandler {
         &mut self.base
     }
-    fn my_start_element(&mut self, element: i32, attrs: &SUMOSAXAttributes) -> Result<(), ProcessError> {
-        NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::my_start_element(self, element, attrs);
+    fn my_start_element(
+        &mut self,
+        element: i32,
+        attrs: &SUMOSAXAttributes,
+    ) -> Result<(), ProcessError> {
+        NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::my_start_element(
+            self, element, attrs,
+        );
         Ok(())
     }
     fn my_end_element(&mut self, element: i32) -> Result<(), ProcessError> {
@@ -2463,8 +3465,14 @@ impl SaxHandler for NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition {
     fn handler(&mut self) -> &mut GenericSAXHandler {
         &mut self.base
     }
-    fn my_start_element(&mut self, element: i32, attrs: &SUMOSAXAttributes) -> Result<(), ProcessError> {
-        NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition::my_start_element(self, element, attrs);
+    fn my_start_element(
+        &mut self,
+        element: i32,
+        attrs: &SUMOSAXAttributes,
+    ) -> Result<(), ProcessError> {
+        NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition::my_start_element(
+            self, element, attrs,
+        );
         Ok(())
     }
 }
@@ -2555,7 +3563,9 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     : myVissimParent(parent) {}
     #[allow(unused_variables)]
     pub fn new(parent: &mut NIImporter_Vissim) -> Self {
-        Self { myVissimParent: Ptr::from_mut(parent) }
+        Self {
+            myVissimParent: Ptr::from_mut(parent),
+        }
     }
 
     /// C++: `void VissimSingleTypeParser::~VissimSingleTypeParser()` [virtual]
@@ -2583,7 +3593,10 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return StringUtils::to_lower_case(tmp);
     // }
     #[allow(unused_variables)]
-    pub fn my_read(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */) -> String {
+    pub fn my_read(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+    ) -> String {
         let tmp = vissim_read_token(from);
         to_lower_case(&tmp)
     }
@@ -2607,13 +3620,18 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return StringUtils::to_lower_case(tmp);
     // }
     #[allow(unused_variables)]
-    pub fn read_end_secure(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */, excl: &str) -> String {
+    pub fn read_end_secure(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+        excl: &str,
+    ) -> String {
         let myExcl = to_lower_case(excl);
         let tmp = self.my_read(from);
         if tmp == "" {
             return "DATAEND".to_string();
         }
-        if tmp != myExcl && (tmp.starts_with("--") || !self.myVissimParent.m().admit_continue(&tmp)) {
+        if tmp != myExcl && (tmp.starts_with("--") || !self.myVissimParent.m().admit_continue(&tmp))
+        {
             return "DATAEND".to_string();
         }
         to_lower_case(&tmp)
@@ -2649,7 +3667,11 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return StringUtils::to_lower_case(tmp);
     // }
     #[allow(unused_variables)]
-    pub fn read_end_secure_2(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */, excl: &Vec<String>) -> String {
+    pub fn read_end_secure_2(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+        excl: &Vec<String>,
+    ) -> String {
         let myExcl: Vec<String> = excl.iter().map(|e| to_lower_case(e)).collect();
         let tmp = self.my_read(from);
         if tmp == "" {
@@ -2685,7 +3707,11 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return tmp;
     // }
     #[allow(unused_variables)]
-    pub fn override_optional_label(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */, tag: &str) -> String {
+    pub fn override_optional_label(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+        tag: &str,
+    ) -> String {
         let mut tmp: String;
         if tag == "" {
             tmp = self.my_read(from);
@@ -2713,7 +3739,10 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return Position(x, y);
     // }
     #[allow(unused_variables)]
-    pub fn get_position(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */) -> Position {
+    pub fn get_position(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+    ) -> Position {
         let x = vissim_read_f64(from); // type-checking is missing!
         let y = vissim_read_f64(from); // type-checking is missing!
         Position::new(x, y)
@@ -2737,7 +3766,11 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return ret;
     // }
     #[allow(unused_variables)]
-    pub fn parse_assigned_vehicle_types(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */, next: &str) -> Vec<i32> {
+    pub fn parse_assigned_vehicle_types(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+        next: &str,
+    ) -> Vec<i32> {
         let mut tmp = self.read_end_secure(from, "");
         let mut ret: Vec<i32> = Vec::new();
         if tmp == "alle" {
@@ -2774,7 +3807,10 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return NIVissimExtendedEdgePoint(edgeid, lanes, position, dummy);
     // }
     #[allow(unused_variables)]
-    pub fn read_ext_edge_point_def(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */) -> NIVissimExtendedEdgePoint {
+    pub fn read_ext_edge_point_def(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+    ) -> NIVissimExtendedEdgePoint {
         let mut tag = vissim_read_token(from); // "Strecke"
         let edgeid = vissim_read_i32(from); // type-checking is missing!
         tag = vissim_read_token(from); // "Spuren"
@@ -2808,7 +3844,10 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return StringUtils::convertUmlaute(name);
     // }
     #[allow(unused_variables)]
-    pub fn read_name(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */) -> String {
+    pub fn read_name(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+    ) -> String {
         let mut name = vissim_read_token(from);
         if name.starts_with('"') {
             while !name.ends_with('"') {
@@ -2819,7 +3858,11 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
                 let tmp = vissim_read_token(from);
                 name = format!("{} {}", name, tmp);
             }
-            name = if name.len() >= 2 { name[1..name.len() - 1].to_string() } else { String::new() };
+            name = if name.len() >= 2 {
+                name[1..name.len() - 1].to_string()
+            } else {
+                String::new()
+            };
         }
         convert_umlaute_latin1(&name)
     }
@@ -2839,7 +3882,11 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     return true;
     // }
     #[allow(unused_variables)]
-    pub fn skip_overreading(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */, name: &str) -> bool {
+    pub fn skip_overreading(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+        name: &str,
+    ) -> bool {
         let mut tag = String::new();
         while tag != name {
             tag = self.my_read(from);
@@ -2865,7 +3912,11 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     //     }
     // }
     #[allow(unused_variables)]
-    pub fn read_until(&mut self, from: &mut std::io::Cursor<Vec<u8>> /* std::istream */, name: &str) {
+    pub fn read_until(
+        &mut self,
+        from: &mut std::io::Cursor<Vec<u8>>, /* std::istream */
+        name: &str,
+    ) {
         let mut tag = String::new();
         while tag != name {
             tag = self.my_read(from);
@@ -2880,9 +3931,52 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
     /// Invalidated assignment operator.
     // (no C++ body found: implicit/defaulted or defined elsewhere)
     #[allow(unused_variables)]
-    pub fn assign_op(&mut self, arg0: &NIImporter_Vissim_VissimSingleTypeParser) -> &mut NIImporter_Vissim_VissimSingleTypeParser {
+    pub fn assign_op(
+        &mut self,
+        arg0: &NIImporter_Vissim_VissimSingleTypeParser,
+    ) -> &mut NIImporter_Vissim_VissimSingleTypeParser {
         panic!("VissimSingleTypeParser assignment operator is private and invalidated in C++")
     }
-
 }
 
+#[cfg(test)]
+mod vissim_unit_conversion_tests {
+    use super::*;
+
+    #[test]
+    fn feet_to_metres() {
+        assert!((vissim_unit_to_meters("FEET") - 0.3048).abs() < 1e-12);
+        assert!((vissim_unit_to_meters("feet") - 0.3048).abs() < 1e-12);
+    }
+
+    #[test]
+    fn inches_to_metres() {
+        assert!((vissim_unit_to_meters("INCHES") - 0.0254).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mph_to_mps() {
+        assert!((vissim_unit_to_meters("MILESPERHOUR") - 0.44704).abs() < 1e-12);
+    }
+
+    #[test]
+    fn metric_and_absent_are_identity() {
+        assert_eq!(vissim_unit_to_meters("METRIC"), 1.0);
+        assert_eq!(vissim_unit_to_meters(""), 1.0);
+        assert_eq!(vissim_unit_to_meters("METERS"), 1.0);
+    }
+
+    #[test]
+    fn convert_value() {
+        assert!((10.0 * vissim_unit_to_meters("FEET") - 3.048).abs() < 1e-12);
+        assert!((10.0 * vissim_unit_to_meters("METRIC") - 10.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn imperial_branch_converts_coords() {
+        let imperial_x = 100.0 * vissim_unit_to_meters("FEET");
+        let metric_x = 100.0 * vissim_unit_to_meters("METRIC");
+        assert!((imperial_x - 30.48).abs() < 1e-9);
+        assert!((metric_x - 100.0).abs() < 1e-9);
+    }
+}
