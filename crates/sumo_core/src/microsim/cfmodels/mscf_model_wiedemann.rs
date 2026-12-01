@@ -1,24 +1,96 @@
 //! Port of microsim/cfmodels/MSCFModel_Wiedemann.{h,cpp} — GENERATED SKELETON (tools/skeleton/gen.py). Replace every todo!() with a faithful translation of the C++ shown above it.
-#![allow(non_snake_case, non_camel_case_types, dead_code, unused_imports, unused_variables, unreachable_code, clippy::all)]
-use crate::prelude::*;
+#![allow(
+    non_snake_case,
+    non_camel_case_types,
+    dead_code,
+    unused_imports,
+    unused_variables,
+    unreachable_code,
+    clippy::all
+)]
 use super::mscf_model::*;
-use utils::common::time::{delta_t, time2steps, steps2time, accel2speed, speed2accel, speed2dist, dist2speed, ts};
+use crate::prelude::*;
+use utils::common::time::{
+    accel2speed, delta_t, dist2speed, speed2accel, speed2dist, steps2time, time2steps, ts,
+};
 use utils::common::to_string::{f64_to_string_default, f64_to_string_prec};
 
-fn wiedemann_finalize_speed(m: &MSCFModel, veh: Ptr<MSVehicle>, vPos: f64) -> f64 { cf_cast::<MSCFModel_Wiedemann>(m).finalize_speed(veh, vPos) }
-fn wiedemann_follow_speed(m: &MSCFModel, veh: Ptr<MSVehicle>, speed: f64, gap2pred: f64, predSpeed: f64, predMaxDecel: f64, pred: Ptr<MSVehicle>, usage: MSCFModel_CalcReason) -> f64 { cf_cast::<MSCFModel_Wiedemann>(m).follow_speed(veh, speed, gap2pred, predSpeed, predMaxDecel, pred, usage) }
-fn wiedemann_stop_speed_2(m: &MSCFModel, veh: Ptr<MSVehicle>, speed: f64, gap: f64, decel: f64, usage: MSCFModel_CalcReason) -> f64 { cf_cast::<MSCFModel_Wiedemann>(m).stop_speed(veh, speed, gap, decel, usage) }
-fn wiedemann_interaction_gap(m: &MSCFModel, veh: Ptr<MSVehicle>, vL: f64) -> f64 { cf_cast::<MSCFModel_Wiedemann>(m).interaction_gap(veh, vL) }
-fn wiedemann_get_secure_gap(m: &MSCFModel, veh: Ptr<MSVehicle>, pred: Ptr<MSVehicle>, speed: f64, leaderSpeed: f64, leaderMaxDecel: f64) -> f64 { cf_cast::<MSCFModel_Wiedemann>(m).get_secure_gap(veh, pred, speed, leaderSpeed, leaderMaxDecel) }
-fn wiedemann_get_model_id(m: &MSCFModel) -> i32 { cf_cast::<MSCFModel_Wiedemann>(m).get_model_id() }
-fn wiedemann_duplicate(m: &MSCFModel, vtype: Ptr<MSVehicleType>) -> Ptr<MSCFModel> { cf_cast::<MSCFModel_Wiedemann>(m).duplicate(vtype) }
-fn wiedemann_save_vehicle_variables(m: &MSCFModel, vars: &MSCFModel_VehicleVariables, out: &mut OutputDevice) {
-    unsafe { &*(vars as *const MSCFModel_VehicleVariables as *const MSCFModel_Wiedemann_VehicleVariables) }.save_state(out, m)
+fn wiedemann_finalize_speed(m: &MSCFModel, veh: Ptr<MSVehicle>, vPos: f64) -> f64 {
+    cf_cast::<MSCFModel_Wiedemann>(m).finalize_speed(veh, vPos)
 }
-fn wiedemann_load_vehicle_variables(_m: &MSCFModel, vars: &mut MSCFModel_VehicleVariables, attrs: &SUMOSAXAttributes) {
-    unsafe { &mut *(vars as *mut MSCFModel_VehicleVariables as *mut MSCFModel_Wiedemann_VehicleVariables) }.load_state(attrs).unwrap_or_else(|e| panic!("{}", e))
+fn wiedemann_follow_speed(
+    m: &MSCFModel,
+    veh: Ptr<MSVehicle>,
+    speed: f64,
+    gap2pred: f64,
+    predSpeed: f64,
+    predMaxDecel: f64,
+    pred: Ptr<MSVehicle>,
+    usage: MSCFModel_CalcReason,
+) -> f64 {
+    cf_cast::<MSCFModel_Wiedemann>(m).follow_speed(
+        veh,
+        speed,
+        gap2pred,
+        predSpeed,
+        predMaxDecel,
+        pred,
+        usage,
+    )
 }
-fn wiedemann_create_vehicle_variables(m: &MSCFModel) -> Ptr<MSCFModel_VehicleVariables> { cf_cast::<MSCFModel_Wiedemann>(m).create_vehicle_variables() }
+fn wiedemann_stop_speed_2(
+    m: &MSCFModel,
+    veh: Ptr<MSVehicle>,
+    speed: f64,
+    gap: f64,
+    decel: f64,
+    usage: MSCFModel_CalcReason,
+) -> f64 {
+    cf_cast::<MSCFModel_Wiedemann>(m).stop_speed(veh, speed, gap, decel, usage)
+}
+fn wiedemann_interaction_gap(m: &MSCFModel, veh: Ptr<MSVehicle>, vL: f64) -> f64 {
+    cf_cast::<MSCFModel_Wiedemann>(m).interaction_gap(veh, vL)
+}
+fn wiedemann_get_secure_gap(
+    m: &MSCFModel,
+    veh: Ptr<MSVehicle>,
+    pred: Ptr<MSVehicle>,
+    speed: f64,
+    leaderSpeed: f64,
+    leaderMaxDecel: f64,
+) -> f64 {
+    cf_cast::<MSCFModel_Wiedemann>(m).get_secure_gap(veh, pred, speed, leaderSpeed, leaderMaxDecel)
+}
+fn wiedemann_get_model_id(m: &MSCFModel) -> i32 {
+    cf_cast::<MSCFModel_Wiedemann>(m).get_model_id()
+}
+fn wiedemann_duplicate(m: &MSCFModel, vtype: Ptr<MSVehicleType>) -> Ptr<MSCFModel> {
+    cf_cast::<MSCFModel_Wiedemann>(m).duplicate(vtype)
+}
+fn wiedemann_save_vehicle_variables(
+    m: &MSCFModel,
+    vars: &MSCFModel_VehicleVariables,
+    out: &mut OutputDevice,
+) {
+    unsafe {
+        &*(vars as *const MSCFModel_VehicleVariables as *const MSCFModel_Wiedemann_VehicleVariables)
+    }
+    .save_state(out, m)
+}
+fn wiedemann_load_vehicle_variables(
+    _m: &MSCFModel,
+    vars: &mut MSCFModel_VehicleVariables,
+    attrs: &SUMOSAXAttributes,
+) {
+    unsafe {
+        &mut *(vars as *mut MSCFModel_VehicleVariables as *mut MSCFModel_Wiedemann_VehicleVariables)
+    }
+    .load_state(attrs)
+    .unwrap_or_else(|e| panic!("{}", e))
+}
+fn wiedemann_create_vehicle_variables(m: &MSCFModel) -> Ptr<MSCFModel_VehicleVariables> {
+    cf_cast::<MSCFModel_Wiedemann>(m).create_vehicle_variables()
+}
 
 /// Virtual table of MSCFModel_Wiedemann: its overrides on top of the MSCFModel default table
 pub const WIEDEMANN_VT: MSCFModelVt = MSCFModelVt {
@@ -62,6 +134,8 @@ pub struct MSCFModel_Wiedemann {
     pub myMinAccel: f64,
     /// The maximum deceleration when approaching
     pub myMaxApproachingDecel: f64,
+    /// VISSIM W74 following behavior (Some when vissimW74 param is true)
+    pub vissimBehavior: Option<vissim_w74::FollowingBehavior>,
 }
 
 /// Virtual table of MSCFModel_Wiedemann: its overrides on top of the MSCFModel table
@@ -109,6 +183,19 @@ impl MSCFModel_Wiedemann {
         let myCX = 25. * (1. + mySecurity + myEstimation);
         let myMinAccel = 0.2 * base.myAccel;
         let myMaxApproachingDecel = (base.myDecel + base.myEmergencyDecel) / 2.;
+        // VISSIM W74 following behavior
+        let vissimW74 =
+            utils::common::string_utils::to_bool(&p.get_parameter("vissimW74", "false"))
+                .unwrap_or_else(|e| panic!("{}", e));
+        let vissimBehavior = if vissimW74 {
+            Some(vissim_w74::FollowingBehavior {
+                ax: p.get_double("w74ax", 2.0),
+                speed_coef: p.get_double("w74bxMult", 3.0),
+                const_term: p.get_double("w74bxAdd", 2.0),
+            })
+        } else {
+            None
+        };
         let mut this = MSCFModel_Wiedemann {
             base,
             mySecurity,
@@ -117,6 +204,7 @@ impl MSCFModel_Wiedemann {
             myCX,
             myMinAccel,
             myMaxApproachingDecel,
+            vissimBehavior,
         };
         this.base.vt = &WIEDEMANN_VT;
         this
@@ -142,7 +230,9 @@ impl MSCFModel_Wiedemann {
     #[allow(unused_variables)]
     pub fn finalize_speed(&self, veh: Ptr<MSVehicle>, vPos: f64) -> f64 {
         let vNext = self.base.finalize_speed_base(veh, vPos);
-        let vars = Ptr::from_raw(veh.get_car_follow_variables().as_raw() as *mut MSCFModel_Wiedemann_VehicleVariables);
+        let vars =
+            Ptr::from_raw(veh.get_car_follow_variables().as_raw()
+                as *mut MSCFModel_Wiedemann_VehicleVariables);
         vars.m().accelSign = if vNext > veh.get_speed() { 1. } else { -1. };
         vNext
     }
@@ -154,8 +244,26 @@ impl MSCFModel_Wiedemann {
     //     return _v(veh, predSpeed, gap2pred, pred != nullptr ? pred->getAcceleration() : 0);
     // }
     #[allow(unused_variables)]
-    pub fn follow_speed(&self, veh: Ptr<MSVehicle>, speed: f64, gap2pred: f64, predSpeed: f64, predMaxDecel: f64, pred: Ptr<MSVehicle>, usage: MSCFModel_CalcReason) -> f64 {
-        self.v(veh, predSpeed, gap2pred, if !pred.is_null() { pred.get_acceleration() } else { 0. })
+    pub fn follow_speed(
+        &self,
+        veh: Ptr<MSVehicle>,
+        speed: f64,
+        gap2pred: f64,
+        predSpeed: f64,
+        predMaxDecel: f64,
+        pred: Ptr<MSVehicle>,
+        usage: MSCFModel_CalcReason,
+    ) -> f64 {
+        self.v(
+            veh,
+            predSpeed,
+            gap2pred,
+            if !pred.is_null() {
+                pred.get_acceleration()
+            } else {
+                0.
+            },
+        )
     }
 
     /// C++: `double MSCFModel_Wiedemann::stopSpeed(const MSVehicle *const, const double, double, double, const CalcReason) const` [const, virtual]
@@ -171,9 +279,26 @@ impl MSCFModel_Wiedemann {
     //     return MIN2(maximumSafeStopSpeed(gap, decel, speed, false, veh->getActionStepLengthSecs()), maxNextSpeed(speed, veh));
     // }
     #[allow(unused_variables)]
-    pub fn stop_speed(&self, veh: Ptr<MSVehicle>, speed: f64, gap: f64, decel: f64, usage: MSCFModel_CalcReason) -> f64 {
+    pub fn stop_speed(
+        &self,
+        veh: Ptr<MSVehicle>,
+        speed: f64,
+        gap: f64,
+        decel: f64,
+        usage: MSCFModel_CalcReason,
+    ) -> f64 {
         // Wiedemann does not handle approaching junctions or stops very well, so it borrows the Krauss stop logic
-        min2(self.maximum_safe_stop_speed(gap, decel, speed, false, veh.get_action_step_length_secs(), true), self.max_next_speed(speed, veh))
+        min2(
+            self.maximum_safe_stop_speed(
+                gap,
+                decel,
+                speed,
+                false,
+                veh.get_action_step_length_secs(),
+                true,
+            ),
+            self.max_next_speed(speed, veh),
+        )
     }
 
     /// C++: `double MSCFModel_Wiedemann::interactionGap(const MSVehicle *const, double) const` [const, virtual]
@@ -197,10 +322,48 @@ impl MSCFModel_Wiedemann {
     //     return MAX2(abx, MSCFModel::getSecureGap(veh, pred, speed, leaderSpeed, leaderMaxDecel));
     // }
     #[allow(unused_variables)]
-    pub fn get_secure_gap(&self, veh: Ptr<MSVehicle>, pred: Ptr<MSVehicle>, speed: f64, leaderSpeed: f64, leaderMaxDecel: f64) -> f64 {
+    pub fn get_secure_gap(
+        &self,
+        veh: Ptr<MSVehicle>,
+        pred: Ptr<MSVehicle>,
+        speed: f64,
+        leaderSpeed: f64,
+        leaderMaxDecel: f64,
+    ) -> f64 {
+        if self.vissimBehavior.is_some() {
+            let translated = self.vissim_secure_gap(speed);
+            let bx = (1. + 7. * self.mySecurity) * speed.sqrt();
+            let abx = self.myAX + bx - self.myType.get_length(); // abx is the brutto gap
+            let base = max2(
+                abx,
+                self.base
+                    .get_secure_gap_base(veh, pred, speed, leaderSpeed, leaderMaxDecel),
+            );
+            return max2(translated, base);
+        }
         let bx = (1. + 7. * self.mySecurity) * speed.sqrt();
         let abx = self.myAX + bx - self.myType.get_length(); // abx is the brutto gap
-        max2(abx, self.base.get_secure_gap_base(veh, pred, speed, leaderSpeed, leaderMaxDecel))
+        max2(
+            abx,
+            self.base
+                .get_secure_gap_base(veh, pred, speed, leaderSpeed, leaderMaxDecel),
+        )
+    }
+
+    fn vissim_secure_gap(&self, speed: f64) -> f64 {
+        let behavior = self
+            .vissimBehavior
+            .as_ref()
+            .expect("vissim_secure_gap called without VISSIM behavior");
+        let sd = vissim_w74::approximate_gross_safety_distance(
+            speed,
+            1.0,
+            self.myType.get_length(),
+            behavior,
+            None,
+            1.0,
+        );
+        sd.max - self.myType.get_length()
     }
 
     /// C++: `int MSCFModel_Wiedemann::getModelID() const` [const, virtual]
@@ -232,7 +395,10 @@ impl MSCFModel_Wiedemann {
     #[allow(unused_variables)]
     pub fn create_vehicle_variables(&self) -> Ptr<MSCFModel_VehicleVariables> {
         // shortcut: allocated with Box::into_raw like C++ `new`; the owning vehicle must free it once ported
-        Ptr::from_raw(Box::into_raw(Box::new(MSCFModel_Wiedemann_VehicleVariables::new())) as *mut MSCFModel_VehicleVariables)
+        Ptr::from_raw(
+            Box::into_raw(Box::new(MSCFModel_Wiedemann_VehicleVariables::new()))
+                as *mut MSCFModel_VehicleVariables,
+        )
     }
 
     /// C++: `double MSCFModel_Wiedemann::_v(const MSVehicle *, double, double, double) const` [const, private]
@@ -302,7 +468,9 @@ impl MSCFModel_Wiedemann {
     // }
     #[allow(unused_variables)]
     pub fn v(&self, veh: Ptr<MSVehicle>, predSpeed: f64, gap: f64, predAccel: f64) -> f64 {
-        let vars = Ptr::from_raw(veh.get_car_follow_variables().as_raw() as *mut MSCFModel_Wiedemann_VehicleVariables);
+        let vars =
+            Ptr::from_raw(veh.get_car_follow_variables().as_raw()
+                as *mut MSCFModel_Wiedemann_VehicleVariables);
         let dx = gap + self.myType.get_length(); // wiedemann uses brutto gap
         let v = veh.get_speed();
         let vpref = veh.get_max_speed();
@@ -370,7 +538,11 @@ impl MSCFModel_Wiedemann {
         // maximum acceleration is reduced with increasing speed
         let bmax = 0.2 + 0.8 * self.myAccel * (7. - v.sqrt());
         // if veh just drifted out of a 'following' process the acceleration is reduced
-        let mut accel = if dx <= 2. * bx { min2(self.myMinAccel, bmax * (dx - bx) / bx) } else { bmax };
+        let mut accel = if dx <= 2. * bx {
+            min2(self.myMinAccel, bmax * (dx - bx) / bx)
+        } else {
+            bmax
+        };
         if v > vpref {
             accel = -accel;
         }
@@ -403,7 +575,10 @@ impl MSCFModel_Wiedemann {
         // @note: the original model does not have a limit on maximum deceleration here.
         // We add this to avoid cascading emergency deceleration
         // also, the multiplier on predAccel is always 1 in the original model
-        max2(0.5 * dv * dv / (abx - dx) + predAccel * PRED_DECEL_MULT, -self.myMaxApproachingDecel)
+        max2(
+            0.5 * dv * dv / (abx - dx) + predAccel * PRED_DECEL_MULT,
+            -self.myMaxApproachingDecel,
+        )
     }
 
     /// C++: `double MSCFModel_Wiedemann::emergency(double, double, double, double, double, double, double) const` [const, private]
@@ -428,14 +603,25 @@ impl MSCFModel_Wiedemann {
     //     //return -myEmergencyDecel;
     // }
     #[allow(unused_variables)]
-    pub fn emergency(&self, dv: f64, dx: f64, predAccel: f64, v: f64, gap: f64, abx: f64, bx: f64) -> f64 {
+    pub fn emergency(
+        &self,
+        dv: f64,
+        dx: f64,
+        predAccel: f64,
+        v: f64,
+        gap: f64,
+        abx: f64,
+        bx: f64,
+    ) -> f64 {
         // wiedemann assumes that dx will always be larger than myAX (sumo may
         // violate this assumption when crashing (-:
         //
         // predAccel is called b_(n-1) in the literature and it's multipleir is always 1
         if dx > self.myAX {
             let bmin = B_MIN_ADD + B_MIN_MULT * v;
-            let accel = 0.5 * dv * dv / (self.myAX - dx) + predAccel * PRED_DECEL_MULT_EMERGENCY + bmin * (abx - gap) / bx;
+            let accel = 0.5 * dv * dv / (self.myAX - dx)
+                + predAccel * PRED_DECEL_MULT_EMERGENCY
+                + bmin * (abx - gap) / bx;
             accel
         } else {
             -self.myEmergencyDecel
@@ -451,7 +637,6 @@ impl MSCFModel_Wiedemann {
         *self = s.clone();
         self
     }
-
 }
 
 /// @}
@@ -522,18 +707,75 @@ impl MSCFModel_Wiedemann_VehicleVariables {
     //     bis >> accelSign;
     // }
     #[allow(unused_variables)]
-    pub fn load_state(&mut self, attrs: &SUMOSAXAttributes) -> Result<(), utils::common::util_exceptions::ProcessError> {
+    pub fn load_state(
+        &mut self,
+        attrs: &SUMOSAXAttributes,
+    ) -> Result<(), utils::common::util_exceptions::ProcessError> {
         let mut ok = true;
         let cfmID: String = attrs.get(SUMO_ATTR_ID, "", &mut ok, true);
         if cfmID != "Wiedemann" {
-            return Err(utils::common::util_exceptions::ProcessError::new(format!("incompatible carFollowModel '{}' when loading state for Wiedemann", cfmID)));
+            return Err(utils::common::util_exceptions::ProcessError::new(format!(
+                "incompatible carFollowModel '{}' when loading state for Wiedemann",
+                cfmID
+            )));
         }
         let state = attrs.get_string(SUMO_ATTR_STATE);
-        if let Some(v) = state.split_whitespace().next().and_then(|s| s.parse::<f64>().ok()) {
+        if let Some(v) = state
+            .split_whitespace()
+            .next()
+            .and_then(|s| s.parse::<f64>().ok())
+        {
             self.accelSign = v;
         }
         Ok(())
     }
-
 }
 
+#[cfg(test)]
+mod vissim_w74_tests {
+    use super::*;
+
+    #[test]
+    fn normalized_mode_vissim_behavior_none() {
+        let vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        let model = MSCFModel_Wiedemann::new(vtype);
+        assert!(model.vissimBehavior.is_none());
+    }
+
+    #[test]
+    fn vissim_mode_reads_params() {
+        let mut vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        vtp.set_parameter("vissimW74", "true");
+        vtp.set_parameter("w74ax", "2.0");
+        vtp.set_parameter("w74bxAdd", "2.0");
+        vtp.set_parameter("w74bxMult", "3.0");
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        let model = MSCFModel_Wiedemann::new(vtype);
+        let b = model.vissimBehavior.unwrap();
+        assert_eq!(b.ax, 2.0);
+        assert_eq!(b.const_term, 2.0);
+        assert_eq!(b.speed_coef, 3.0);
+    }
+
+    #[test]
+    fn vissim_secure_gap_value() {
+        let mut vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        vtp.set_parameter("vissimW74", "true");
+        vtp.set_parameter("w74ax", "2.0");
+        vtp.set_parameter("w74bxAdd", "2.0");
+        vtp.set_parameter("w74bxMult", "3.0");
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        let model = MSCFModel_Wiedemann::new(vtype);
+        assert_eq!(model.vissim_secure_gap(10.0), 53.0);
+    }
+}
