@@ -22,7 +22,7 @@ export const STATUS_SCHEMA_VERSION = 1;
 
 /** Default bridge endpoint; override with `VITE_BRIDGE_URL`. */
 export const BRIDGE_URL =
-  (import.meta.env.VITE_BRIDGE_URL as string | undefined)?.trim() || 'ws://127.0.0.1:8080';
+  (import.meta.env.VITE_BRIDGE_URL as string | undefined)?.trim() || 'ws://127.0.0.1:8080/ws';
 
 /** Safety cap so a long run cannot exhaust browser memory. */
 export const MAX_RECORDED_FRAMES = 36_000;

@@ -36,6 +36,7 @@ class Bridge:
         self.sockets = set()
         self.scenario = scenario
         self.standards_bin = standards_bin
+        self.net_file = net_file
         self.session = Session(net_file, route_file, sumo_bin, begin, end, step, seed,
                                on_snapshot=self.on_snapshot, on_status=self.on_status,
                                speed=speed, host="127.0.0.1", scenario_hash=scenario_hash)
@@ -109,6 +110,12 @@ class SnapshotSocket(tornado.websocket.WebSocketHandler):
 
     def open(self):
         self.bridge.sockets.add(self)
+        with open(self.bridge.net_file, "r", encoding="utf-8") as handle:
+            self.write_message(json.dumps({
+                "type": "scene",
+                "schemaVersion": 1,
+                "netXml": handle.read(),
+            }))
         self.write_message(json.dumps(self.bridge.session.status()))
         snapshot = self.bridge.session.snapshot()
         if snapshot is not None:
