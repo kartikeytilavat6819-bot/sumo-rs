@@ -37,6 +37,12 @@ Verified mapping from VISSIM's XML loader:
 | `w74bxAdd` | `w74bxAdd` | constant term |
 | `w74bxMult` | `w74bxMult` | speed coefficient |
 
+## Current integration scope
+
+In SUMO, VISSIM mode currently replaces **secure-gap / safety-distance**
+calculation. It does not yet replace SUMO's acceleration decision tree,
+lane-change model, insertion logic, or signal interface.
+
 ## Not translated yet
 
 The recovered W74 vtable has 15 methods. The remaining methods include the acceleration step, action-state selection, result construction, and object lifecycle. Their field semantics are not fully recovered, so they are intentionally omitted rather than guessed.
