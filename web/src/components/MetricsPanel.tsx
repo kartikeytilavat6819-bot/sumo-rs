@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { MetricKey, ScenarioPreset } from '../types';
-import { baselineScenario } from '../data/mockScenario';
+import { baselineScenario } from '../data/scenarioFixtures';
 import { METRIC_LABELS, formatMetric, metricDirection, metricUnit } from '../lib/format';
-import { chartPoints, metricAt, metricDomain } from '../lib/mockSimulation';
+import { chartPoints, metricAt, metricDomain } from '../lib/metrics';
 import { Icon } from './Icon';
 
 interface MetricsPanelProps {
@@ -35,7 +35,7 @@ export function MetricsPanel({ scenario, timeSeconds, isBaseline }: MetricsPanel
           <span className="eyebrow">Illustrative output</span>
           <h2 id="metrics-heading">Network performance</h2>
         </div>
-        <span className="mock-label"><span /> Mock metrics · not SUMO output</span>
+        <span className="mock-label"><span /> Illustrative metrics · not SUMO output</span>
       </div>
 
       <div className="metric-grid">
@@ -71,7 +71,7 @@ export function MetricsPanel({ scenario, timeSeconds, isBaseline }: MetricsPanel
         <div className="chart-heading">
           <div>
             <h3>{METRIC_LABELS[selectedMetric]}</h3>
-            <p>{metricUnit(selectedMetric)} · 15-minute mock window</p>
+            <p>{metricUnit(selectedMetric)} · illustrative 15-minute series</p>
           </div>
           <div className="chart-legend">
             <span><i className="legend-baseline" /> Baseline</span>
@@ -121,7 +121,7 @@ export function MetricsPanel({ scenario, timeSeconds, isBaseline }: MetricsPanel
         </svg>
       </div>
       <p className="fine-print metrics-note">
-        <Icon name="info" size={14} /> Metrics are fixed mock fixtures. Editing geometry or demand does not rerun a simulation.
+        <Icon name="info" size={14} /> Fixed illustrative fixtures: the bridge contract has no results document yet, and edits do not rerun a simulation.
       </p>
     </section>
   );

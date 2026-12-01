@@ -1,5 +1,5 @@
 import type { CrossSection } from '../types';
-import { BUS_LANE_WIDTH_M, roadWidthM } from '../lib/mockSimulation';
+import { BUS_LANE_WIDTH_M, roadWidthM } from '../lib/crossSection';
 import { Icon } from './Icon';
 
 interface CrossSectionPanelProps {
@@ -18,7 +18,7 @@ export function CrossSectionPanel({ value, disabled, onChange }: CrossSectionPan
       <div className="panel-intro">
         <span className="eyebrow">Road cross-section</span>
         <h2>Geometry</h2>
-        <p>Adjust the mock corridor. The 3D preview updates immediately.</p>
+        <p>Design geometry for the next run request. The 3D viewport renders the network the bridge sends.</p>
       </div>
 
       {disabled && (

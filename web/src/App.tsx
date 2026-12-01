@@ -1,7 +1,15 @@
-import { useEffect, useState } from 'react';
-import { baselineScenario, freshExperiment } from './data/mockScenario';
+import { useEffect, useMemo, useState } from 'react';
+import { baselineScenario, freshExperiment } from './data/scenarioFixtures';
+import { BRIDGE_URL, useBridge, type ConnectionStatus } from './lib/bridge';
 import { formatClock } from './lib/format';
-import { signalAt } from './lib/mockSimulation';
+import {
+  firstTimeMs,
+  frameAt,
+  lastTimeMs,
+  nextStepMs,
+  previousStepMs,
+  type SnapshotTrafficLight,
+} from './lib/timeline';
 import type { CrossSection, DemandSettings, ScenarioKind, ScenarioPreset } from './types';
 import { CrossSectionPanel } from './components/CrossSectionPanel';
 import { DemandPanel } from './components/DemandPanel';
@@ -18,21 +26,59 @@ const NAV_ITEMS: { id: PanelTab; label: string; icon: IconName; badge?: string }
   { id: 'standards', label: 'Standards', icon: 'shield', badge: '4' },
 ];
 
+const STATUS_LABEL: Record<ConnectionStatus, string> = {
+  connecting: 'Connecting',
+  open: 'Connected',
+  closed: 'Disconnected',
+  error: 'Connection error',
+};
+
+const STATUS_CLASS: Record<ConnectionStatus, string> = {
+  connecting: 'waiting',
+  open: 'online',
+  closed: 'offline',
+  error: 'error',
+};
+
+type SignalSummary = { color: 'green' | 'amber' | 'red'; label: string };
+
+/** Summarise a traffic light from a frame; generic nets have no NS/EW axis ids. */
+function signalSummary(lights: SnapshotTrafficLight[], id: string): SignalSummary | null {
+  const light = lights.find((entry) => entry.id === id) ?? lights[0];
+  if (!light) return null;
+  const color = /[Gg]/.test(light.state) ? 'green' : /[yY]/.test(light.state) ? 'amber' : 'red';
+  return { color, label: `${light.phaseName || light.id} · ${light.state}` };
+}
+
 export function App() {
   const [scenarioKind, setScenarioKind] = useState<ScenarioKind>('experiment');
   const [experiment, setExperiment] = useState<ScenarioPreset>(freshExperiment);
   const [panelTab, setPanelTab] = useState<PanelTab>('geometry');
-  const [timeSeconds, setTimeSeconds] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
   const [view, setView] = useState<CameraView>('perspective');
+  const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState(1);
+  const [playheadMs, setPlayheadMs] = useState(0);
+  const [signalId, setSignalId] = useState('');
+  const bridge = useBridge(BRIDGE_URL);
+  const frames = bridge.frames;
+  const firstMs = firstTimeMs(frames);
+  const lastMs = lastTimeMs(frames);
   const scenario = scenarioKind === 'baseline' ? baselineScenario : experiment;
   const isBaseline = scenarioKind === 'baseline';
-  const signal = signalAt(timeSeconds);
+  const frame = useMemo(() => frameAt(frames, playheadMs), [frames, playheadMs]);
+  const lights = frame?.trafficLights ?? [];
+  const activeSignalId = lights.find((light) => light.id === signalId)?.id ?? lights[0]?.id ?? '';
+  const signal = signalSummary(lights, activeSignalId);
+  const hasTimeline = frames.length > 0;
 
   useEffect(() => {
-    if (!playing) return;
-    let frame = 0;
+    if (!hasTimeline) return;
+    setPlayheadMs((current) => Math.min(Math.max(current, firstMs), lastMs));
+  }, [firstMs, lastMs, hasTimeline]);
+
+  useEffect(() => {
+    if (!playing || frames.length < 2) return;
+    let handle = 0;
     let previous = performance.now();
     let accumulator = 0;
     const tick = (now: number) => {
@@ -41,28 +87,38 @@ export function App() {
       if (accumulator >= 0.1) {
         const steps = Math.floor(accumulator / 0.1);
         accumulator -= steps * 0.1;
-        setTimeSeconds((current) => Math.min(scenario.durationSeconds, current + steps * 0.1 * speed));
+        setPlayheadMs((current) => Math.min(lastMs, Math.max(firstMs, current) + steps * 100 * speed));
       }
-      frame = requestAnimationFrame(tick);
+      handle = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, scenario.durationSeconds, speed]);
-
-  useEffect(() => {
-    if (timeSeconds >= scenario.durationSeconds) setPlaying(false);
-  }, [scenario.durationSeconds, timeSeconds]);
+    handle = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(handle);
+  }, [playing, frames.length, firstMs, lastMs, speed]);
 
   const selectScenario = (kind: ScenarioKind) => {
     setScenarioKind(kind);
-    setTimeSeconds(0);
-    setPlaying(false);
   };
 
   const resetExperiment = () => {
     setExperiment(freshExperiment());
-    setTimeSeconds(0);
+  };
+
+  const togglePlayback = () => {
+    if (!hasTimeline) return;
+    if (!playing && playheadMs >= lastMs) setPlayheadMs(firstMs);
+    setPlaying((current) => !current);
+  };
+
+  const step = (direction: 1 | -1) => {
     setPlaying(false);
+    setPlayheadMs((current) =>
+      direction > 0 ? nextStepMs(frames, current) : previousStepMs(frames, current),
+    );
+  };
+
+  const resetPlayback = () => {
+    setPlaying(false);
+    setPlayheadMs(firstMs);
   };
 
   const updateCrossSection = (crossSection: CrossSection) => {
@@ -86,8 +142,10 @@ export function App() {
           <span className="workspace-subtitle">Signalized intersection study</span>
         </div>
         <div className="topbar-actions">
-          <span className="mock-workspace"><span /> Mock workspace</span>
-          <span className="version-label">Scaffold v0.1</span>
+          <span className={`bridge-pill ${STATUS_CLASS[bridge.status]}`}>
+            <span /> {STATUS_LABEL[bridge.status]} · {frames.length} steps
+          </span>
+          <span className="version-label">Snapshot contract v1</span>
         </div>
       </header>
 
@@ -135,13 +193,18 @@ export function App() {
 
         <div className="sidebar-spacer" />
         <div className="engine-status">
-          <span className="eyebrow">Simulation engine</span>
-          <div><span className="status-dot offline" /> Not connected</div>
-          <p>No connection to SUMO. This workspace uses deterministic mock data.</p>
+          <span className="eyebrow">Simulation bridge</span>
+          <div>
+            <span className={`status-dot ${STATUS_CLASS[bridge.status]}`} /> {STATUS_LABEL[bridge.status]}
+          </div>
+          <p>{bridge.error ?? bridge.endpoint}</p>
+          <button type="button" className="button secondary" onClick={bridge.reconnect}>
+            <Icon name="reset" size={14} /> Reconnect
+          </button>
         </div>
         <div className="sidebar-footer">
           <Icon name="info" size={15} />
-          <span>Product scaffold · P08</span>
+          <span>Browser playback · contract v1</span>
         </div>
       </aside>
 
@@ -150,7 +213,10 @@ export function App() {
           <div>
             <div className="breadcrumb">Projects <span>/</span> Massachusetts pilot</div>
             <h1>{scenario.name}</h1>
-            <p>{scenario.location} <span>·</span> Seed {scenario.seed} <span>·</span> 15 min</p>
+            <p>
+              {scenario.location} <span>·</span> {frames.length} recorded steps <span>·</span> playhead{' '}
+              {formatClock(playheadMs / 1000)}
+            </p>
           </div>
           <div className="page-actions">
             {!isBaseline && (
@@ -169,60 +235,119 @@ export function App() {
           <section className="viewport-card" aria-labelledby="viewport-heading">
             <div className="viewport-header">
               <div>
-                <span className="eyebrow">Deterministic preview</span>
-                <h2 id="viewport-heading">Intersection view</h2>
+                <span className="eyebrow">
+                  {bridge.status === 'open' ? 'Live snapshot stream' : 'Recorded snapshots'}
+                </span>
+                <h2 id="viewport-heading">Network view</h2>
               </div>
               <span className="signal-status">
-                <span className="signal-pair" aria-label={`North–south ${signal.ns}; east–west ${signal.ew}`}>
-                  <i className={`signal-${signal.ns}`} /><i className={`signal-${signal.ew}`} />
-                </span>
-                {signal.label}
+                {lights.length > 1 && (
+                  <select
+                    className="signal-select"
+                    aria-label="Traffic light"
+                    value={activeSignalId}
+                    onChange={(event) => setSignalId(event.target.value)}
+                  >
+                    {lights.map((light) => (
+                      <option key={light.id} value={light.id}>{light.id}</option>
+                    ))}
+                  </select>
+                )}
+                {signal ? (
+                  <>
+                    <span className="signal-pair" aria-label={`Signal state ${signal.label}`}>
+                      <i className={`signal-${signal.color}`} />
+                    </span>
+                    {signal.label}
+                  </>
+                ) : (
+                  'No signal data'
+                )}
               </span>
             </div>
-            <ThreeScene scenario={scenario} timeSeconds={timeSeconds} view={view} onViewChange={setView} />
+            <ThreeScene
+              network={bridge.scene}
+              frame={frame}
+              view={view}
+              onViewChange={setView}
+              statusLabel={STATUS_LABEL[bridge.status]}
+              frameCount={frames.length}
+            />
             <div className="playback-bar">
               <button
                 type="button"
                 className="play-button"
-                onClick={() => {
-                  if (timeSeconds >= scenario.durationSeconds) setTimeSeconds(0);
-                  setPlaying((current) => !current);
-                }}
-                aria-label={playing ? 'Pause mock preview' : 'Play mock preview'}
+                onClick={togglePlayback}
+                disabled={!hasTimeline}
+                aria-label={playing ? 'Pause playback' : 'Play recorded steps'}
               >
                 <Icon name={playing ? 'pause' : 'play'} size={18} />
               </button>
               <button
                 type="button"
                 className="icon-button"
-                onClick={() => { setTimeSeconds(0); setPlaying(false); }}
+                onClick={() => step(-1)}
+                disabled={!hasTimeline}
+                aria-label="Step back"
+                title="Step back"
+              >
+                <span aria-hidden="true">◀|</span>
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => step(1)}
+                disabled={!hasTimeline}
+                aria-label="Step forward"
+                title="Step forward"
+              >
+                <span aria-hidden="true">|▶</span>
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={resetPlayback}
+                disabled={!hasTimeline}
                 aria-label="Reset playback"
                 title="Reset playback"
               >
                 <Icon name="reset" size={17} />
               </button>
-              <span className="playback-time">{formatClock(timeSeconds)}</span>
+              <span className="playback-time">{formatClock(playheadMs / 1000)}</span>
               <input
                 className="timeline"
                 type="range"
-                min="0"
-                max={scenario.durationSeconds}
-                step="0.1"
-                value={timeSeconds}
-                aria-label="Preview timeline"
-                onChange={(event) => setTimeSeconds(Number(event.target.value))}
+                min={firstMs}
+                max={lastMs}
+                step="1"
+                value={Math.min(Math.max(playheadMs, firstMs), lastMs)}
+                disabled={frames.length < 2}
+                aria-label="Playback timeline"
+                onChange={(event) => {
+                  setPlaying(false);
+                  setPlayheadMs(Number(event.target.value));
+                }}
               />
-              <span className="playback-time duration">{formatClock(scenario.durationSeconds)}</span>
+              <span className="playback-time duration">
+                {hasTimeline ? formatClock(lastMs / 1000) : '—'}
+              </span>
               <label className="speed-control">
                 <span className="sr-only">Playback speed</span>
                 <select value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
+                  <option value="0.25">0.25×</option>
                   <option value="0.5">0.5×</option>
                   <option value="1">1×</option>
                   <option value="2">2×</option>
                   <option value="4">4×</option>
+                  <option value="8">8×</option>
                 </select>
               </label>
             </div>
+            {bridge.sceneError && (
+              <p className="scene-error-inline" role="alert">
+                <Icon name="info" size={14} /> Scene rejected: {bridge.sceneError}
+              </p>
+            )}
           </section>
 
           <aside className="inspector-card" aria-label="Design inspector">
@@ -255,8 +380,6 @@ export function App() {
               {panelTab === 'demand' && (
                 <DemandPanel
                   value={scenario.demand}
-                  crossSection={scenario.crossSection}
-                  seed={scenario.seed}
                   disabled={isBaseline}
                   onChange={updateDemand}
                 />
@@ -266,11 +389,14 @@ export function App() {
           </aside>
         </div>
 
-        <MetricsPanel scenario={scenario} timeSeconds={timeSeconds} isBaseline={isBaseline} />
+        <MetricsPanel scenario={scenario} timeSeconds={playheadMs / 1000} isBaseline={isBaseline} />
 
         <footer className="workspace-footer">
-          <span><Icon name="info" size={14} /> Browser scaffold only — no live simulation, persistence, or standards determination.</span>
-          <span>Mock data · reproducible build</span>
+          <span>
+            <Icon name="info" size={14} /> Playback of snapshots recorded from the bridge — no re-simulation
+            while scrubbing, no compliance determination.
+          </span>
+          <span>Snapshot contract v1 · reproducible build</span>
         </footer>
       </main>
     </div>

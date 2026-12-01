@@ -1,9 +1,14 @@
 import type { ScenarioPreset } from '../types';
 
+/**
+ * Illustrative scenario presets for the design panels and the metrics chart.
+ * They are NOT bridge data: the 3D viewport and playback read the WebSocket
+ * snapshot stream instead. No results document exists in the P11 contract yet.
+ */
 export const baselineScenario: ScenarioPreset = {
   id: 'mass-ave-baseline',
   name: 'Massachusetts Ave × Broadway',
-  location: 'Cambridge, MA · mock location',
+  location: 'Cambridge, MA · synthetic sample',
   description: 'Preserved baseline for the browser scaffold.',
   seed: 42,
   durationSeconds: 900,
@@ -38,7 +43,7 @@ export const baselineScenario: ScenarioPreset = {
 export const experimentScenario: ScenarioPreset = {
   id: 'mass-ave-experiment',
   name: 'Massachusetts Ave × Broadway',
-  location: 'Cambridge, MA · mock location',
+  location: 'Cambridge, MA · synthetic sample',
   description: 'Illustrative bus priority and bicycle facility experiment.',
   seed: 42,
   durationSeconds: 900,
