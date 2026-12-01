@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "id": "four_leg_intersection",
+  "revision": 1,
+  "name": "Sample four-leg signalized intersection",
+  "road": {
+    "nodes": [
+      {"id": "center", "position": {"x": 0.0, "y": 0.0, "z": 0.0}},
+      {"id": "north", "position": {"x": 0.0, "y": 100.0, "z": 0.0}},
+      {"id": "south", "position": {"x": 0.0, "y": -100.0, "z": 0.0}},
+      {"id": "east", "position": {"x": 100.0, "y": 0.0, "z": 0.0}},
+      {"id": "west", "position": {"x": -100.0, "y": 0.0, "z": 0.0}}
+    ],
+    "edges": [
+      {
+        "id": "north_in",
+        "from_node": "north",
+        "to_node": "center",
+        "geometry": [{"x": 0.0, "y": 100.0}, {"x": 0.0, "y": 0.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "north_in_gen", "use": "general", "direction": "forward", "width_m": 3.5},
+          {"id": "north_in_bus", "use": "bus", "direction": "forward", "width_m": 3.2},
+          {"id": "north_in_bike", "use": "bicycle", "direction": "forward", "width_m": 1.8},
+          {"id": "north_in_shoulder", "use": "shoulder", "direction": "forward", "width_m": 2.5},
+          {"id": "north_in_sidewalk", "use": "sidewalk", "direction": "forward", "width_m": 2.0},
+          {"id": "north_in_median", "use": "median", "direction": "forward", "width_m": 1.5}
+        ]
+      },
+      {
+        "id": "south_in",
+        "from_node": "south",
+        "to_node": "center",
+        "geometry": [{"x": 0.0, "y": -100.0}, {"x": 0.0, "y": 0.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "south_in_gen", "use": "general", "direction": "forward", "width_m": 3.5},
+          {"id": "south_in_bus", "use": "bus", "direction": "forward", "width_m": 3.2},
+          {"id": "south_in_bike", "use": "bicycle", "direction": "forward", "width_m": 1.8}
+        ]
+      },
+      {
+        "id": "east_in",
+        "from_node": "east",
+        "to_node": "center",
+        "geometry": [{"x": 100.0, "y": 0.0}, {"x": 0.0, "y": 0.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "east_in_gen", "use": "general", "direction": "forward", "width_m": 3.5},
+          {"id": "east_in_bike", "use": "bicycle", "direction": "forward", "width_m": 1.8}
+        ]
+      },
+      {
+        "id": "west_in",
+        "from_node": "west",
+        "to_node": "center",
+        "geometry": [{"x": -100.0, "y": 0.0}, {"x": 0.0, "y": 0.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "west_in_gen", "use": "general", "direction": "forward", "width_m": 3.5}
+        ]
+      },
+      {
+        "id": "north_out",
+        "from_node": "center",
+        "to_node": "north",
+        "geometry": [{"x": 0.0, "y": 0.0}, {"x": 0.0, "y": 100.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "north_out_gen", "use": "general", "direction": "forward", "width_m": 3.5}
+        ]
+      },
+      {
+        "id": "south_out",
+        "from_node": "center",
+        "to_node": "south",
+        "geometry": [{"x": 0.0, "y": 0.0}, {"x": 0.0, "y": -100.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "south_out_gen", "use": "general", "direction": "forward", "width_m": 3.5}
+        ]
+      },
+      {
+        "id": "east_out",
+        "from_node": "center",
+        "to_node": "east",
+        "geometry": [{"x": 0.0, "y": 0.0}, {"x": 100.0, "y": 0.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "east_out_gen", "use": "general", "direction": "forward", "width_m": 3.5}
+        ]
+      },
+      {
+        "id": "west_out",
+        "from_node": "center",
+        "to_node": "west",
+        "geometry": [{"x": 0.0, "y": 0.0}, {"x": -100.0, "y": 0.0}],
+        "speed_limit_mps": 13.89,
+        "lanes": [
+          {"id": "west_out_gen", "use": "general", "direction": "forward", "width_m": 3.5}
+        ]
+      }
+    ]
+  },
+  "demand": {
+    "flows": [
+      {"id": "f_north_south", "origin_edge": "north_in", "destination_edge": "south_out", "vehicle_type": "passenger", "count": 5, "start_s": 0.0, "interval_s": 2.0},
+      {"id": "f_north_east", "origin_edge": "north_in", "destination_edge": "east_out", "vehicle_type": "bicycle", "count": 2, "start_s": 1.0, "interval_s": 3.0},
+      {"id": "f_bus_ns", "origin_edge": "north_in", "destination_edge": "south_out", "vehicle_type": "bus", "count": 1, "start_s": 5.0, "interval_s": 10.0}
+    ]
+  },
+  "signals": {
+    "plans": [
+      {
+        "id": "center_plan",
+        "node_id": "center",
+        "offset_s": 0.0,
+        "phases": [
+          {"name": "NS green", "duration_s": 20.0, "movements": [
+            {"from_edge": "north_in", "to_edge": "south_out", "turn": "straight", "indication": "green"},
+            {"from_edge": "south_in", "to_edge": "north_out", "turn": "straight", "indication": "green"}
+          ]},
+          {"name": "NS yellow", "duration_s": 3.0, "movements": [
+            {"from_edge": "north_in", "to_edge": "south_out", "turn": "straight", "indication": "yellow"},
+            {"from_edge": "south_in", "to_edge": "north_out", "turn": "straight", "indication": "yellow"}
+          ]},
+          {"name": "EW green", "duration_s": 20.0, "movements": [
+            {"from_edge": "east_in", "to_edge": "west_out", "turn": "straight", "indication": "green"},
+            {"from_edge": "west_in", "to_edge": "east_out", "turn": "straight", "indication": "green"}
+          ]},
+          {"name": "EW yellow", "duration_s": 3.0, "movements": [
+            {"from_edge": "east_in", "to_edge": "west_out", "turn": "straight", "indication": "yellow"},
+            {"from_edge": "west_in", "to_edge": "east_out", "turn": "straight", "indication": "yellow"}
+          ]}
+        ]
+      }
+    ]
+  },
+  "transit": {
+    "stops": [
+      {"id": "stop_north", "name": "North Stop", "edge_id": "north_in", "position_m": 20.0, "length_m": 15.0, "accessible": true}
+    ],
+    "lines": [
+      {"id": "line_1", "name": "Line 1", "route_edge_ids": ["north_in", "south_out"], "stops": [{"stop_id": "stop_north", "dwell_time_s": 10.0}]}
+    ]
+  },
+  "simulation": {
+    "begin_s": 0.0,
+    "end_s": 120.0,
+    "step_s": 1.0,
+    "random_seed": 42
+  }
+}
