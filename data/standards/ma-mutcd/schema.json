@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumolab.local/standards/ma-mutcd/schema.json",
+  "title": "Massachusetts MUTCD amendment rule catalog",
+  "type": "object",
+  "required": ["catalog", "title", "version", "generated", "editions", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "catalog": {"type": "string", "minLength": 1},
+    "title": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "generated": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "includes": {"type": "array", "items": {"type": "string"}},
+        "excludes": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extracted_text": {"type": "string"},
+        "method": {"type": "string"}
+      }
+    },
+    "editions": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["id", "title", "published", "url"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "published": {"type": "string"},
+          "base_edition": {"type": "string"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/rule"}
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "required": [
+        "id", "category", "section", "paragraph", "heading", "amendment",
+        "kind", "severity", "edition", "source_url", "page",
+        "applies_to", "inputs", "checks", "paraphrase"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^MA-MUTCD-[0-9][A-Z]?\\.[0-9]{2}-[0-9]{2}[A-Z]?$"
+        },
+        "category": {"enum": ["markings", "bus", "signals", "pedestrian", "bicycle"]},
+        "section": {"type": "string", "pattern": "^[0-9][A-Z]?\\.[0-9]{2}$"},
+        "paragraph": {"type": "string", "pattern": "^[0-9]{2}[A-Z]?$"},
+        "heading": {"type": "string", "minLength": 1},
+        "amendment": {"enum": ["insert", "delete", "replace"]},
+        "kind": {"enum": ["standard", "guidance", "option", "support"]},
+        "severity": {"enum": ["error", "warning", "info"]},
+        "edition": {"type": "string", "minLength": 1},
+        "source_url": {"type": "string", "format": "uri"},
+        "page": {"type": "string", "pattern": "^[0-9]+[A-Z]?-[0-9]+$"},
+        "applies_to": {"$ref": "#/$defs/applies_to"},
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/input"}
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/check"}
+        },
+        "paraphrase": {"type": "string", "minLength": 1, "maxLength": 400},
+        "also_stated_in": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"}
+      }
+    },
+    "applies_to": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["road_class"],
+      "properties": {
+        "road_class": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "any", "state_highway", "nhs", "municipal",
+              "freeway", "expressway", "conventional_road",
+              "shared_use_path", "bicycle_facility"
+            ]
+          }
+        },
+        "speed_limit_mph": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {"type": "number"},
+            "max": {"type": "number"}
+          }
+        },
+        "locations": {"type": "array", "items": {"type": "string"}},
+        "modes": {
+          "type": "array",
+          "items": {"enum": ["motor_vehicle", "bus", "bicycle", "pedestrian", "heavy_truck"]}
+        },
+        "conditions": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "input": {
+      "type": "object",
+      "required": ["name", "type", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "type": {"enum": ["number", "boolean", "string", "enum"]},
+        "unit": {"type": "string"},
+        "values": {"type": "array", "items": {"type": "string"}},
+        "description": {"type": "string", "minLength": 1}
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["op", "input", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"enum": ["eq", "min", "max", "range", "in", "not_in"]},
+        "input": {"type": "string"},
+        "value": {},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "message": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

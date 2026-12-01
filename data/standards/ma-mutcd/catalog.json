@@ -1,0 +1,1209 @@
+{
+  "catalog": "ma-mutcd-amendments",
+  "title": "Massachusetts Amendments to the 11th Edition MUTCD - rule catalog for markings, bus lanes, signals, pedestrian controls, and bicycle facilities",
+  "version": "1.0.0",
+  "generated": "2026-11-30",
+  "editions": {
+    "ma-mutcd-2026": {
+      "id": "ma-mutcd-2026",
+      "title": "The Massachusetts Amendments to the 11th Edition of the Manual on Uniform Traffic Control Devices for Streets and Highways",
+      "published": "2026-01",
+      "base_edition": "MUTCD 11th Edition, Revision 1 (December 2025)",
+      "url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments"
+    }
+  },
+  "scope": {
+    "includes": [
+      "longitudinal, transverse, crosswalk, and preferential-lane pavement markings",
+      "bus preferential lanes and bus-only signal control",
+      "traffic control signal design, operation, and warrants",
+      "pedestrian signs, detectors, and pedestrian hybrid beacons",
+      "bicycle signs, bicycle signal faces, and separated bicycle lane markings"
+    ],
+    "excludes": [
+      "sign size tables except where a rule text depends on them",
+      "Part 6 temporary traffic control, Part 7 school areas, Part 8 railroad crossings",
+      "guide sign layout, route shield design, and destination signing",
+      "any requirement that depends on a figure or table not reproduced in the extracted text"
+    ]
+  },
+  "provenance": {
+    "extracted_text": "C:/Users/karti/AppData/Local/Temp/opencode/ma-mutcd-amendments-2026.txt",
+    "method": "Each rule is a short paraphrase of one inserted or deleted paragraph of the January 2026 Massachusetts amendments. No passage is copied. Page numbers are the printed page labels of the amendment PDF (for example 3-1 is the first page of Part 3)."
+  },
+  "rules": [
+    {
+      "id": "MA-MUTCD-2B.19-00A",
+      "category": "pedestrian",
+      "section": "2B.19",
+      "paragraph": "00A",
+      "heading": "Yield Here To Pedestrians Signs and Stop Here For Pedestrians Signs (R1-5 Series)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-5",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"]
+      },
+      "inputs": [
+        {"name": "r1_5b_or_r1_5e_installed", "type": "boolean", "description": "Whether an R1-5b or R1-5e sign is installed at the crossing"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "r1_5b_or_r1_5e_installed", "value": false, "message": "R1-5b and R1-5e signs are not permitted in Massachusetts."}
+      ],
+      "paraphrase": "The two R1-5 series variants that use a downward-pointing arrow legend are prohibited; only the remaining R1-5 series signs may be installed."
+    },
+    {
+      "id": "MA-MUTCD-2B.19-03A",
+      "category": "pedestrian",
+      "section": "2B.19",
+      "paragraph": "03A",
+      "heading": "Yield Here To Pedestrians Signs and Stop Here For Pedestrians Signs (R1-5 Series)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-5",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "conditions": ["crosswalk approach has exactly one travel lane in the direction of travel"]
+      },
+      "inputs": [
+        {"name": "r1_5_series_installed", "type": "boolean", "description": "Whether any R1-5 series sign is installed on the approach"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "r1_5_series_installed", "value": false, "message": "R1-5 series signs must not be used on single-lane approaches to crosswalks."}
+      ],
+      "paraphrase": "R1-5 series signs are limited to multi-lane approaches, because the dual-threat crash they address cannot occur with a single approach lane."
+    },
+    {
+      "id": "MA-MUTCD-2B.20-00A",
+      "category": "pedestrian",
+      "section": "2B.20",
+      "paragraph": "00A",
+      "heading": "In-Street and Overhead Pedestrian Crossing Signs (R1-6 and R1-9 Series)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-5",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["midblock_crossing", "intersection_crosswalk"]
+      },
+      "inputs": [
+        {"name": "r1_6a_r1_6e_r1_9a_r1_9e_installed", "type": "boolean", "description": "Whether any R1-6a, R1-6e, R1-9a, or R1-9e sign is installed"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "r1_6a_r1_6e_r1_9a_r1_9e_installed", "value": false, "message": "R1-6a, R1-6e, R1-9a, and R1-9e signs are not permitted in Massachusetts."}
+      ],
+      "paraphrase": "The four in-street and overhead crossing sign variants in the R1-6 and R1-9 series that are listed are prohibited; the remaining variants are allowed subject to the legend and color rules."
+    },
+    {
+      "id": "MA-MUTCD-2B.20-03A",
+      "category": "pedestrian",
+      "section": "2B.20",
+      "paragraph": "03A",
+      "heading": "In-Street and Overhead Pedestrian Crossing Signs (R1-6 and R1-9 Series)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-5",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["midblock_crossing", "intersection_crosswalk"]
+      },
+      "inputs": [
+        {"name": "state_law_legend_present", "type": "boolean", "description": "Whether the sign carries the STATE LAW legend"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "state_law_legend_present", "value": true, "message": "In-street and overhead pedestrian crossing signs must include the STATE LAW legend."}
+      ],
+      "paraphrase": "The R1-6, R1-6d, R1-9, and R1-9d crossing signs must display the STATE LAW legend."
+    },
+    {
+      "id": "MA-MUTCD-2B.20-03B",
+      "category": "pedestrian",
+      "section": "2B.20",
+      "paragraph": "03B",
+      "heading": "In-Street and Overhead Pedestrian Crossing Signs (R1-6 and R1-9 Series)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-5",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["midblock_crossing", "intersection_crosswalk"]
+      },
+      "inputs": [
+        {"name": "background_color", "type": "enum", "values": ["fluorescent_yellow_green", "yellow"], "description": "Background color of the crossing sign"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "background_color", "value": "fluorescent_yellow_green", "message": "Crossing signs must use a fluorescent yellow-green background, not yellow."}
+      ],
+      "paraphrase": "Fluorescent yellow-green replaces yellow as the background of the R1-6, R1-6d, R1-9, and R1-9d crossing signs."
+    },
+    {
+      "id": "MA-MUTCD-2B.58-06A",
+      "category": "pedestrian",
+      "section": "2B.58",
+      "paragraph": "06A",
+      "heading": "Traffic Signal Pedestrian and Bicycle Actuation Signs (R10-1 through R10-4, and R10-24 through R10-26)",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-13",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["signalized_intersection"]
+      },
+      "inputs": [
+        {"name": "pedestrian_signal_sign", "type": "enum", "values": ["R10-3e", "R10-3b"], "description": "Pushbutton instruction sign in use"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "pedestrian_signal_sign", "value": "R10-3e", "message": "Use R10-3e where countdown pedestrian signals are provided (R10-3b where they are not)."}
+      ],
+      "paraphrase": "The pushbutton instruction sign follows the signal type: R10-3e with countdown displays, R10-3b without them."
+    },
+    {
+      "id": "MA-MUTCD-2B.58-06C",
+      "category": "pedestrian",
+      "section": "2B.58",
+      "paragraph": "06C",
+      "heading": "Traffic Signal Pedestrian and Bicycle Actuation Signs (R10-1 through R10-4, and R10-24 through R10-26)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-13",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["midblock_crossing", "signalized_intersection"],
+        "conditions": ["crossing is actuated by a pushbutton-operated rectangular rapid flashing beacon or pedestrian crossing warning beacon"]
+      },
+      "inputs": [
+        {"name": "pushbutton_sign", "type": "enum", "values": ["R10-25", "other"], "description": "Sign installed at the beacon pushbutton"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "pushbutton_sign", "value": "R10-25", "message": "Pushbutton-actuated RRFBs and pedestrian crossing warning beacons must use the R10-25 sign."}
+      ],
+      "paraphrase": "A pushbutton-actuated rapid flashing beacon or pedestrian crossing warning beacon must be signed with R10-25."
+    },
+    {
+      "id": "MA-MUTCD-2B.59-09B",
+      "category": "pedestrian",
+      "section": "2B.59",
+      "paragraph": "09B",
+      "heading": "Traffic Signal Signs and Plaques (R10-5 through R10-30)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-13",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"]
+      },
+      "inputs": [
+        {"name": "r10_15_installed_at_signalized_intersection", "type": "boolean", "description": "Whether the R10-15 sign is installed at a signalized intersection"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "r10_15_installed_at_signalized_intersection", "value": true, "message": "R10-15 signs are permitted only at signalized intersections."}
+      ],
+      "paraphrase": "The turning-vehicles-yield sign R10-15 is restricted to signalized intersections; R10-15 and R10-23 also use a fluorescent yellow-green background."
+    },
+    {
+      "id": "MA-MUTCD-2B.60-01A",
+      "category": "signals",
+      "section": "2B.60",
+      "paragraph": "01A",
+      "heading": "No Turn on Red Signs (R10-11 Series, R10-17a, and R10-30)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-14",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["a turn on red is prohibited and the movement is displayed by a red arrow signal indication"]
+      },
+      "inputs": [
+        {"name": "no_turn_on_red_word_message_sign_present", "type": "boolean", "description": "Whether an R10-11 or R10-11b word message sign is installed for the movement"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "no_turn_on_red_word_message_sign_present", "value": true, "message": "A red arrow alone does not prohibit the turn; an R10-11 or R10-11b word message sign is required."}
+      ],
+      "paraphrase": "Massachusetts law allows a turn on red against a red arrow, so prohibiting it requires a supplemental R10-11 or R10-11b word message sign."
+    },
+    {
+      "id": "MA-MUTCD-2B.60-01C",
+      "category": "signals",
+      "section": "2B.60",
+      "paragraph": "01C",
+      "heading": "No Turn on Red Signs (R10-11 Series, R10-17a, and R10-30)",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "2-14",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["new or reconstructed traffic signal"]
+      },
+      "inputs": [
+        {"name": "no_turn_on_red_restriction_present", "type": "boolean", "description": "Whether a no-turn-on-red restriction applies to the approach"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "no_turn_on_red_restriction_present", "value": true, "message": "Default to a no-turn-on-red restriction on every approach unless an engineering study clears it."}
+      ],
+      "paraphrase": "New and reconstructed signals default to prohibiting turns on red on each approach unless an engineering study shows none of the restricting conditions exist."
+    },
+    {
+      "id": "MA-MUTCD-3A.04-02A",
+      "category": "markings",
+      "section": "3A.04",
+      "paragraph": "02A",
+      "heading": "Functions, Widths, and Patterns of Longitudinal Pavement Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-1",
+      "applies_to": {
+        "road_class": ["state_highway"],
+        "modes": ["motor_vehicle", "bicycle"]
+      },
+      "inputs": [
+        {"name": "normal_line_width_in", "type": "number", "unit": "in", "description": "Design width of a normal-width longitudinal line"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "normal_line_width_in", "value": 6, "message": "Normal-width longitudinal lines on State Highways are 6 in."}
+      ],
+      "paraphrase": "Massachusetts sets the normal longitudinal line width on State Highways at 6 in instead of the federal normal width."
+    },
+    {
+      "id": "MA-MUTCD-3A.04-02B",
+      "category": "markings",
+      "section": "3A.04",
+      "paragraph": "02B",
+      "heading": "Functions, Widths, and Patterns of Longitudinal Pavement Markings",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-1",
+      "applies_to": {
+        "road_class": ["nhs", "any"],
+        "speed_limit_mph": {"min": 45},
+        "modes": ["motor_vehicle", "bicycle"],
+        "conditions": ["National Highway System road, or any roadway with a speed limit of 45 mph or greater"]
+      },
+      "inputs": [
+        {"name": "normal_line_width_in", "type": "number", "unit": "in", "description": "Design width of a normal-width longitudinal line"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "normal_line_width_in", "value": 6, "message": "Normal-width longitudinal lines are 6 in on NHS roads and on roadways posted 45 mph or higher."}
+      ],
+      "paraphrase": "The 6 in normal line width is recommended on National Highway System roads and on any roadway with a speed limit of 45 mph or more."
+    },
+    {
+      "id": "MA-MUTCD-3A.04-02C",
+      "category": "markings",
+      "section": "3A.04",
+      "paragraph": "02C",
+      "heading": "Functions, Widths, and Patterns of Longitudinal Pavement Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-1",
+      "applies_to": {
+        "road_class": ["state_highway"],
+        "modes": ["motor_vehicle", "bicycle"]
+      },
+      "inputs": [
+        {"name": "wide_line_width_in", "type": "number", "unit": "in", "description": "Design width of a wide longitudinal line"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "wide_line_width_in", "value": 12, "message": "Wide longitudinal lines on State Highways are 12 in."}
+      ],
+      "paraphrase": "Wide longitudinal lines on State Highways are 12 in."
+    },
+    {
+      "id": "MA-MUTCD-3B.03-08A",
+      "category": "markings",
+      "section": "3B.03",
+      "paragraph": "08A",
+      "heading": "No-Passing Zone Pavement Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-2",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "conditions": ["passing zone is being marked on a two-way roadway"]
+      },
+      "inputs": [
+        {"name": "approach_clearance_ft", "type": "number", "unit": "ft", "description": "Distance from the feature to the nearest passing-zone marking on the approach side"},
+        {"name": "departure_clearance_ft", "type": "number", "unit": "ft", "description": "Distance from the feature to the nearest passing-zone marking on the departure side"}
+      ],
+      "checks": [
+        {"op": "min", "input": "approach_clearance_ft", "value": 200, "message": "Keep passing zones at least 200 ft back from signals, beacons, intersections, bus stops, crosswalks, school zones, emergency driveways, roundabouts, grade crossings, and medians."},
+        {"op": "min", "input": "departure_clearance_ft", "value": 100, "message": "Keep passing zones at least 100 ft past the same features."}
+      ],
+      "paraphrase": "Passing zones are excluded within 200 ft before and 100 ft after a listed feature: signals and pedestrian hybrid beacons, major intersections, bus stops and marked crosswalks, school zones, emergency driveways, significant driveways, circular intersections, grade crossings, and raised medians or two-way left-turn lanes."
+    },
+    {
+      "id": "MA-MUTCD-3B.03-08B",
+      "category": "markings",
+      "section": "3B.03",
+      "paragraph": "08B",
+      "heading": "No-Passing Zone Pavement Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-2",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"]
+      },
+      "inputs": [
+        {"name": "passing_zone_length_ft", "type": "number", "unit": "ft", "description": "Length of a marked passing zone in one direction"}
+      ],
+      "checks": [
+        {"op": "min", "input": "passing_zone_length_ft", "value": 800, "message": "A passing zone in either direction is at least 800 ft long."}
+      ],
+      "paraphrase": "Massachusetts requires a minimum 800 ft passing zone length in each direction."
+    },
+    {
+      "id": "MA-MUTCD-3B.03-08C",
+      "category": "markings",
+      "section": "3B.03",
+      "paragraph": "08C",
+      "heading": "No-Passing Zone Pavement Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-2",
+      "applies_to": {
+        "road_class": ["any"],
+        "speed_limit_mph": {"max": 44},
+        "modes": ["motor_vehicle"],
+        "conditions": ["posted or statutory speed limit below 45 mph"]
+      },
+      "inputs": [
+        {"name": "passing_zone_marked", "type": "boolean", "description": "Whether a passing zone is marked on the roadway"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "passing_zone_marked", "value": false, "message": "Passing zones are not marked on roads posted below 45 mph."}
+      ],
+      "paraphrase": "Roads with a posted or statutory speed limit under 45 mph carry no marked passing zones."
+    },
+    {
+      "id": "MA-MUTCD-3B.05-09A",
+      "category": "markings",
+      "section": "3B.05",
+      "paragraph": "09A",
+      "heading": "Pavement Markings for Two-Way Left-Turn Lanes",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-2",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "conditions": ["three-lane roadway where the center lane changes direction of travel"]
+      },
+      "inputs": [
+        {"name": "buffer_length_ft", "type": "number", "unit": "ft", "description": "Length of the flush median island buffer between the two center-lane directions"},
+        {"name": "lane_reduction_transition_provided", "type": "boolean", "description": "Whether a lane-reduction transition is marked at each end of the buffer"}
+      ],
+      "checks": [
+        {"op": "min", "input": "buffer_length_ft", "value": 50, "message": "The flush median buffer is at least 50 ft long."},
+        {"op": "eq", "input": "lane_reduction_transition_provided", "value": true, "message": "A lane-reduction transition is marked approaching each end of the buffer."}
+      ],
+      "paraphrase": "Where a three-lane roadway flips the direction of its center lane, a no-passing buffer of at least 50 ft of flush median is marked, with lane-reduction transitions at both ends."
+    },
+    {
+      "id": "MA-MUTCD-3B.07-04A",
+      "category": "markings",
+      "section": "3B.07",
+      "paragraph": "04A",
+      "heading": "White Lane Markings for Non-Continuing Lanes",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-4",
+      "applies_to": {
+        "road_class": ["freeway", "expressway"],
+        "speed_limit_mph": {"min": 45},
+        "modes": ["motor_vehicle"],
+        "conditions": ["exit ramp with a parallel deceleration lane on a roadway posted 45 mph or higher"]
+      },
+      "inputs": [
+        {"name": "dotted_line_in_deceleration_taper", "type": "boolean", "description": "Whether a normal-width dotted white line is installed in the taper upstream of the full-width deceleration lane"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "dotted_line_in_deceleration_taper", "value": true, "message": "A normal-width dotted white line is installed in the taper upstream of the full-width deceleration lane."}
+      ],
+      "paraphrase": "At 45 mph and above, a parallel-lane exit ramp is marked with a normal-width dotted white line through the taper upstream of the full-width deceleration lane."
+    },
+    {
+      "id": "MA-MUTCD-3B.17-00",
+      "category": "markings",
+      "section": "3B.17",
+      "paragraph": "00",
+      "heading": "Raised Pavement Markers Substituting for Pavement Markings",
+      "amendment": "delete",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-13",
+      "applies_to": {
+        "road_class": ["state_highway", "any"],
+        "modes": ["motor_vehicle"]
+      },
+      "inputs": [
+        {"name": "marker_substitutes_for_marking", "type": "boolean", "description": "Whether raised or recessed pavement markers replace a required pavement marking"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "marker_substitutes_for_marking", "value": false, "message": "Pavement markers may not substitute for pavement markings."}
+      ],
+      "paraphrase": "Massachusetts deletes the section that allowed raised pavement markers to stand in for pavement markings; markers are supplemental only."
+    },
+    {
+      "id": "MA-MUTCD-3B.19-05A",
+      "category": "markings",
+      "section": "3B.19",
+      "paragraph": "05A",
+      "heading": "Stop and Yield Lines",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-13",
+      "applies_to": {
+        "road_class": ["any"],
+        "speed_limit_mph": {"min": 45},
+        "modes": ["motor_vehicle"]
+      },
+      "inputs": [
+        {"name": "stop_line_width_in", "type": "number", "unit": "in", "description": "Width of the stop line"}
+      ],
+      "checks": [
+        {"op": "min", "input": "stop_line_width_in", "value": 24, "message": "Stop lines are 24 in wide where the speed limit is 45 mph or higher."}
+      ],
+      "paraphrase": "On roadways posted 45 mph or higher, stop lines are 24 in wide."
+    },
+    {
+      "id": "MA-MUTCD-3B.25-10A",
+      "category": "markings",
+      "section": "3B.25",
+      "paragraph": "10A",
+      "heading": "Chevron and Diagonal Markings",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-16",
+      "applies_to": {
+        "road_class": ["any"],
+        "speed_limit_mph": {"min": 45},
+        "modes": ["motor_vehicle"]
+      },
+      "inputs": [
+        {"name": "chevron_width_in", "type": "number", "unit": "in", "description": "Width of chevron or diagonal markings"}
+      ],
+      "checks": [
+        {"op": "min", "input": "chevron_width_in", "value": 24, "message": "Chevrons and diagonals are at least 24 in wide where the speed limit is 45 mph or higher."}
+      ],
+      "paraphrase": "Chevrons and diagonal markings are at least 24 in wide at 45 mph and above, and at least 8 in below 45 mph, angled about 30 degrees to the lines they cross."
+    },
+    {
+      "id": "MA-MUTCD-3B.26-03A",
+      "category": "markings",
+      "section": "3B.26",
+      "paragraph": "03A",
+      "heading": "Do Not Block Intersection Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-16",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["intersection"]
+      },
+      "inputs": [
+        {"name": "accompanying_sign_present", "type": "boolean", "description": "Whether an R10-7, R8-8, or similar sign accompanies the markings"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "accompanying_sign_present", "value": true, "message": "Do Not Block Intersection markings require at least one accompanying R10-7, R8-8, or similar sign."}
+      ],
+      "paraphrase": "Do Not Block Intersection pavement markings are never used alone; they are paired with an R10-7, R8-8, or similar regulatory sign."
+    },
+    {
+      "id": "MA-MUTCD-3C.02-05A",
+      "category": "markings",
+      "section": "3C.02",
+      "paragraph": "05A",
+      "heading": "Application of Crosswalk Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-17",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["non_intersection_crosswalk"]
+      },
+      "inputs": [
+        {"name": "crosswalk_marked", "type": "boolean", "description": "Whether the legally established non-intersection crosswalk is marked"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "crosswalk_marked", "value": true, "message": "Legally established crosswalks away from intersections must be marked."}
+      ],
+      "paraphrase": "A legally established crosswalk at a non-intersection location must be marked, subject to the 700 CMR 9.09 definition that also covers unmarked crossings within 300 ft of a marked crosswalk."
+    },
+    {
+      "id": "MA-MUTCD-3C.03-06A",
+      "category": "markings",
+      "section": "3C.03",
+      "paragraph": "06A",
+      "heading": "Design of Crosswalk Markings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-17",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["midblock_crossing", "pedestrian_hybrid_beacon", "roundabout", "uncontrolled_crossing"]
+      },
+      "inputs": [
+        {"name": "crosswalk_bar_style", "type": "enum", "values": ["longitudinal", "transverse"], "description": "Bar orientation used in the crosswalk marking"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "crosswalk_bar_style", "value": "longitudinal", "message": "Use longitudinal bars at midblock crossings, pedestrian hybrid beacons, roundabouts, and locations without a STOP, YIELD, or signal control."}
+      ],
+      "paraphrase": "Midblock crossings, pedestrian hybrid beacons, roundabouts, and any crossing not controlled by a STOP sign, YIELD sign, or signal are marked with longitudinal bars."
+    },
+    {
+      "id": "MA-MUTCD-3D.04-02A",
+      "category": "markings",
+      "section": "3D.04",
+      "paragraph": "02A",
+      "heading": "Yield Lines for Roundabouts",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-18",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["roundabout_entrance"]
+      },
+      "inputs": [
+        {"name": "yield_line_present", "type": "boolean", "description": "Whether a yield line marks the point behind which vehicles yield at the roundabout entry"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "yield_line_present", "value": true, "message": "A yield line marks the yielding point at each roundabout entrance."}
+      ],
+      "paraphrase": "Roundabout entries carry a yield line at the point where entering vehicles must yield."
+    },
+    {
+      "id": "MA-MUTCD-3D.06-05A",
+      "category": "markings",
+      "section": "3D.06",
+      "paragraph": "05A",
+      "heading": "Arrow Pavement Markings for Roundabouts",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-18",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["rotary"]
+      },
+      "inputs": [
+        {"name": "lane_use_arrow_style", "type": "enum", "values": ["curved_stem", "standard"], "description": "Arrow style used on the approach"},
+        {"name": "center_island_marking_present", "type": "boolean", "description": "Whether the center island marking is applied to the leftmost lane on multi-lane approaches"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "lane_use_arrow_style", "value": "curved_stem", "message": "Rotaries and other circular intersections use curved-stem lane-use arrows."},
+        {"op": "eq", "input": "center_island_marking_present", "value": true, "message": "Include the center island marking for the leftmost lane on multi-lane approaches."}
+      ],
+      "paraphrase": "Rotaries and other circular intersections are marked with curved-stem arrows and the center island marking on the leftmost lane of multi-lane approaches; standard arrows are for roundabout approaches.",
+      "also_stated_in": ["3B.23 00B", "3D.07 00B"]
+    },
+    {
+      "id": "MA-MUTCD-3E.02-00A",
+      "category": "bus",
+      "section": "3E.02",
+      "paragraph": "00A",
+      "heading": "Longitudinal Markings (preferential lanes)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-19",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bus"],
+        "conditions": ["preferential lane is used primarily for bus travel and lies to the right of other same-direction traffic lanes, including bike lanes"]
+      },
+      "inputs": [
+        {"name": "counted_as_contiguous_right_hand_lane", "type": "boolean", "description": "Whether the bus lane is treated as a contiguous right-hand side lane"},
+        {"name": "separated_per_table_3e1", "type": "boolean", "description": "Whether the lane is separated from other traffic lanes as Table 3E-1 requires"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "counted_as_contiguous_right_hand_lane", "value": true, "message": "A right-side bus lane is a contiguous right-hand side lane."},
+        {"op": "eq", "input": "separated_per_table_3e1", "value": true, "message": "Separate the bus lane from other traffic lanes as Table 3E-1 requires."}
+      ],
+      "paraphrase": "A bus preferential lane on the right of same-direction traffic, including bike lanes, is treated as a contiguous right-hand side lane and separated per Table 3E-1.",
+      "notes": "Table 3E-1 itself is a figure/table not reproduced in the extracted text, so the check verifies that the separation was applied rather than the pattern chosen."
+    },
+    {
+      "id": "MA-MUTCD-3E.02-00B",
+      "category": "bus",
+      "section": "3E.02",
+      "paragraph": "00B",
+      "heading": "Longitudinal Markings (preferential lanes)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-19",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bus"],
+        "conditions": ["preferential lane is used primarily for bus travel and lies to the left of other same-direction traffic lanes, including bike lanes"]
+      },
+      "inputs": [
+        {"name": "counted_as_contiguous_left_hand_lane", "type": "boolean", "description": "Whether the bus lane is treated as a contiguous left-hand side lane"},
+        {"name": "separated_per_table_3e1", "type": "boolean", "description": "Whether the lane is separated from other traffic lanes as Table 3E-1 requires"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "counted_as_contiguous_left_hand_lane", "value": true, "message": "A left-side bus lane is a contiguous left-hand side lane."},
+        {"op": "eq", "input": "separated_per_table_3e1", "value": true, "message": "Separate the bus lane from other traffic lanes as Table 3E-1 requires."}
+      ],
+      "paraphrase": "A bus preferential lane on the left of same-direction traffic is treated as a contiguous left-hand side lane and separated per Table 3E-1.",
+      "notes": "Same Table 3E-1 limitation as MA-MUTCD-3E.02-00A."
+    },
+    {
+      "id": "MA-MUTCD-3E.02-00C",
+      "category": "bus",
+      "section": "3E.02",
+      "paragraph": "00C",
+      "heading": "Longitudinal Markings (preferential lanes)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "3-19",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bus"],
+        "locations": ["driveway"]
+      },
+      "inputs": [
+        {"name": "driveway_separation_style", "type": "enum", "values": ["dotted_white_normal_width", "solid_white", "none"], "description": "Line style used to separate the bus lane across a driveway"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "driveway_separation_style", "value": "dotted_white_normal_width", "message": "Across driveways the bus lane is separated by normal-width dotted white lines."}
+      ],
+      "paraphrase": "At driveways the preferential lane is separated from general traffic by normal-width dotted white lines, so drivers may cross it."
+    },
+    {
+      "id": "MA-MUTCD-4B.03-02A",
+      "category": "signals",
+      "section": "4B.03",
+      "paragraph": "02A",
+      "heading": "Alternatives to Traffic Control Signals",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-1",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["intersection"],
+        "conditions": ["new traffic control signal is being considered"]
+      },
+      "inputs": [
+        {"name": "intersection_control_evaluation_performed", "type": "boolean", "description": "Whether an Intersection Control Evaluation was completed before signal consideration"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "intersection_control_evaluation_performed", "value": true, "message": "Complete an Intersection Control Evaluation before considering a new traffic control signal."}
+      ],
+      "paraphrase": "An Intersection Control Evaluation is expected before any new signal is considered."
+    },
+    {
+      "id": "MA-MUTCD-4C.01-12A",
+      "category": "signals",
+      "section": "4C.01",
+      "paragraph": "12A",
+      "heading": "Studies and Factors for Justifying Traffic Control Signals",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-2",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "conditions": ["engineering study to justify a traffic control signal"]
+      },
+      "inputs": [
+        {"name": "traffic_count_hours", "type": "number", "unit": "h", "description": "Hours of traffic count data collected for the engineering study"}
+      ],
+      "checks": [
+        {"op": "min", "input": "traffic_count_hours", "value": 8, "message": "Collect at least eight hours of traffic count data for the signal justification study."}
+      ],
+      "paraphrase": "Whatever warrants are investigated, the engineering study collects at least eight hours of traffic count data."
+    },
+    {
+      "id": "MA-MUTCD-4C.02-03A",
+      "category": "signals",
+      "section": "4C.02",
+      "paragraph": "03A",
+      "heading": "Warrant 1, Eight-Hour Vehicular Volume",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-2",
+      "applies_to": {
+        "road_class": ["state_highway"],
+        "modes": ["motor_vehicle"],
+        "conditions": ["new traffic control signal on a State Highway, unless Warrant 7 plus a supporting ICE applies"]
+      },
+      "inputs": [
+        {"name": "warrant_1_met", "type": "boolean", "description": "Whether Warrant 1 (eight-hour vehicular volume) is met"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "warrant_1_met", "value": true, "message": "Meet Warrant 1 before installing a new signal on a State Highway."}
+      ],
+      "paraphrase": "On a State Highway, Warrant 1 must be met before a new signal is considered, unless Warrant 7 is met and an Intersection Control Evaluation shows alternatives do not work."
+    },
+    {
+      "id": "MA-MUTCD-4D.02-07A",
+      "category": "signals",
+      "section": "4D.02",
+      "paragraph": "07A",
+      "heading": "Provisions for Pedestrians",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-3",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["pedestrian signal heads are provided"]
+      },
+      "inputs": [
+        {"name": "crosswalk_markings_present", "type": "boolean", "description": "Whether crosswalk markings delineate the crossing served by the pedestrian signal heads"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "crosswalk_markings_present", "value": true, "message": "Where pedestrian signal heads are provided, crosswalk markings must delineate the crossing."}
+      ],
+      "paraphrase": "Pedestrian signal heads require crosswalk markings at the crossings they serve."
+    },
+    {
+      "id": "MA-MUTCD-4D.05-06A",
+      "category": "signals",
+      "section": "4D.05",
+      "paragraph": "06A",
+      "heading": "Number of Signal Faces on an Approach",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-3",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["approach has three or more total lanes, or two or more through lanes"]
+      },
+      "inputs": [
+        {"name": "overhead_signal_indication_present", "type": "boolean", "description": "Whether at least one signal indication is mounted overhead on the approach"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "overhead_signal_indication_present", "value": true, "message": "Provide overhead signal indications on approaches with three or more total lanes or two or more through lanes."}
+      ],
+      "paraphrase": "Approaches with three or more total lanes, or two or more through lanes, are expected to carry an overhead signal indication."
+    },
+    {
+      "id": "MA-MUTCD-4D.07-13A",
+      "category": "signals",
+      "section": "4D.07",
+      "paragraph": "13A",
+      "heading": "Lateral Positioning of Signal Faces",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-3",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["approach has a protected left-turn movement"]
+      },
+      "inputs": [
+        {"name": "through_supplemental_left_of_left_turn", "type": "boolean", "description": "Whether a through-movement supplemental indication is placed left of the left-turn signal on the same support, or on the far-left or far-side median"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "through_supplemental_left_of_left_turn", "value": false, "message": "Do not place a through supplemental indication left of the left-turn signal, or on the far-left or far-side median."}
+      ],
+      "paraphrase": "With a protected left turn, a through supplemental indication is never placed left of the left-turn signal on the same overhead support, nor on the far-left or far-side median."
+    },
+    {
+      "id": "MA-MUTCD-4E.01-06A",
+      "category": "signals",
+      "section": "4E.01",
+      "paragraph": "06A",
+      "heading": "Signal Indications - Design, Illumination, Color, and Shape",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-4",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "conditions": ["new or reconstructed signal installation"]
+      },
+      "inputs": [
+        {"name": "bimodal_green_yellow_arrow_used", "type": "boolean", "description": "Whether an alternate-display (bimodal or dual-arrow) section shows GREEN ARROW and YELLOW ARROW"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "bimodal_green_yellow_arrow_used", "value": false, "message": "New or reconstructed installations do not use alternate display of GREEN ARROW and YELLOW ARROW."}
+      ],
+      "paraphrase": "New and reconstructed signals avoid bimodal or dual-arrow sections that alternate a green arrow with a yellow arrow."
+    },
+    {
+      "id": "MA-MUTCD-4F.07-00A",
+      "category": "signals",
+      "section": "4F.07",
+      "paragraph": "00A",
+      "heading": "Signal Indications for Protected/Permissive Mode Left-Turn Movements in a Shared Signal Face",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-5",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["motor_vehicle"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["mandatory left-turn lane with protected/permissive left-turn operation on that approach"]
+      },
+      "inputs": [
+        {"name": "shared_signal_face_used", "type": "boolean", "description": "Whether one shared signal face carries both left-turn and through indications"},
+        {"name": "flashing_yellow_arrow_left_turn_face_provided", "type": "boolean", "description": "Whether a separate left-turn face with a flashing yellow arrow is provided"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "shared_signal_face_used", "value": false, "message": "Do not use a shared signal face carrying through indications where a mandatory left-turn lane runs protected/permissive."},
+        {"op": "eq", "input": "flashing_yellow_arrow_left_turn_face_provided", "value": true, "message": "Provide a separate left-turn face with a flashing yellow arrow."}
+      ],
+      "paraphrase": "Where a mandatory left-turn lane operates protected/permissive, the through indications are not combined with the left-turn indication in one shared face; a separate flashing yellow arrow face is required."
+    },
+    {
+      "id": "MA-MUTCD-4H.01-09A",
+      "category": "bicycle",
+      "section": "4H.01",
+      "paragraph": "09A",
+      "heading": "Use of Bicycle Signal Faces",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-6",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bicycle", "motor_vehicle", "pedestrian"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["a bicycle signal face is used"]
+      },
+      "inputs": [
+        {"name": "conflict_with_simultaneous_movement", "type": "boolean", "description": "Whether a bicyclist on the green or yellow bicycle indication conflicts with a simultaneous motor vehicle or pedestrian movement, including turns on red"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "conflict_with_simultaneous_movement", "value": false, "message": "A bicycle signal face may control bicyclists only where no simultaneous motor vehicle or pedestrian movement conflicts."}
+      ],
+      "paraphrase": "A bicycle signal face is allowed only where bicyclists riding the green or yellow bicycle indication have no conflicting simultaneous vehicle or pedestrian movement, including turns on red."
+    },
+    {
+      "id": "MA-MUTCD-4H.01-09B",
+      "category": "bicycle",
+      "section": "4H.01",
+      "paragraph": "09B",
+      "heading": "Use of Bicycle Signal Faces",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-6",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bicycle", "motor_vehicle"],
+        "locations": ["signalized_intersection"],
+        "conditions": ["a motor vehicle turn on red would conflict with a simultaneous bicycle or pedestrian movement"]
+      },
+      "inputs": [
+        {"name": "turn_on_red_permitted_for_conflicting_movement", "type": "boolean", "description": "Whether the conflicting motor vehicle turn on red is permitted"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "turn_on_red_permitted_for_conflicting_movement", "value": false, "message": "Prohibit the motor vehicle turn on red where it conflicts with a simultaneous bicycle or pedestrian movement."}
+      ],
+      "paraphrase": "Any motor vehicle turn on red that would conflict with a simultaneous bicycle or pedestrian movement is prohibited for that movement."
+    },
+    {
+      "id": "MA-MUTCD-4I.05-05A",
+      "category": "pedestrian",
+      "section": "4I.05",
+      "paragraph": "05A",
+      "heading": "Pedestrian Detectors",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-8",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian"],
+        "locations": ["signalized_intersection"]
+      },
+      "inputs": [
+        {"name": "pushbutton_complies_with_maab", "type": "boolean", "description": "Whether pedestrian pushbutton placement complies with Massachusetts Architectural Access Board standards"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "pushbutton_complies_with_maab", "value": true, "message": "Pedestrian pushbuttons must be placed to comply with MAAB standards."}
+      ],
+      "paraphrase": "Pedestrian pushbuttons are located to meet Massachusetts Architectural Access Board standards, which govern sidewalk, walkway, and curb cut design under 521 CMR 21.00."
+    },
+    {
+      "id": "MA-MUTCD-4J.02-03A",
+      "category": "pedestrian",
+      "section": "4J.02",
+      "paragraph": "03A",
+      "heading": "Design of Pedestrian Hybrid Beacons",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "4-9",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["pedestrian", "motor_vehicle"],
+        "locations": ["pedestrian_hybrid_beacon"],
+        "conditions": ["pedestrian hybrid beacon at or immediately adjacent to an intersection with a minor street"]
+      },
+      "inputs": [
+        {"name": "blank_out_turn_restriction_present", "type": "boolean", "description": "Whether a blank-out R3-1 and/or R3-2 sign restricts minor street turns during the walk interval"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "blank_out_turn_restriction_present", "value": true, "message": "Use a blank-out R3-1 and/or R3-2 sign to restrict minor street turns during the walk interval."}
+      ],
+      "paraphrase": "A pedestrian hybrid beacon at or next to a minor-street intersection is expected to restrict minor-street turns during the walk interval with blank-out R3-1 and/or R3-2 signs."
+    },
+    {
+      "id": "MA-MUTCD-8D.15-04A",
+      "category": "bus",
+      "section": "8D.15",
+      "paragraph": "04A",
+      "heading": "Use of LRT Signals for Control of LRT Vehicles at Highway-LRT Grade Crossings",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "8-1",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bus"],
+        "conditions": ["LRT or traffic control signal indications are used solely to control bus traffic"]
+      },
+      "inputs": [
+        {"name": "bus_signal_plaque_present", "type": "boolean", "description": "Whether the MA-R10-31P BUS SIGNAL plaque is mounted directly adjacent to the signal indications"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "bus_signal_plaque_present", "value": true, "message": "A signal used only for bus traffic must carry the MA-R10-31P BUS SIGNAL plaque adjacent to the indications."}
+      ],
+      "paraphrase": "Where signal indications control only buses, the Massachusetts BUS SIGNAL plaque MA-R10-31P is mounted directly beside them."
+    },
+    {
+      "id": "MA-MUTCD-9B.11-01A",
+      "category": "bicycle",
+      "section": "9B.11",
+      "paragraph": "01A",
+      "heading": "Bicycles Use Ped Signal Sign (R9-5)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "9-2",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bicycle", "pedestrian"],
+        "locations": ["signalized_intersection"]
+      },
+      "inputs": [
+        {"name": "r9_5_installed", "type": "boolean", "description": "Whether the BICYCLES USE PED SIGNAL (R9-5) sign is installed"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "r9_5_installed", "value": false, "message": "The R9-5 BICYCLES USE PED SIGNAL sign is not used in Massachusetts."}
+      ],
+      "paraphrase": "The R9-5 sign is prohibited because Massachusetts law classifies bicycles as vehicles, so pedestrian signal indications cannot be assigned to them by sign."
+    },
+    {
+      "id": "MA-MUTCD-9B.15-03A",
+      "category": "bicycle",
+      "section": "9B.15",
+      "paragraph": "03A",
+      "heading": "Bicycle Passing Clearance Sign (MA-R4-19)",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "9-2",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bicycle", "motor_vehicle"]
+      },
+      "inputs": [
+        {"name": "bike_passing_clearance_ft", "type": "number", "unit": "ft", "description": "Clearance value displayed on the MA-R4-19 sign"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "bike_passing_clearance_ft", "value": 4, "message": "The MA-R4-19 sign displays a 4 ft minimum passing clearance."}
+      ],
+      "paraphrase": "If the MA-R4-19 passing clearance sign is used, the value shown is 4 ft, matching the statutory minimum passing distance for vulnerable road users."
+    },
+    {
+      "id": "MA-MUTCD-9E.07-12A",
+      "category": "bicycle",
+      "section": "9E.07",
+      "paragraph": "12A",
+      "heading": "Separated Bicycle Lanes",
+      "amendment": "insert",
+      "kind": "standard",
+      "severity": "error",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "9-3",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bicycle", "pedestrian", "motor_vehicle"],
+        "locations": ["separated_bicycle_lane"],
+        "conditions": ["bicyclists and pedestrians may enter the intersection while the conflicting turn runs"]
+      },
+      "inputs": [
+        {"name": "turn_on_red_permitted_across_bike_ped_movement", "type": "boolean", "description": "Whether a turn on red is permitted across a bicycle or pedestrian movement that may enter the intersection"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "turn_on_red_permitted_across_bike_ped_movement", "value": false, "message": "Prohibit turns on red across bicycle or pedestrian movements that may enter the intersection."}
+      ],
+      "paraphrase": "Turns on red are prohibited across bicycle or pedestrian movements while those users are allowed into the intersection."
+    },
+    {
+      "id": "MA-MUTCD-9E.09-08A",
+      "category": "bicycle",
+      "section": "9E.09",
+      "paragraph": "08A",
+      "heading": "Shared-Lane Marking",
+      "amendment": "insert",
+      "kind": "guidance",
+      "severity": "warning",
+      "edition": "ma-mutcd-2026",
+      "source_url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "page": "9-3",
+      "applies_to": {
+        "road_class": ["any"],
+        "modes": ["bicycle", "motor_vehicle"],
+        "conditions": ["street without on-street parking and with an outside travel lane narrower than 14 ft"]
+      },
+      "inputs": [
+        {"name": "shared_lane_marking_offset_in", "type": "number", "unit": "in", "description": "Lateral offset of the shared lane marking center from the travel lane center"}
+      ],
+      "checks": [
+        {"op": "eq", "input": "shared_lane_marking_offset_in", "value": 0, "message": "Center the shared lane markings in the travel lane."}
+      ],
+      "paraphrase": "On a street with no on-street parking and an outside travel lane narrower than 14 ft, shared lane markings are centered in the lane."
+    }
+  ]
+}

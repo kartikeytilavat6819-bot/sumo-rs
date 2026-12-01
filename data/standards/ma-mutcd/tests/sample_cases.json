@@ -1,0 +1,152 @@
+{
+  "description": "Hand-written scenarios. Each case feeds one rule and states whether the design passes. Values are chosen so the expectation follows directly from the amendment text, not from the rule's own constants.",
+  "cases": [
+    {
+      "id": "masspike-6in-normal-line",
+      "description": "State Highway mainline marked with 6 in normal lines meets 3A.04 paragraph 02A.",
+      "rule": "MA-MUTCD-3A.04-02A",
+      "expect": "pass",
+      "inputs": {"normal_line_width_in": 6}
+    },
+    {
+      "id": "masspike-4in-normal-line",
+      "description": "A State Highway still marked with the federal 4 in normal line fails 3A.04 paragraph 02A.",
+      "rule": "MA-MUTCD-3A.04-02A",
+      "expect": "fail",
+      "inputs": {"normal_line_width_in": 4}
+    },
+    {
+      "id": "arterial-passing-zone-next-to-bus-stop",
+      "description": "A passing zone starting 150 ft before a bus stop is too close; 200 ft is the minimum.",
+      "rule": "MA-MUTCD-3B.03-08A",
+      "expect": "fail",
+      "inputs": {"approach_clearance_ft": 150, "departure_clearance_ft": 300}
+    },
+    {
+      "id": "arterial-passing-zone-clear-of-crosswalk",
+      "description": "A passing zone 250 ft before and 120 ft after a marked crosswalk satisfies both clearances.",
+      "rule": "MA-MUTCD-3B.03-08A",
+      "expect": "pass",
+      "inputs": {"approach_clearance_ft": 250, "departure_clearance_ft": 120}
+    },
+    {
+      "id": "rural-road-passing-zone-on-40mph-road",
+      "description": "A 40 mph road carries no marked passing zone.",
+      "rule": "MA-MUTCD-3B.03-08C",
+      "expect": "fail",
+      "inputs": {"passing_zone_marked": true}
+    },
+    {
+      "id": "center-lane-flip-30ft-buffer",
+      "description": "A three-lane center-lane direction change with a 30 ft flush median buffer is shorter than the 50 ft minimum.",
+      "rule": "MA-MUTCD-3B.05-09A",
+      "expect": "fail",
+      "inputs": {"buffer_length_ft": 30, "lane_reduction_transition_provided": true}
+    },
+    {
+      "id": "midblock-crosswalk-transverse-bars",
+      "description": "A midblock crossing marked with transverse lines instead of longitudinal bars fails 3C.03 paragraph 06A.",
+      "rule": "MA-MUTCD-3C.03-06A",
+      "expect": "fail",
+      "inputs": {"crosswalk_bar_style": "transverse"}
+    },
+    {
+      "id": "roundabout-entry-without-yield-line",
+      "description": "A roundabout entry with no yield line fails 3D.04 paragraph 02A.",
+      "rule": "MA-MUTCD-3D.04-02A",
+      "expect": "fail",
+      "inputs": {"yield_line_present": false}
+    },
+    {
+      "id": "right-side-bus-lane-treated-as-general-lane",
+      "description": "A right-side bus lane that is not treated as a contiguous right-hand lane fails 3E.02 paragraph 00A.",
+      "rule": "MA-MUTCD-3E.02-00A",
+      "expect": "fail",
+      "inputs": {"counted_as_contiguous_right_hand_lane": false, "separated_per_table_3e1": true}
+    },
+    {
+      "id": "bus-lane-solid-line-across-driveway",
+      "description": "A bus lane carried across a driveway with a solid white line fails 3E.02 paragraph 00C.",
+      "rule": "MA-MUTCD-3E.02-00C",
+      "expect": "fail",
+      "inputs": {"driveway_separation_style": "solid_white"}
+    },
+    {
+      "id": "bus-only-signal-without-plaque",
+      "description": "A signal head used only for buses with no MA-R10-31P plaque fails 8D.15 paragraph 04A.",
+      "rule": "MA-MUTCD-8D.15-04A",
+      "expect": "fail",
+      "inputs": {"bus_signal_plaque_present": false}
+    },
+    {
+      "id": "signal-study-six-hours-of-counts",
+      "description": "Six hours of traffic counts is short of the eight-hour minimum in 4C.01 paragraph 12A.",
+      "rule": "MA-MUTCD-4C.01-12A",
+      "expect": "fail",
+      "inputs": {"traffic_count_hours": 6}
+    },
+    {
+      "id": "new-signal-no-turn-on-red-default",
+      "description": "A new signal with a permitted right turn on red fails the 2B.60 paragraph 01C default.",
+      "rule": "MA-MUTCD-2B.60-01C",
+      "expect": "fail",
+      "inputs": {"no_turn_on_red_restriction_present": false}
+    },
+    {
+      "id": "pedestrian-heads-without-crosswalk-markings",
+      "description": "Pedestrian signal heads without crosswalk markings fail 4D.02 paragraph 07A.",
+      "rule": "MA-MUTCD-4D.02-07A",
+      "expect": "fail",
+      "inputs": {"crosswalk_markings_present": false}
+    },
+    {
+      "id": "protected-left-with-through-face-left-of-left-turn",
+      "description": "A through supplemental indication placed left of the protected left-turn signal fails 4D.07 paragraph 13A.",
+      "rule": "MA-MUTCD-4D.07-13A",
+      "expect": "fail",
+      "inputs": {"through_supplemental_left_of_left_turn": true}
+    },
+    {
+      "id": "mandatory-left-turn-shared-face",
+      "description": "A mandatory left-turn lane in protected/permissive mode served by a shared face fails 4F.07 paragraph 00A.",
+      "rule": "MA-MUTCD-4F.07-00A",
+      "expect": "fail",
+      "inputs": {"shared_signal_face_used": true, "flashing_yellow_arrow_left_turn_face_provided": false}
+    },
+    {
+      "id": "bike-signal-green-conflicting-with-right-turn",
+      "description": "A bicycle signal face whose green conflicts with a simultaneous right turn fails 4H.01 paragraph 09A.",
+      "rule": "MA-MUTCD-4H.01-09A",
+      "expect": "fail",
+      "inputs": {"conflict_with_simultaneous_movement": true}
+    },
+    {
+      "id": "bicycle-use-ped-signal-sign-installed",
+      "description": "The R9-5 sign is prohibited in Massachusetts under 9B.11 paragraph 01A.",
+      "rule": "MA-MUTCD-9B.11-01A",
+      "expect": "fail",
+      "inputs": {"r9_5_installed": true}
+    },
+    {
+      "id": "passing-clearance-sign-3ft",
+      "description": "A passing clearance sign showing 3 ft contradicts the statutory 4 ft in 9B.15 paragraph 03A.",
+      "rule": "MA-MUTCD-9B.15-03A",
+      "expect": "fail",
+      "inputs": {"bike_passing_clearance_ft": 3}
+    },
+    {
+      "id": "separated-bike-lane-right-turn-on-red",
+      "description": "A right turn on red across a separated bike lane movement fails 9E.07 paragraph 12A.",
+      "rule": "MA-MUTCD-9E.07-12A",
+      "expect": "fail",
+      "inputs": {"turn_on_red_permitted_across_bike_ped_movement": true}
+    },
+    {
+      "id": "shared-lane-marking-centered-narrow-lane",
+      "description": "A 13 ft outside lane with no parking and a centered shared lane marking meets 9E.09 paragraph 08A.",
+      "rule": "MA-MUTCD-9E.09-08A",
+      "expect": "pass",
+      "inputs": {"shared_lane_marking_offset_in": 0}
+    }
+  ]
+}
