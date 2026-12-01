@@ -15,6 +15,7 @@ use std::fmt;
 pub mod action;
 pub mod desired_distance;
 pub mod platoon;
+pub mod state_fill;
 pub mod thresholds;
 
 /// Model ids stored in `CDrivingBehavior + 0x30`.
