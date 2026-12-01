@@ -56,9 +56,13 @@ Verified mapping from VISSIM's XML loader:
 In SUMO, `vissimW74` replaces **secure-gap / safety-distance** calculation.
 
 `vissimW74Full` is an experimental mode that also runs the translated W74
-acceleration step. SUMO approximates VISSIM's seven-double state array, and the
-mode falls back to SUMO's Wiedemann result whenever the net gap is under 10 m.
-It is opt-in and has not shown a stable accuracy gain in Project1 yet.
+acceleration step. SUMO approximates VISSIM's seven-double state array. It
+refuses the VISSIM acceleration when a one-step gap prediction falls below 2 m
+and falls back to SUMO's Wiedemann result.
+
+On Project1 it reduced per-link mean absolute speed error from **11.37 to
+9.30 mph**, but still emitted one emergency-braking warning. It stays opt-in,
+not default.
 
 Lane-change, insertion and signal behavior remain SUMO.
 
