@@ -21,6 +21,7 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x1800445b0` | acceleration-candidate builder | `acceleration_candidates::acceleration_candidates` |
 | manual 1.20.11.7 | W74 desired distance `d = ax + (bx_add + bx_mult*z)*sqrt(v)` | `desired_distance::desired_distance` |
 | `0x180042190` | W74 vtable slot 7 closing threshold | `closing_threshold::closing_threshold` |
+| `0x180043d80` | W74 comfort-gap builder | `comfort_gap_real::build_comfort_gap` |
 | `0x1800430a0` | W74 vtable slot 6 comfort-gap setup | `comfort_gap::slot6` |
 | `0x180043cc0` | W74 vtable slot 12 unpacker | `comfort_gap::slot12` |
 | `0x1800432e0` | W74 vtable slot 11 action-state selector | `action::action_state` |
