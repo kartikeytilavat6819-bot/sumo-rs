@@ -23,6 +23,7 @@ pub mod controller;
 pub mod desired_distance;
 pub mod gap_real;
 pub mod platoon;
+pub mod rng;
 pub mod slot13;
 pub mod state_extract;
 pub mod state_fill;
