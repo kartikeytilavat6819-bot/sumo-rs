@@ -9,6 +9,7 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x18003faa0` | `ICarFollowingModel::Create` | `CarFollowingModel::from_vissim_id` |
 | `0x180042ef0` | `CWiedemann74InteractionModel::ApproximateGrossSafetyDistance` | `approximate_gross_safety_distance` |
 | `0x180043780` | `CWiedemann74InteractionModel::GetW74axAddInternal` | `get_w74_ax_add_internal` |
+| manual 1.20.11.7 | W74 desired distance `d = ax + (bx_add + bx_mult*z)*sqrt(v)` | `desired_distance::desired_distance` |
 | `0x1800432e0` | W74 vtable slot 11 action-state selector | `action::action_state` |
 | `0x180043c60` | W74 vtable slot 10 (name not recovered) | `thresholds::reaction_time_thresholds` |
 | `0x180042260` | shared W74/W99 minimum-threshold helper | `thresholds::min_threshold` |
