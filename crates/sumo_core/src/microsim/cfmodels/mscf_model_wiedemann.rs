@@ -136,6 +136,8 @@ pub struct MSCFModel_Wiedemann {
     pub myMaxApproachingDecel: f64,
     /// VISSIM W74 following behavior (Some when vissimW74 param is true)
     pub vissimBehavior: Option<vissim_w74::FollowingBehavior>,
+    /// Use the translated VISSIM acceleration step (experimental).
+    pub vissimFull: bool,
 }
 
 /// Virtual table of MSCFModel_Wiedemann: its overrides on top of the MSCFModel table
@@ -196,6 +198,9 @@ impl MSCFModel_Wiedemann {
         } else {
             None
         };
+        let vissimFull =
+            utils::common::string_utils::to_bool(&p.get_parameter("vissimW74Full", "false"))
+                .unwrap_or_else(|e| panic!("{}", e));
         let mut this = MSCFModel_Wiedemann {
             base,
             mySecurity,
@@ -205,6 +210,7 @@ impl MSCFModel_Wiedemann {
             myMinAccel,
             myMaxApproachingDecel,
             vissimBehavior,
+            vissimFull,
         };
         this.base.vt = &WIEDEMANN_VT;
         this
@@ -254,6 +260,24 @@ impl MSCFModel_Wiedemann {
         pred: Ptr<MSVehicle>,
         usage: MSCFModel_CalcReason,
     ) -> f64 {
+        if self.vissimFull && !pred.is_null() {
+            if let Some(accel) = self.vissim_full_acceleration(veh, pred, gap2pred, predSpeed) {
+                let sumo_speed = self.v(
+                    veh,
+                    predSpeed,
+                    gap2pred,
+                    if !pred.is_null() {
+                        pred.get_acceleration()
+                    } else {
+                        0.
+                    },
+                );
+                if gap2pred < 10.0 {
+                    return sumo_speed;
+                }
+                return max2(0., veh.get_speed() + accel * ts());
+            }
+        }
         self.v(
             veh,
             predSpeed,
@@ -264,6 +288,61 @@ impl MSCFModel_Wiedemann {
                 0.
             },
         )
+    }
+
+    /// Run the translated VISSIM W74 step and fall back to SUMO's Wiedemann
+    /// decision for state codes that need the unported network object graph.
+    fn vissim_full_acceleration(
+        &self,
+        veh: Ptr<MSVehicle>,
+        pred: Ptr<MSVehicle>,
+        gap2pred: f64,
+        predSpeed: f64,
+    ) -> Option<f64> {
+        self.vissimBehavior.as_ref()?;
+        let dt = ts();
+        let safe_gap = self.vissim_secure_gap(veh.get_speed());
+
+        // shortcut: SUMO-to-VISSIM state mapping is approximate; the exact
+        // VISSIM state iterator and edge objects are not ported yet.
+        let state = [
+            gap2pred + self.myType.get_length(),
+            veh.get_speed() - predSpeed,
+            safe_gap,
+            if dt > 0. { dt } else { 1.0 },
+            0.0,
+            predSpeed,
+            gap2pred,
+        ];
+
+        let inputs = vissim_w74::step::StepInputs {
+            behavior_flag: true,
+            vehicle_params: (0.5, 0.5),
+            state,
+            value_callback: |_| safe_gap,
+            callback_context: 0.0,
+            subject: vissim_w74::acceleration_builder::SubjectVehicle {
+                route_coord: veh.get_position_on_lane(),
+                min_acceleration: -self.myEmergencyDecel,
+                direction_flag: 0,
+            },
+            other: vissim_w74::acceleration_builder::OtherVehicle {
+                vehicle_type: 1,
+                route_coord: pred.get_position_on_lane(),
+                speed: predSpeed,
+            },
+            speed_limit: veh.get_max_speed(),
+            zs: 1.0,
+            recovery_flag: false,
+            emergency_decel: self.myEmergencyDecel,
+            max_accel: self.myAccel,
+        };
+
+        let fallback = || {
+            let vnext = self.v(veh, predSpeed, gap2pred, pred.get_acceleration());
+            (vnext - veh.get_speed()) / dt
+        };
+        Some(vissim_w74::step::step(inputs, fallback).acceleration)
     }
 
     /// C++: `double MSCFModel_Wiedemann::stopSpeed(const MSVehicle *const, const double, double, double, const CalcReason) const` [const, virtual]
@@ -762,6 +841,25 @@ mod vissim_w74_tests {
         assert_eq!(b.ax, 2.0);
         assert_eq!(b.const_term, 2.0);
         assert_eq!(b.speed_coef, 3.0);
+    }
+
+    #[test]
+    fn vissim_full_flag_is_opt_in() {
+        let mut vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        vtp.set_parameter("vissimW74", "true");
+        vtp.set_parameter("vissimW74Full", "true");
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        assert!(MSCFModel_Wiedemann::new(vtype).vissimFull);
+
+        let vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        assert!(!MSCFModel_Wiedemann::new(vtype).vissimFull);
     }
 
     #[test]
