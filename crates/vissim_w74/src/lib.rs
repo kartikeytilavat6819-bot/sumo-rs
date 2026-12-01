@@ -17,6 +17,8 @@ pub mod acceleration_candidates;
 pub mod action;
 pub mod desired_distance;
 pub mod platoon;
+pub mod slot13;
+pub mod state_extract;
 pub mod state_fill;
 pub mod thresholds;
 

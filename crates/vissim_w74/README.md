@@ -9,7 +9,10 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x18003faa0` | `ICarFollowingModel::Create` | `CarFollowingModel::from_vissim_id` |
 | `0x180042ef0` | `CWiedemann74InteractionModel::ApproximateGrossSafetyDistance` | `approximate_gross_safety_distance` |
 | `0x180043780` | `CWiedemann74InteractionModel::GetW74axAddInternal` | `get_w74_ax_add_internal` |
+| `0x180042d40` | W74 slot 1 state extraction | `state_extract::extract_state_1` |
+| `0x180042e40` | W74 slot 2 state extraction | `state_extract::extract_state_2` |
 | `0x180043190` | six-double W74 state filler | `state_fill::fill_six_double_state` |
+| `0x1800433a0` | W74 slot 13 dispatcher (codes 3/4) | `slot13::slot13` |
 | `0x1800442a0` | W74 slot 14 acceleration/result builder | `acceleration_builder::build_acceleration` |
 | `0x1800445b0` | acceleration-candidate builder | `acceleration_candidates::acceleration_candidates` |
 | manual 1.20.11.7 | W74 desired distance `d = ax + (bx_add + bx_mult*z)*sqrt(v)` | `desired_distance::desired_distance` |

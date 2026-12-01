@@ -7,7 +7,7 @@
 /// subject_speed = param_2+0xd8; subject_min_accel = param_2+0x180;
 /// direction_flag = param_2+0x5dd; other_speed = param_3+0xd8;
 /// other_type_byte = param_3+8; callback_result = result of (*param_6)().
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct AccelerationCandidateInputs {
     pub state: [f64; 6],
     pub subject_speed: f64,
@@ -23,7 +23,7 @@ pub struct AccelerationCandidateInputs {
 
 /// One 32-byte record copied out of the local block (offset 0 within record).
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct CandidateRecord {
     pub field0: f64, // local_1b0
     pub field1: f64, // local_1a8
@@ -38,7 +38,7 @@ pub struct CandidateRecord {
 /// values in normal aligned fields; the byte layout is intentionally not
 /// reproduced because the packed VISSIM offsets are unaligned.
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct AccelerationCandidateResult {
     pub first_ptr: usize,
     pub c_var: i8,
