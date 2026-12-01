@@ -235,6 +235,17 @@ fn validate_predicate(rule: &str, predicate: &Predicate) -> Result<(), RuleError
                 Ok(())
             }
         }
+        Predicate::CompareFields {
+            field, other_field, ..
+        } => {
+            if field.trim().is_empty() {
+                return Err(invalid("field path must not be empty"));
+            }
+            if other_field.trim().is_empty() {
+                return Err(invalid("comparison field path must not be empty"));
+            }
+            Ok(())
+        }
         Predicate::In { field, values } => {
             if field.trim().is_empty() {
                 return Err(invalid("field path must not be empty"));
@@ -329,6 +340,15 @@ fn evaluate_predicate(predicate: &Predicate, context: &Value) -> Option<bool> {
             let actual = lookup(context, field)?;
             compare(actual, *operator, value)
         }
+        Predicate::CompareFields {
+            field,
+            operator,
+            other_field,
+        } => compare(
+            lookup(context, field)?,
+            *operator,
+            lookup(context, other_field)?,
+        ),
         Predicate::In { field, values } => {
             let actual = lookup(context, field)?;
             Some(values.iter().any(|value| values_equal(actual, value)))

@@ -290,6 +290,36 @@ fn nested_paths_array_indexes_and_membership_are_supported() {
 }
 
 #[test]
+fn field_to_field_comparison_uses_both_values() {
+    let engine = RuleEngine::new(profile(vec![rule(
+        "dwell-zone",
+        RuleSeverity::Error,
+        Predicate::Always,
+        Predicate::CompareFields {
+            field: "design.dwell_zone_length_ft".to_owned(),
+            operator: ComparisonOperator::Gte,
+            other_field: "fleet.bus_length_ft".to_owned(),
+        },
+    )]))
+    .unwrap();
+
+    let report = engine.evaluate(&json!({
+        "design": {"dwell_zone_length_ft": 40},
+        "fleet": {"bus_length_ft": 40}
+    }));
+    assert_eq!(report.results[0].outcome, RuleOutcome::Passed);
+
+    let short = engine.evaluate(&json!({
+        "design": {"dwell_zone_length_ft": 39.9},
+        "fleet": {"bus_length_ft": 40}
+    }));
+    assert_eq!(short.results[0].outcome, RuleOutcome::Violation);
+
+    let missing = engine.evaluate(&json!({"fleet": {"bus_length_ft": 40}}));
+    assert_eq!(missing.results[0].outcome, RuleOutcome::NotEvaluated);
+}
+
+#[test]
 fn invalid_profiles_are_rejected() {
     let mut unsupported = profile(Vec::new());
     unsupported.schema_version = 99;
