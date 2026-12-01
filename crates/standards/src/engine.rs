@@ -383,7 +383,7 @@ fn evaluate_any(predicates: &[Predicate], context: &Value) -> Option<bool> {
     if unknown { None } else { Some(false) }
 }
 
-fn lookup<'a>(context: &'a Value, path: &str) -> Option<&'a Value> {
+pub fn lookup<'a>(context: &'a Value, path: &str) -> Option<&'a Value> {
     path.split('.')
         .try_fold(context, |value, component| match value {
             Value::Object(object) => object.get(component),

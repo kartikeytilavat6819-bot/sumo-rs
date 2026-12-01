@@ -517,18 +517,40 @@ h1, h2, h3, p { margin: 0; }
 .status-grid > div { display: flex; flex-direction: column; gap: 3px; padding: 10px; background: #f4f6f1; border: 1px solid #e4e9df; border-radius: 8px; }
 .status-grid strong { font-size: 17px; font-weight: 700; }
 .status-grid span { color: #89958c; font-size: 9px; }
+.status-grid small { color: #a2aba4; font-size: 8px; }
+.standards-controls { display: flex; align-items: center; gap: 8px; }
+.standards-controls select { flex: 1; min-width: 0; padding: 6px 8px; background: #fff; border: 1px solid #dfe6da; border-radius: 6px; font: inherit; font-size: 9px; color: #4d5b51; }
+.standards-catalog { display: flex; flex-direction: column; gap: 8px; }
+.standards-catalog h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.2px; text-transform: uppercase; color: #6b7a6f; }
+.catalog-version { color: #a2aba4; font-size: 8px; font-weight: 500; text-transform: none; }
+.catalog-counts { color: #89958c; font-size: 8px; }
 .standards-list { display: flex; flex-direction: column; gap: 9px; }
 .standard-card { padding: 11px; border: 1px solid #e2e8de; border-radius: 9px; }
-.standard-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.standard-card-heading a { display: grid; place-items: center; width: 25px; height: 25px; color: #6b8274; border-radius: 5px; text-decoration: none; }
-.standard-card-heading a:hover { background: #edf3ea; }
-.status-badge { display: inline-flex; padding: 3px 6px; border-radius: 5px; font-size: 8px; font-weight: 700; letter-spacing: 0.2px; }
+.standard-card[open] { background: #fbfcfa; }
+.standard-card-heading { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.standard-card-heading::-webkit-details-marker { display: none; }
+.standard-card-heading::after { content: '▾'; margin-left: auto; color: #98a299; font-size: 9px; }
+.standard-card[open] .standard-card-heading::after { content: '▴'; }
+.standard-card-title { flex: 1; min-width: 0; font-size: 10px; font-weight: 650; line-height: 1.4; color: #3b4a40; }
+.standard-rule-id { color: #a2aba4; font-size: 8px; letter-spacing: 0.3px; }
+.standard-requirement { margin-top: 8px; color: #66766b; font-size: 9px; line-height: 1.5; }
+.standard-source-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 9px; color: #4f7d66; font-size: 8px; text-decoration: none; }
+.standard-source-link:hover { text-decoration: underline; }
+.status-badge { display: inline-flex; padding: 3px 6px; border-radius: 5px; font-size: 8px; font-weight: 700; letter-spacing: 0.2px; white-space: nowrap; }
 .status-pending { color: #7b735d; background: #f2efe3; border: 1px solid #e8e2cf; }
-.standard-card h3 { margin-top: 8px; font-size: 11px; font-weight: 650; line-height: 1.4; }
+.status-ok { color: #4a5a50; background: #eef1ee; border: 1px solid #dfe5e0; }
+.status-warn { color: #7a5c17; background: #faf1dc; border: 1px solid #efe0bd; }
+.status-error { color: #8c2f26; background: #fbeae7; border: 1px solid #f0cfc9; }
+.status-exception { color: #4a4577; background: #eeeafa; border: 1px solid #ddd6f2; }
 .standard-card dl { display: flex; flex-direction: column; gap: 5px; margin: 9px 0 0; }
 .standard-card dl > div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 7px; font-size: 8px; line-height: 1.4; }
 .standard-card dt { color: #98a299; }
 .standard-card dd { margin: 0; color: #66766b; overflow-wrap: anywhere; }
+.standard-inputs { margin-top: 9px; }
+.standard-inputs ul { display: flex; flex-direction: column; gap: 3px; margin: 5px 0 0; padding: 0; list-style: none; }
+.standard-inputs li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 8px; color: #7d8a81; }
+.standard-inputs code { color: #5a6a5f; overflow-wrap: anywhere; }
+.standard-inputs li span { color: #8d978f; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .metrics-section { margin-top: 25px; }
 .section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 13px; }

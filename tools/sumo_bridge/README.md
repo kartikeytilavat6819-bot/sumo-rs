@@ -6,7 +6,8 @@ browser-controllable simulation:
 1. compiles a P10 scenario document with `netconvert` (Rust port binary),
 2. starts `sumo` (Rust port binary) with a TraCI server,
 3. streams one Snapshot v1 message per simulation step over WebSocket,
-4. accepts validated `play` / `pause` / `step` / `signal` commands.
+4. accepts validated `play` / `pause` / `step` / `signal` commands,
+5. serves source-linked standards results for the active scenario at `/standards`.
 
 `sumo_core` is untouched: everything happens through the existing TraCI server
 (`--remote-port`) and the existing netconvert/sumo executables.
@@ -46,6 +47,7 @@ Options:
 | `--scenario` | P10 scenario JSON; compiled with netconvert |
 | `--net-file`, `--route-file` | prebuilt network/routes, skips the compile step |
 | `--sumo`, `--netconvert` | binary paths (also `$SUMO_BIN`, `$NETCONVERT_BIN`) |
+| `--standards-bin` | `standards-eval` binary for `/standards` (also `$STANDARDS_EVAL_BIN`) |
 | `--out-dir` | where compiled files go (default: a temp dir) |
 | `--begin`, `--end`, `--step`, `--seed` | run window when no scenario is given |
 | `--speed` | simulated seconds per wall-clock second while playing (default 1.0) |
@@ -88,6 +90,42 @@ visible in the following snapshot.
 `finished`, `error`), `simTimeMs`, the run window, `speed` and a terminal
 `error` string.
 
+## Standards endpoint
+
+The rule engine is Rust (`crates/standards_adapter`); the bridge owns no rules.
+It runs the `standards-eval` binary and passes the JSON report through.
+
+```bash
+GET  /standards           # the scenario this run was started from (--scenario)
+POST /standards           # body: {"scenario": {...}} or a bare scenario document
+```
+
+The report (`schemaVersion` 1) has headline counts — `evaluated` (passed +
+error), `warning`, `exception`, `notApplicable`, `notEvaluated` — never merged
+into a score, and per rule: `ruleId`, `title`, `requirement`, `outcome`
+(`pass` / `error` / `warning` / `exception` / `not_applicable` /
+`not_evaluated`), `severity`, `section`, `locator`, `applicability`, `inputs`
+(the scenario field paths and values the rule read), `detail`, and the cited
+`source` (publisher, title, edition, revision, url).
+
+```bash
+python tools/sumo_bridge/server.py --scenario data/scenarios/sample-ma-intersection.json \
+    --sumo /path/to/sumo --netconvert /path/to/netconvert \
+    --standards-bin /path/to/standards-eval
+```
+
+Build that binary with `cargo build --release -p standards_adapter`; it is
+`target/release/standards-eval` (`standards_eval.exe` on Windows) and reads a
+scenario from `--scenario <file>` or stdin.
+
+Failures are JSON errors with a stable code: `bad_json` (400),
+`invalid_scenario` (400), `unsupported_schema_version` (400),
+`no_active_scenario` (409, no `--scenario` and no body), `standards_unavailable`
+(503, no binary), `standards_timeout` (504). A missing evaluator is reported,
+never silently treated as "no results". The endpoint sets
+`Access-Control-Allow-Origin: *` so the Vite dev server or a `file://` page can
+read it.
+
 ## What the compiler emits
 
 `scenario.py` writes `nodes.nod.xml`, `edges.edg.xml` and `routes.rou.xml`, then
@@ -116,8 +154,9 @@ Not compiled, and why:
 python -m unittest discover -s tools/sumo_bridge/tests
 ```
 
-33 tests, stdlib `unittest` only. They cover the generated XML, the TraCI wire
-framing and value decoding, the snapshot contract, and every command rejection.
+46 tests, stdlib `unittest` only. They cover the generated XML, the TraCI wire
+framing and value decoding, the snapshot contract, every command rejection, and
+the `/standards` endpoint (report passthrough, failure codes, HTTP contract).
 
 The end-to-end test (compile the sample, run sumo, step, assert vehicles and a
 signal state) is skipped unless binaries are provided:

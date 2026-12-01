@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { baselineScenario, freshExperiment } from './data/scenarioFixtures';
 import { BRIDGE_URL, useBridge, type ConnectionStatus } from './lib/bridge';
+import { standardsEndpoint, useStandards } from './lib/standards';
 import { formatClock } from './lib/format';
 import {
   firstTimeMs,
@@ -20,10 +21,10 @@ import { ThreeScene, type CameraView } from './components/ThreeScene';
 
 type PanelTab = 'geometry' | 'demand' | 'standards';
 
-const NAV_ITEMS: { id: PanelTab; label: string; icon: IconName; badge?: string }[] = [
+const NAV_ITEMS: { id: PanelTab; label: string; icon: IconName }[] = [
   { id: 'geometry', label: 'Cross-section', icon: 'road' },
   { id: 'demand', label: 'Demand', icon: 'layers' },
-  { id: 'standards', label: 'Standards', icon: 'shield', badge: '4' },
+  { id: 'standards', label: 'Standards', icon: 'shield' },
 ];
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
@@ -60,6 +61,9 @@ export function App() {
   const [playheadMs, setPlayheadMs] = useState(0);
   const [signalId, setSignalId] = useState('');
   const bridge = useBridge(BRIDGE_URL);
+  // shortcut: panel edits still live in a preset, not a P10 scenario document, so
+  // results describe the bridge's active scenario; POST /standards accepts an edited one.
+  const standards = useStandards(standardsEndpoint(BRIDGE_URL));
   const frames = bridge.frames;
   const firstMs = firstTimeMs(frames);
   const lastMs = lastTimeMs(frames);
@@ -70,6 +74,9 @@ export function App() {
   const activeSignalId = lights.find((light) => light.id === signalId)?.id ?? lights[0]?.id ?? '';
   const signal = signalSummary(lights, activeSignalId);
   const hasTimeline = frames.length > 0;
+  const standardsAttention = standards.report
+    ? standards.report.counts.error + standards.report.counts.warning + standards.report.counts.exception
+    : 0;
 
   useEffect(() => {
     if (!hasTimeline) return;
@@ -186,7 +193,9 @@ export function App() {
             >
               <Icon name={item.icon} size={18} />
               <span>{item.label}</span>
-              {item.badge && <span className="nav-badge">{item.badge}</span>}
+              {item.id === 'standards' && standardsAttention > 0 && (
+                <span className="nav-badge">{standardsAttention}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -384,7 +393,14 @@ export function App() {
                   onChange={updateDemand}
                 />
               )}
-              {panelTab === 'standards' && <StandardsPanel />}
+              {panelTab === 'standards' && (
+                <StandardsPanel
+                  report={standards.report}
+                  status={standards.status}
+                  error={standards.error}
+                  onReload={standards.reload}
+                />
+              )}
             </div>
           </aside>
         </div>

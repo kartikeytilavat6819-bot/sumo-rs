@@ -6,7 +6,7 @@
 pub mod engine;
 pub mod model;
 
-pub use engine::{EvaluationReport, EvaluationSummary, RuleEngine, RuleError, RuleResult};
+pub use engine::{EvaluationReport, EvaluationSummary, RuleEngine, RuleError, RuleResult, lookup};
 pub use model::{
     Check, Citation, ComparisonOperator, DocumentVersion, Predicate, Rule, RuleException,
     RuleOutcome, RuleSeverity, SCHEMA_VERSION, StandardSource, StandardsProfile,

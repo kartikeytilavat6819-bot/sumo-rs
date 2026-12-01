@@ -1,12 +1,15 @@
 """Tornado sidecar that exposes one SUMO run to the browser.
 
 Endpoints
-  /ws      WebSocket: Snapshot v1 messages plus validated commands
-  /health   JSON status, for readiness probes
-  /        plain-text pointer to the README
+  /ws         WebSocket: Snapshot v1 messages plus validated commands
+  /standards  GET: standards report for the active scenario
+              POST {"scenario": {...}} or a bare scenario: evaluate that one
+  /health     JSON status, for readiness probes
+  /           plain-text pointer to the README
 
 Run: python tools/sumo_bridge/server.py --scenario <scenario.json> \\
-         --sumo <sumo binary> --netconvert <netconvert binary>
+         --sumo <sumo binary> --netconvert <netconvert binary> \\
+         --standards-bin <standards-eval binary>
 """
 import argparse
 import json
@@ -19,6 +22,7 @@ import tornado.ioloop
 import tornado.web
 import tornado.websocket
 
+import standards
 from scenario import CompileError, compile_scenario, load_scenario
 from session import CommandError, SNAPSHOT_SCHEMA_VERSION, Session
 
@@ -26,9 +30,12 @@ from session import CommandError, SNAPSHOT_SCHEMA_VERSION, Session
 class Bridge:
     """The session plus its connected browsers."""
 
-    def __init__(self, loop, net_file, route_file, sumo_bin, begin, end, step, seed, speed):
+    def __init__(self, loop, net_file, route_file, sumo_bin, begin, end, step, seed, speed,
+                 scenario=None, standards_bin=None):
         self.loop = loop
         self.sockets = set()
+        self.scenario = scenario
+        self.standards_bin = standards_bin
         self.session = Session(net_file, route_file, sumo_bin, begin, end, step, seed,
                                on_snapshot=self.on_snapshot, on_status=self.on_status,
                                speed=speed, host="127.0.0.1")
@@ -46,6 +53,16 @@ class Bridge:
                 socket_handler.write_message(json.dumps(payload))
             except tornado.websocket.WebSocketClosedError:
                 self.sockets.discard(socket_handler)
+
+    def evaluate_standards(self, scenario_document=None):
+        """Report for `scenario_document`, or for the scenario this run used."""
+        document = self.scenario if scenario_document is None else scenario_document
+        if document is None:
+            raise standards.StandardsError(
+                "no_active_scenario",
+                "the bridge was started without --scenario, so there is no "
+                "active scenario; POST a scenario document to /standards")
+        return standards.evaluate(document, self.standards_bin)
 
     def command(self, message):
         """Validate one browser message and return the reply payload."""
@@ -125,10 +142,70 @@ class HealthHandler(tornado.web.RequestHandler):
         self.write(json.dumps(self.bridge.session.status()))
 
 
+class StandardsHandler(tornado.web.RequestHandler):
+    """Source-linked standards results for the active or a supplied scenario."""
+
+    #: Status per evaluation failure code.
+    STATUS = {
+        "bad_json": 400,
+        "invalid_scenario": 400,
+        "unsupported_schema_version": 400,
+        "no_active_scenario": 409,
+        "standards_unavailable": 503,
+        "standards_timeout": 504,
+    }
+
+    def initialize(self, bridge):
+        self.bridge = bridge
+
+    def set_cors_headers(self):
+        # The browser may be a Vite dev server on another loopback port, or a
+        # file:// page; this endpoint is read-only evaluation with no secrets.
+        self.set_header("Access-Control-Allow-Origin", "*")
+
+    def options(self, *args):
+        self.set_status(204)
+        self.set_cors_headers()
+        self.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.set_header("Access-Control-Allow-Headers", "Content-Type")
+        self.finish()
+
+    def get(self):
+        self.evaluate(None)
+
+    def post(self):
+        try:
+            body = json.loads(self.request.body or b"{}")
+        except ValueError:
+            self.fail(400, "bad_json", "request body is not JSON")
+            return
+        # Either {"scenario": {...}} or a bare scenario document.
+        document = body.get("scenario") if isinstance(body, dict) and "scenario" in body else body
+        self.evaluate(document)
+
+    def evaluate(self, document):
+        try:
+            report = self.bridge.evaluate_standards(document)
+        except standards.StandardsError as error:
+            self.fail(self.STATUS.get(error.code, 500), error.code, error.message)
+            return
+        self.set_status(200)
+        self.set_cors_headers()
+        self.set_header("Content-Type", "application/json")
+        self.write(json.dumps(report))
+
+    def fail(self, status, code, message):
+        self.set_status(status)
+        self.set_cors_headers()
+        self.set_header("Content-Type", "application/json")
+        self.write(json.dumps({"error": {"code": code, "message": message}}))
+
+
 class IndexHandler(tornado.web.RequestHandler):
     def get(self):
         self.set_header("Content-Type", "text/plain; charset=utf-8")
-        self.write("sumo bridge: connect to /ws for snapshots, /health for status.\n")
+        self.write("sumo bridge: /ws for snapshots, /health for status, "
+                   "/standards for source-linked standards results.\n")
 
 
 def free_port():
@@ -150,6 +227,9 @@ def parse_args(argv):
                         help="sumo binary (default: $SUMO_BIN)")
     parser.add_argument("--netconvert", default=os.environ.get("NETCONVERT_BIN"),
                         help="netconvert binary (default: $NETCONVERT_BIN)")
+    parser.add_argument("--standards-bin", default=standards.find_binary(),
+                        help="standards-eval binary for /standards "
+                             "(default: $STANDARDS_EVAL_BIN)")
     parser.add_argument("--out-dir", help="where compiled files go (default: a temp dir)")
     parser.add_argument("--port", type=int, default=8765, help="HTTP/WebSocket port")
     parser.add_argument("--host", default="127.0.0.1")
@@ -162,13 +242,13 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
-def run_config(args):
+def run_config(args, scenario_document=None):
     """Return (net_file, route_file, begin, end, step, seed)."""
     if args.scenario is None:
         if not args.net_file or not args.route_file:
             raise SystemExit("pass --scenario, or both --net-file and --route-file")
         return args.net_file, args.route_file, args.begin, args.end, args.step, args.seed
-    scenario_document = load_scenario(args.scenario)
+    scenario_document = scenario_document or load_scenario(args.scenario)
     simulation = scenario_document["simulation"]
     net_file, route_file = args.net_file, args.route_file
     if not net_file or not route_file:
@@ -186,16 +266,19 @@ def main(argv=None):
     if not args.sumo:
         raise SystemExit("pass --sumo (or set SUMO_BIN)")
     try:
-        net_file, route_file, begin, end, step, seed = run_config(args)
+        scenario_document = load_scenario(args.scenario) if args.scenario else None
+        net_file, route_file, begin, end, step, seed = run_config(args, scenario_document)
     except CompileError as error:
         raise SystemExit("scenario compile failed: %s" % error)
 
     loop = tornado.ioloop.IOLoop.current()
-    bridge = Bridge(loop, net_file, route_file, args.sumo, begin, end, step, seed, args.speed)
+    bridge = Bridge(loop, net_file, route_file, args.sumo, begin, end, step, seed, args.speed,
+                    scenario=scenario_document, standards_bin=args.standards_bin)
 
     app = tornado.web.Application(
         [
             (r"/ws", SnapshotSocket, {"bridge": bridge}),
+            (r"/standards", StandardsHandler, {"bridge": bridge}),
             (r"/health", HealthHandler, {"bridge": bridge}),
             (r"/", IndexHandler),
         ],
