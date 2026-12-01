@@ -241,6 +241,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sumo_api"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sumo_core"
 version = "0.1.0"
 dependencies = [
