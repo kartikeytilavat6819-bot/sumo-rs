@@ -22,14 +22,18 @@ pub mod conflict_gap;
 pub mod controller;
 pub mod desired_distance;
 pub mod gap_real;
+pub mod lane_change;
 pub mod platoon;
+pub mod priority_real;
 pub mod rng;
+pub mod signal_real;
 pub mod slot13;
 pub mod state_extract;
 pub mod state_fill;
 pub mod state_real;
 pub mod step;
 pub mod thresholds;
+pub mod z_sample;
 
 /// Model ids stored in `CDrivingBehavior + 0x30`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
