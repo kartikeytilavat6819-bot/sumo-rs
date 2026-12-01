@@ -49,7 +49,18 @@ lane-change model, insertion logic, or signal interface.
 
 ## Not translated yet
 
-The recovered W74 vtable has 15 methods. The remaining methods include the acceleration step, action-state selection, result construction, and object lifecycle. Their field semantics are not fully recovered, so they are intentionally omitted rather than guessed.
+The recovered W74 vtable has 15 methods. Still blocked:
+
+- slot 0: destructor (not needed standalone)
+- slots 1/2: state extraction via the VISSIM state iterator and callbacks
+- slots 4/5: shared lifecycle/reset helpers
+- slot 6: threshold setup through `FUN_180043d80`
+- slot 7: closing threshold using global `ZS` and a random/edge lookup
+- slot 12: wrapper around `FUN_180043cf0`
+- slot 13: outer step dispatcher; its result builders are now ported, but the
+  network/vehicle callback contract is still missing
+
+These are omitted rather than guessed. Detailed evidence is under `analysis/`.
 
 Source evidence lives outside this repository at:
 
