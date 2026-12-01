@@ -44,6 +44,21 @@ VITE_BRIDGE_URL=ws://localhost:9001 npm run build
 The sidebar shows connection state (`Connecting`, `Connected`, `Disconnected`, `Connection error`),
 the endpoint or error text, and a **Reconnect** button.
 
+### Standards results
+
+The Standards panel asks the bridge for the active scenario's report:
+
+- `GET {http://host:port}/standards` — derived from `VITE_BRIDGE_URL` by swapping `ws`→`http`
+  and `/ws`→`/standards`.
+- The report is validated (`src/lib/standards.ts`); a newer `schemaVersion` is rejected with a
+  message instead of being half-read, and an outcome outside the rule-engine set is a protocol error.
+- The panel shows the four headline counts (evaluated with passed/error, warning, exception,
+  not evaluated with its two sub-counts), the "N rules evaluated, M not evaluated. Not a
+  compliance determination." header, and per rule its citation, source document, applicability and
+  the scenario inputs it read. It opens on errors/warnings/exceptions and can show any outcome.
+- If the bridge is unreachable or has no evaluator binary, the panel says so and keeps every rule
+  as not evaluated. It never invents a result.
+
 ## Playback
 
 - **Play / pause**: advances the playhead through recorded steps; at the end the playhead follows
@@ -84,8 +99,10 @@ npm run build
 - No run request, scenario compiler, or results document is defined by the P11 contract yet, so
   cross-section and demand edits are design inputs that are not sent to the bridge, and the metrics
   chart remains an explicitly illustrative fixture.
-- No persistence, accounts, or standards rule evaluation. The standards panel links only to public
-  FHWA, MassDOT, and MBTA sources, contains no AASHTO text, and makes no compliance claim.
+- Standards results come from the bridge, which evaluates the active scenario with the Rust rule
+  engine. The panel renders only what the bridge returns: no AASHTO text, no local rule logic, no
+  compliance claim. Edits made in the browser are not yet in a P10 scenario document, so they are
+  not re-evaluated until the frontend owns one.
 - `src/data/sceneSample.ts` is a hand-authored synthetic test scene, not an exported project.
 - No auto-reconnect: use the **Reconnect** button.
 

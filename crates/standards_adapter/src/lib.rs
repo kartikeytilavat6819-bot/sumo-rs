@@ -7,9 +7,14 @@
 
 pub mod catalogs;
 pub mod context;
+pub mod wire;
 
 pub use catalogs::{CatalogSet, load_massachusetts};
 pub use context::scenario_to_context;
+pub use wire::{
+    CatalogWire, REPORT_SCHEMA_VERSION, ResultWire, ScenarioReferenceWire, SourceWire,
+    StandardsCounts, StandardsReport,
+};
 
 use scenario::Scenario;
 use serde_json::Value;
@@ -88,6 +93,33 @@ impl Adapter {
         self.evaluate(&scenario_to_context(scenario))
     }
 
+    /// Evaluate the Massachusetts catalogs against a scenario and return the
+    /// source-linked wire report the browser bridge serves.
+    pub fn evaluate_scenario_report(&self, scenario: &Scenario) -> StandardsReport {
+        let context = scenario_to_context(scenario);
+        let reports = self.evaluate(&context);
+        let mut counts = StandardsCounts::default();
+        let mut catalogs = Vec::with_capacity(reports.len());
+        for report in &reports {
+            let profile = self
+                .profile(&report.catalog)
+                .unwrap_or_else(|| panic!("catalog `{}` was not loaded", report.catalog));
+            let catalog = wire::catalog_wire(profile, report, &context);
+            counts.add(&catalog.counts);
+            catalogs.push(catalog);
+        }
+        StandardsReport {
+            schema_version: REPORT_SCHEMA_VERSION,
+            scenario: ScenarioReferenceWire {
+                id: scenario.id.clone(),
+                revision: scenario.revision,
+                name: scenario.name.clone(),
+            },
+            counts,
+            catalogs,
+        }
+    }
+
     pub fn evaluate(&self, context: &Value) -> Vec<AdapterReport> {
         self.engines
             .iter()
@@ -138,4 +170,37 @@ fn link_source(sources: &[StandardSource], source_id: &str) -> LinkedSource {
         effective_on: source.version.effective_on.clone(),
         url: source.url.clone(),
     }
+}
+
+/// A standards evaluation failure with a stable code for the bridge.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl std::fmt::Display for ReportError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for ReportError {}
+
+/// Parse a scenario document and evaluate the Massachusetts catalogs into the
+/// compact JSON wire report consumed by the browser bridge.
+pub fn evaluate_scenario_json(document: &str) -> Result<String, ReportError> {
+    let scenario = scenario::scenario_from_json(document).map_err(|error| ReportError {
+        code: "invalid_scenario",
+        message: error.to_string(),
+    })?;
+    let adapter = Adapter::load_massachusetts().map_err(|error| ReportError {
+        code: "invalid_catalog",
+        message: error.to_string(),
+    })?;
+    let report = adapter.evaluate_scenario_report(&scenario);
+    serde_json::to_string(&report).map_err(|error| ReportError {
+        code: "report_failed",
+        message: error.to_string(),
+    })
 }
