@@ -11,6 +11,8 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x180043780` | `CWiedemann74InteractionModel::GetW74axAddInternal` | `get_w74_ax_add_internal` |
 | `0x180042d40` | W74 slot 1 state extraction | `state_extract::extract_state_1` |
 | `0x180042e40` | W74 slot 2 state extraction | `state_extract::extract_state_2` |
+| `0x18004aea0` | conflict-area gap dispatch | `conflict_gap::check_conflict_area_gap` |
+| `0x18004d910` | crossing-state handler | `conflict_gap::handle_crossing` |
 | bridge | real gap formulas → state extraction | `state_real::extract_state_real` |
 | `0x1800437e0` | standstill/gap distance | `gap_real::standstill_gap_distance` |
 | `0x18003fc60` | relative distance | `gap_real::relative_distance` |
