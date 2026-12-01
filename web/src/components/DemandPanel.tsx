@@ -1,27 +1,24 @@
 import type { DemandSettings } from '../types';
-import { createMockVehicles } from '../lib/mockSimulation';
 import { Icon } from './Icon';
 
 interface DemandPanelProps {
   value: DemandSettings;
-  crossSection: import('../types').CrossSection;
-  seed: number;
   disabled: boolean;
   onChange: (value: DemandSettings) => void;
 }
 
-export function DemandPanel({ value, crossSection, seed, disabled, onChange }: DemandPanelProps) {
-  const vehicles = createMockVehicles(crossSection, value, seed);
+export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
   const update = <K extends keyof DemandSettings>(key: K, next: DemandSettings[K]) => {
     onChange({ ...value, [key]: next });
   };
+  const vehiclesPerHour = value.passengerVehiclesPerHour + value.busesPerHour;
 
   return (
     <div className="panel-stack">
       <div className="panel-intro">
         <span className="eyebrow">Traffic demand</span>
         <h2>Demand</h2>
-        <p>Controls the density of vehicles in the deterministic mock preview.</p>
+        <p>Design demand for the run request. Nothing here is sent to the bridge in this build.</p>
       </div>
 
       {disabled && (
@@ -66,15 +63,17 @@ export function DemandPanel({ value, crossSection, seed, disabled, onChange }: D
       </label>
 
       <div className="derived-value">
-        <span>Visible mock vehicles</span>
-        <strong>{vehicles.length}</strong>
+        <span>Design demand</span>
+        <strong>{vehiclesPerHour.toLocaleString('en-US')} veh/h</strong>
       </div>
       <div className="mini-stat-grid">
-        <div><span>Cars</span><strong>{vehicles.filter((vehicle) => vehicle.kind === 'car').length}</strong></div>
-        <div><span>Buses</span><strong>{vehicles.filter((vehicle) => vehicle.kind === 'bus').length}</strong></div>
-        <div><span>Bikes</span><strong>{vehicles.filter((vehicle) => vehicle.kind === 'bike').length}</strong></div>
+        <div><span>Cars / h</span><strong>{value.passengerVehiclesPerHour.toLocaleString('en-US')}</strong></div>
+        <div><span>Buses / h</span><strong>{value.busesPerHour}</strong></div>
+        <div><span>Per 15 min</span><strong>{Math.round(vehiclesPerHour / 4)}</strong></div>
       </div>
-      <p className="fine-print">Demand changes do not recalculate the illustrative metrics.</p>
+      <p className="fine-print">
+        The P11 bridge contract covers scene and snapshot frames only; there is no run request yet.
+      </p>
     </div>
   );
 }
