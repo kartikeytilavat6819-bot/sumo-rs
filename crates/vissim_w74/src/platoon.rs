@@ -76,7 +76,9 @@ pub fn compute_acceleration_of_last_vehicle_towards_desired_gap<'a>(
 
         if free_dist > 0.001 {
             // The binary computes (recordsEnd - recordsBegin) in bytes, shifts
-            // by three, multiplies by 0.8, then subtracts one.
+            // by three, multiplies by 0.8, then subtracts one. Ghidra renders
+            // the 0.8 multiply as magic constant 0xCCCCCCCCCCCCCCCD; the
+            // cleaned reconstruction and its self-check use the 0.8 form.
             let record_bytes = records.len() * 40;
             let gap_count = ((record_bytes >> 3) as f64) * 0.8 - 1.0;
 
