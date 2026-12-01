@@ -1961,8 +1961,14 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                 self.isConnector = true;
             }
             let mut ok = true;
-            let laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, true);
+            let mut laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, false);
+            if laneStr.is_empty() {
+                // .inpx stores only the link here; lane membership lives in fromLanes/toLanes.
+                let link: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
+                laneStr = format!("{link} 1");
+            }
             let from: Vec<String> = StringTokenizer::with_token(&laneStr, " ", false).get_vector();
+            assert!(from.len() >= 2, "invalid VISSIM fromLinkEndPt lane reference: {laneStr}");
             elem_push(&self.myElemData, "from_pos", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true));
             elem_push(&self.myElemData, "from_id", from[0].clone());
             elem_push(&self.myElemData, "from_lane", from[1].clone());
@@ -1970,8 +1976,13 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
 
         if element == NIImporter_Vissim_VissimXMLTag::VISSIM_TAG_TO as i32 {
             let mut ok = true;
-            let laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, true);
+            let mut laneStr: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LANE as i32, "", &mut ok, false);
+            if laneStr.is_empty() {
+                let link: String = attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_LINK as i32, "", &mut ok, true);
+                laneStr = format!("{link} 1");
+            }
             let to: Vec<String> = StringTokenizer::with_token(&laneStr, " ", false).get_vector();
+            assert!(to.len() >= 2, "invalid VISSIM toLinkEndPt lane reference: {laneStr}");
             elem_push(&self.myElemData, "to_pos", attrs.get(NIImporter_Vissim_VissimXMLAttr::VISSIM_ATTR_POS as i32, "", &mut ok, true));
             elem_push(&self.myElemData, "to_id", to[0].clone());
             elem_push(&self.myElemData, "to_lane", to[1].clone());
