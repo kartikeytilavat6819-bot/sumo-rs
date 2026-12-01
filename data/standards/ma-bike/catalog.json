@@ -1,0 +1,4802 @@
+{
+  "schema_version": "1.0",
+  "catalog_id": "ma-separated-bike-facilities",
+  "name": "Massachusetts separated and buffered bicycle lane rules",
+  "jurisdiction": "US-MA",
+  "coverage": {
+    "status": "partial",
+    "categories": [
+      "width",
+      "buffer",
+      "intersection",
+      "mixing_zone",
+      "signal",
+      "turn_on_red",
+      "bus_stop"
+    ],
+    "automated": [
+      "separated bike lane widths by direction and peak-hour volume",
+      "street and parking buffers",
+      "protected intersection geometric elements",
+      "mixing-zone limits and merge geometry",
+      "bicycle signal warrants, mounting, sight distance, detection, timing",
+      "no-turn-on-red triggers",
+      "floating and constrained bus-stop interactions"
+    ],
+    "not_evaluated": [
+      "full MUTCD 11th Edition Revision 1 text not amended by Massachusetts",
+      "state or site-specific design exceptions without a cited letter",
+      "ADA/PROWAG and 521 CMR compliance beyond cited bus-stop dimensions",
+      "structural, drainage, utility, lighting, and maintenance design",
+      "traffic signal warrant studies and Intersection Control Evaluations",
+      "vehicle turning templates and curb radius adequacy",
+      "construction detours and temporary traffic control",
+      "simulation-level safety or crash prediction"
+    ]
+  },
+  "sources": [
+    {
+      "id": "massdot-separated-bike-guide-2015",
+      "publisher": "Massachusetts Department of Transportation",
+      "title": "Separated Bike Lane Planning & Design Guide",
+      "edition": "2015",
+      "url": "https://www.mass.gov/lists/separated-bike-lane-planning-design-guide",
+      "authorization": "Public MassDOT guide explicitly indexed for product task P06",
+      "sha256": "85d13905227b9f264ac438edc050741f4fd00fe57e2580ca239dd4241d4ddfc6",
+      "chapter_sha256": {
+        "3": "85d13905227b9f264ac438edc050741f4fd00fe57e2580ca239dd4241d4ddfc6",
+        "4": "87a05d116e5c1070d65654a1cc9b2bc89f2d76e0c3e3ddc8b10dbfdf9e8318d6",
+        "5": "6df96d7c2e06842c7f50c08242fb634013d34b05f8da028478d61a86d04857a4",
+        "6": "48eff8f115bc9854c13ae22e9c5f2d7023559cb147d559f7aa1bed7354b9e6ab"
+      },
+      "edition_note": "Chapter extracts do not print the cover date; the published guide is the 2015 edition."
+    },
+    {
+      "id": "ma-mutcd-amendments-2026",
+      "publisher": "Massachusetts Department of Transportation",
+      "title": "Massachusetts Amendments to the 11th Edition of the Manual on Uniform Traffic Control Devices",
+      "edition": "January 2026",
+      "effective_on": "2026-01",
+      "url": "https://www.mass.gov/lists/mutcd-massachusetts-amendments",
+      "authorization": "Public MassDOT amendments explicitly indexed for product task P03/P06",
+      "sha256": "797f60ed42fdf868080fa75b6c2e528b05158a3b8a4fcf53f443c61dfc43187e"
+    }
+  ],
+  "test_defaults": {
+    "context": {
+      "project.type": "new",
+      "design.design_tier": "recommended",
+      "facility.operation": "one-way",
+      "facility.peak_bike_volume": 100,
+      "facility.elevation": "street",
+      "facility.separated": true,
+      "buffer.type": "painted"
+    }
+  },
+  "rules": [
+    {
+      "id": "MA-BIKE-WIDTH-001",
+      "category": "width",
+      "title": "One-way lane width below 150 bicycles per peak hour (recommended)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3H, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "one-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 149
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Recommended separated bike lane width for a one-way facility in this volume band is 6.5 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 6.5
+      },
+      "tests": [
+        {
+          "name": "6.5 ft boundary",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6.5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below recommended",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6.4
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "two-way is not applicable",
+          "context": {
+            "facility.operation": "two-way"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6.4
+          },
+          "expected": "not_applicable"
+        }
+      ],
+      "source_value_ft": 6.5
+    },
+    {
+      "id": "MA-BIKE-WIDTH-002",
+      "category": "width",
+      "title": "One-way lane width below 150 bicycles per peak hour (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3H, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "one-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 149
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum separated bike lane width for a one-way facility in this volume band is 5.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 5.0
+      },
+      "tests": [
+        {
+          "name": "5 ft boundary",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below minimum",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 4.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 5.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-003",
+      "category": "width",
+      "title": "One-way lane width 150 to 750 bicycles per peak hour (recommended)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3H, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "one-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 150
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 750
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Recommended separated bike lane width for a one-way facility in this volume band is 8.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 8.0
+      },
+      "tests": [
+        {
+          "name": "8 ft boundary",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 8
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below recommended",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 7.9
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "below volume band",
+          "context": {
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 7.9
+          },
+          "expected": "not_applicable"
+        }
+      ],
+      "source_value_ft": 8.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-004",
+      "category": "width",
+      "title": "One-way lane width 150 to 750 bicycles per peak hour (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3H, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "one-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 150
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 750
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum separated bike lane width for a one-way facility in this volume band is 6.5 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 6.5
+      },
+      "tests": [
+        {
+          "name": "6.5 ft boundary",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6.5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below minimum",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6.4
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 6.5
+    },
+    {
+      "id": "MA-BIKE-WIDTH-005",
+      "category": "width",
+      "title": "One-way lane width above 750 bicycles per peak hour (recommended)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3H, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "one-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 751
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Recommended separated bike lane width for a one-way facility in this volume band is 10.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 10.0
+      },
+      "tests": [
+        {
+          "name": "10 ft boundary",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 751
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 10
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below recommended",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 751
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 9.9
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_value_ft": 10.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-006",
+      "category": "width",
+      "title": "One-way lane width above 750 bicycles per peak hour (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3H, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "one-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 751
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum separated bike lane width for a one-way facility in this volume band is 8.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 8.0
+      },
+      "tests": [
+        {
+          "name": "8 ft boundary",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 751
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 8
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below minimum",
+          "context": {
+            "facility.operation": "one-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 751
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 7.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 8.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-007",
+      "category": "width",
+      "title": "Two-way lane width below 150 bicycles per peak hour (recommended)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3I, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "two-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 149
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Recommended separated bike lane width for a two-way facility in this volume band is 10.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 10.0
+      },
+      "tests": [
+        {
+          "name": "10 ft boundary",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 10
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below recommended",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 9.9
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_value_ft": 10.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-008",
+      "category": "width",
+      "title": "Two-way lane width below 150 bicycles per peak hour (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3I, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "two-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 149
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum separated bike lane width for a two-way facility in this volume band is 8.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 8.0
+      },
+      "tests": [
+        {
+          "name": "8 ft boundary",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 8
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below minimum",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 149
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 7.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 8.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-009",
+      "category": "width",
+      "title": "Two-way lane width 150 to 400 bicycles per peak hour (recommended)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3I, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "two-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 150
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 400
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Recommended separated bike lane width for a two-way facility in this volume band is 11.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 11.0
+      },
+      "tests": [
+        {
+          "name": "11 ft boundary",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 11
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below recommended",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 10.9
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_value_ft": 11.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-010",
+      "category": "width",
+      "title": "Two-way lane width 150 to 400 bicycles per peak hour (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3I, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "two-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 150
+          },
+          {
+            "operator": "lte",
+            "field": "facility.peak_bike_volume",
+            "value": 400
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum separated bike lane width for a two-way facility in this volume band is 10.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 10.0
+      },
+      "tests": [
+        {
+          "name": "10 ft boundary",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 10
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below minimum",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 150
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 9.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 10.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-011",
+      "category": "width",
+      "title": "Two-way lane width above 400 bicycles per peak hour (recommended)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3I, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "two-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 401
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Recommended separated bike lane width for a two-way facility in this volume band is 14.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 14.0
+      },
+      "tests": [
+        {
+          "name": "14 ft boundary",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 401
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 14
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below recommended",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "recommended",
+            "facility.peak_bike_volume": 401
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 13.9
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_value_ft": 14.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-012",
+      "category": "width",
+      "title": "Two-way lane width above 400 bicycles per peak hour (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, Exhibit 3I, p. 30-31",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "two-way"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          },
+          {
+            "operator": "gte",
+            "field": "facility.peak_bike_volume",
+            "value": 401
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Minimum separated bike lane width for a two-way facility in this volume band is 11.0 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 11.0
+      },
+      "tests": [
+        {
+          "name": "11 ft boundary",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 401
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 11
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below minimum",
+          "context": {
+            "facility.operation": "two-way",
+            "design.design_tier": "minimum",
+            "facility.peak_bike_volume": 401
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 10.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 11.0
+    },
+    {
+      "id": "MA-BIKE-WIDTH-013",
+      "category": "width",
+      "title": "Bike lane narrower than 5 ft requires a design exception",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, p. 30-31",
+      "applicability": {
+        "operator": "constant",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "A separated bike lane narrower than 5 ft requires an approved design exception with a traceable reference; it is not an automatic pass.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 5
+      },
+      "tests": [
+        {
+          "name": "5 ft boundary",
+          "context": {},
+          "input": {
+            "facility.bike_lane_width_ft": 5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "4.9 ft without exception",
+          "context": {},
+          "input": {
+            "facility.bike_lane_width_ft": 4.9
+          },
+          "expected": "error"
+        },
+        {
+          "name": "documented design exception",
+          "context": {},
+          "input": {
+            "facility.bike_lane_width_ft": 4.9,
+            "approvals.design_exception": true,
+            "approvals.design_exception_reference": "MassDOT design exception letter"
+          },
+          "expected": "exception"
+        },
+        {
+          "name": "exception claim without reference",
+          "context": {},
+          "input": {
+            "facility.bike_lane_width_ft": 4.9,
+            "approvals.design_exception": true
+          },
+          "expected": "error"
+        }
+      ],
+      "exception": {
+        "when": {
+          "operator": "lt",
+          "field": "facility.bike_lane_width_ft",
+          "value": 5
+        },
+        "required_evidence": [
+          "approvals.design_exception_reference"
+        ]
+      }
+    },
+    {
+      "id": "MA-BIKE-WIDTH-014",
+      "category": "width",
+      "title": "Sub-5-ft lane between two curbs must be raised to sidewalk level",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, p. 30",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "lt",
+            "field": "facility.bike_lane_width_ft",
+            "value": 5
+          },
+          {
+            "operator": "eq",
+            "field": "facility.between_two_curbs",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "A separated bike lane narrower than 5 ft and bounded by curbs on both sides must be raised to sidewalk level to avoid pedal and handlebar strikes.",
+      "check": {
+        "operator": "eq",
+        "field": "facility.elevation",
+        "value": "sidewalk"
+      },
+      "tests": [
+        {
+          "name": "raised lane passes",
+          "context": {
+            "facility.bike_lane_width_ft": 4,
+            "facility.between_two_curbs": true,
+            "facility.elevation": "sidewalk"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 4.5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "street-level lane fails",
+          "context": {
+            "facility.bike_lane_width_ft": 4,
+            "facility.between_two_curbs": true,
+            "facility.elevation": "street"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 4.5
+          },
+          "expected": "error"
+        },
+        {
+          "name": "5 ft lane is not applicable",
+          "context": {},
+          "input": {
+            "facility.bike_lane_width_ft": 5
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-WIDTH-015",
+      "category": "width",
+      "title": "Four-foot lane permitted at bus stops and accessible parking",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, p. 31; Chapter 5, Sections 5.1.2, 5.2.2, p. 93-95",
+      "applicability": {
+        "operator": "in",
+        "field": "design.lane_constraint_location",
+        "value": [
+          "bus-stop",
+          "accessible-parking",
+          "accessible-loading"
+        ]
+      },
+      "severity": "error",
+      "requirement": "The bike lane may be narrowed to 4 ft only at an accessible parking space, accessible loading zone, or bus stop, and the separate sub-5-ft design-exception rule still applies.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 4
+      },
+      "tests": [
+        {
+          "name": "4 ft boundary",
+          "context": {
+            "design.lane_constraint_location": "bus-stop"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 4
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "3.9 ft fails",
+          "context": {
+            "design.lane_constraint_location": "bus-stop"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 3.9
+          },
+          "expected": "error"
+        },
+        {
+          "name": "ordinary mid-block location is not applicable",
+          "context": {
+            "design.lane_constraint_location": "ordinary-mid-block"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 3.9
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-WIDTH-016",
+      "category": "width",
+      "title": "Beveled or short curb recommended for lanes under 6.5 ft",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.3.2, p. 30; Section 3.3.4",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "lt",
+            "field": "facility.bike_lane_width_ft",
+            "value": 6.5
+          },
+          {
+            "operator": "eq",
+            "field": "facility.vertical_curb_present",
+            "value": true
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Where a vertical curb borders a separated bike lane narrower than 6.5 ft, use a beveled or short curb 2 to 3 in high to reduce pedal strike risk.",
+      "check": {
+        "operator": "between",
+        "field": "facility.curb_height_in",
+        "value": [
+          2,
+          3
+        ]
+      },
+      "tests": [
+        {
+          "name": "2 in boundary",
+          "context": {
+            "facility.bike_lane_width_ft": 5.5,
+            "facility.vertical_curb_present": true
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6,
+            "facility.curb_height_in": 2
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "3 in boundary",
+          "context": {
+            "facility.bike_lane_width_ft": 5.5,
+            "facility.vertical_curb_present": true
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6,
+            "facility.curb_height_in": 3
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "1.5 in curb flagged",
+          "context": {
+            "facility.bike_lane_width_ft": 5.5,
+            "facility.vertical_curb_present": true
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6,
+            "facility.curb_height_in": 1.5
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "3.5 in curb flagged",
+          "context": {
+            "facility.bike_lane_width_ft": 5.5,
+            "facility.vertical_curb_present": true
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 6,
+            "facility.curb_height_in": 3.5
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUFFER-001",
+      "category": "buffer",
+      "title": "Recommended street buffer width",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.4.1, p. 34",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "in",
+            "field": "buffer.type",
+            "value": [
+              "painted",
+              "raised-median"
+            ]
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Provide a 6 ft street buffer between the separated bike lane and motor vehicle traffic.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 6
+      },
+      "tests": [
+        {
+          "name": "6 ft boundary",
+          "context": {
+            "buffer.type": "painted",
+            "design.design_tier": "recommended"
+          },
+          "input": {
+            "buffer.width_ft": 6
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "below recommended",
+          "context": {
+            "buffer.type": "painted",
+            "design.design_tier": "recommended"
+          },
+          "input": {
+            "buffer.width_ft": 5.9
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_value_ft": 6
+    },
+    {
+      "id": "MA-BIKE-BUFFER-002",
+      "category": "buffer",
+      "title": "Minimum street-level street buffer width",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.4.1, p. 34",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.elevation",
+            "value": "street"
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "A street-level separated bike lane may use a 2 ft minimum street buffer in constrained conditions; a narrower buffer does not meet the minimum.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 2
+      },
+      "tests": [
+        {
+          "name": "2 ft boundary",
+          "context": {
+            "facility.elevation": "street",
+            "design.design_tier": "minimum"
+          },
+          "input": {
+            "buffer.width_ft": 2
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "1.9 ft fails",
+          "context": {
+            "facility.elevation": "street",
+            "design.design_tier": "minimum"
+          },
+          "input": {
+            "buffer.width_ft": 1.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 2
+    },
+    {
+      "id": "MA-BIKE-BUFFER-003",
+      "category": "buffer",
+      "title": "One-foot painted buffer alongside a raised bike lane",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.4.1, p. 34",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.elevation",
+            "value": "raised"
+          },
+          {
+            "operator": "eq",
+            "field": "buffer.type",
+            "value": "painted"
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "A raised bike lane may use a 1 ft minimum painted street buffer.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 1
+      },
+      "tests": [
+        {
+          "name": "1 ft boundary",
+          "context": {
+            "facility.elevation": "raised",
+            "buffer.type": "painted"
+          },
+          "input": {
+            "buffer.width_ft": 1
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "0.9 ft fails",
+          "context": {
+            "facility.elevation": "raised",
+            "buffer.type": "painted"
+          },
+          "input": {
+            "buffer.width_ft": 0.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 1
+    },
+    {
+      "id": "MA-BIKE-BUFFER-004",
+      "category": "buffer",
+      "title": "Raised median buffer minimum",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.2, p. 72",
+      "applicability": {
+        "operator": "eq",
+        "field": "buffer.type",
+        "value": "raised-median"
+      },
+      "severity": "error",
+      "requirement": "The minimum width of a raised street buffer zone is 2 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 2
+      },
+      "tests": [
+        {
+          "name": "2 ft boundary",
+          "context": {
+            "buffer.type": "raised-median"
+          },
+          "input": {
+            "buffer.width_ft": 2
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "1.9 ft fails",
+          "context": {
+            "buffer.type": "raised-median"
+          },
+          "input": {
+            "buffer.width_ft": 1.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 2
+    },
+    {
+      "id": "MA-BIKE-BUFFER-005",
+      "category": "buffer",
+      "title": "Buffer beside on-street motor vehicle parking (recommended)",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.1.1, p. 92",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "parking.on_street_motor_vehicle",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Provide a 3 ft street buffer where the separated bike lane is adjacent to on-street motor vehicle parking to reduce door conflicts.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 3
+      },
+      "tests": [
+        {
+          "name": "3 ft boundary",
+          "context": {
+            "parking.on_street_motor_vehicle": true,
+            "design.design_tier": "recommended"
+          },
+          "input": {
+            "buffer.width_ft": 3
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "2.9 ft flagged",
+          "context": {
+            "parking.on_street_motor_vehicle": true,
+            "design.design_tier": "recommended"
+          },
+          "input": {
+            "buffer.width_ft": 2.9
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_value_ft": 3
+    },
+    {
+      "id": "MA-BIKE-BUFFER-006",
+      "category": "buffer",
+      "title": "Buffer beside on-street motor vehicle parking (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.1.1, p. 92",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "parking.on_street_motor_vehicle",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "The minimum street buffer beside on-street motor vehicle parking is 2 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 2
+      },
+      "tests": [
+        {
+          "name": "2 ft boundary",
+          "context": {
+            "parking.on_street_motor_vehicle": true,
+            "design.design_tier": "minimum"
+          },
+          "input": {
+            "buffer.width_ft": 2
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "1.9 ft fails",
+          "context": {
+            "parking.on_street_motor_vehicle": true,
+            "design.design_tier": "minimum"
+          },
+          "input": {
+            "buffer.width_ft": 1.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 2
+    },
+    {
+      "id": "MA-BIKE-BUFFER-007",
+      "category": "buffer",
+      "title": "Buffer beside on-street bike parking (recommended)",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.3, p. 97",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "parking.on_street_bike",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "recommended"
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Provide a 2 ft street buffer beside on-street bike parking, free of obstructions.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 2
+      },
+      "tests": [
+        {
+          "name": "2 ft boundary",
+          "context": {
+            "parking.on_street_bike": true,
+            "design.design_tier": "recommended"
+          },
+          "input": {
+            "buffer.width_ft": 2
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "1.9 ft flagged",
+          "context": {
+            "parking.on_street_bike": true,
+            "design.design_tier": "recommended"
+          },
+          "input": {
+            "buffer.width_ft": 1.9
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_value_ft": 2
+    },
+    {
+      "id": "MA-BIKE-BUFFER-008",
+      "category": "buffer",
+      "title": "Buffer beside on-street bike parking (minimum)",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.3, p. 97",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "parking.on_street_bike",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "design.design_tier",
+            "value": "minimum"
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "The minimum street buffer beside on-street bike parking is 1 ft and must be free of obstructions.",
+      "check": {
+        "operator": "gte",
+        "field": "buffer.width_ft",
+        "value": 1
+      },
+      "tests": [
+        {
+          "name": "1 ft boundary",
+          "context": {
+            "parking.on_street_bike": true,
+            "design.design_tier": "minimum"
+          },
+          "input": {
+            "buffer.width_ft": 1
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "0.9 ft fails",
+          "context": {
+            "parking.on_street_bike": true,
+            "design.design_tier": "minimum"
+          },
+          "input": {
+            "buffer.width_ft": 0.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 1
+    },
+    {
+      "id": "MA-BIKE-BUFFER-009",
+      "category": "buffer",
+      "title": "Painted buffer requires a painted median",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.4.2, p. 35",
+      "applicability": {
+        "operator": "eq",
+        "field": "buffer.type",
+        "value": "painted"
+      },
+      "severity": "error",
+      "requirement": "Vertical objects in a street-level buffer must be supplemented with a painted median marking the buffer.",
+      "check": {
+        "operator": "eq",
+        "field": "buffer.painted_median_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "painted median present",
+          "context": {
+            "buffer.type": "painted"
+          },
+          "input": {
+            "buffer.painted_median_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "painted median absent",
+          "context": {
+            "buffer.type": "painted"
+          },
+          "input": {
+            "buffer.painted_median_present": false
+          },
+          "expected": "error"
+        },
+        {
+          "name": "raised median is not applicable",
+          "context": {
+            "buffer.type": "raised-median"
+          },
+          "input": {
+            "buffer.painted_median_present": false
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUFFER-010",
+      "category": "buffer",
+      "title": "Recessed bike crossing offset at uncontrolled crossings",
+      "rule_kind": "information",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 3, Section 3.4.1, p. 35; Chapter 4, Section 4.3.1, p. 70",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "crossing.control",
+            "value": "uncontrolled"
+          },
+          {
+            "operator": "eq",
+            "field": "crossing.type",
+            "value": "bike"
+          }
+        ]
+      },
+      "severity": "information",
+      "requirement": "A recessed bicycle crossing set back 6 to 16.5 ft from the motor vehicle travel lane has been shown to reduce crashes at uncontrolled crossings; this is a design target, not a pass/fail limit.",
+      "check": {
+        "operator": "constant",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "offset reported as information",
+          "context": {
+            "crossing.control": "uncontrolled",
+            "crossing.type": "bike"
+          },
+          "input": {
+            "facility.recessed_crossing_offset_ft": 10
+          },
+          "expected": "information"
+        }
+      ],
+      "target_range_ft": [
+        6,
+        16.5
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-001",
+      "category": "intersection",
+      "title": "Motorist yield zone depth at a protected intersection",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Sections 4.3.1, p. 70",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "protected"
+      },
+      "severity": "warning",
+      "requirement": "Set bicycle and pedestrian crossings back 6 to 16.5 ft from the motor vehicle travel way to create a motorist yield zone.",
+      "check": {
+        "operator": "between",
+        "field": "intersection.motorist_yield_zone_ft",
+        "value": [
+          6,
+          16.5
+        ]
+      },
+      "tests": [
+        {
+          "name": "6 ft boundary",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.motorist_yield_zone_ft": 6
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "16.5 ft boundary",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.motorist_yield_zone_ft": 16.5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "5 ft flagged",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.motorist_yield_zone_ft": 5
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "17 ft flagged",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.motorist_yield_zone_ft": 17
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_range_ft": [
+        6,
+        16.5
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-002",
+      "category": "intersection",
+      "title": "Forward bicycle queuing area length",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.1, p. 70",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "protected"
+      },
+      "severity": "error",
+      "requirement": "The forward bicycle queuing area should be at least 6 ft long to accommodate a typical bicycle.",
+      "check": {
+        "operator": "gte",
+        "field": "intersection.bike_queuing_length_ft",
+        "value": 6
+      },
+      "tests": [
+        {
+          "name": "6 ft boundary",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.bike_queuing_length_ft": 6
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "5.9 ft fails",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.bike_queuing_length_ft": 5.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 6
+    },
+    {
+      "id": "MA-BIKE-INT-003",
+      "category": "intersection",
+      "title": "Forward bicycle queuing area opening width",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.1, p. 70",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "protected"
+      },
+      "severity": "error",
+      "requirement": "The entrance and exit opening to the forward bicycle queuing area should be no less than 6 ft wide.",
+      "check": {
+        "operator": "gte",
+        "field": "intersection.bike_queuing_opening_ft",
+        "value": 6
+      },
+      "tests": [
+        {
+          "name": "6 ft boundary",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.bike_queuing_opening_ft": 6
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "5.9 ft fails",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.bike_queuing_opening_ft": 5.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 6
+    },
+    {
+      "id": "MA-BIKE-INT-004",
+      "category": "intersection",
+      "title": "Pedestrian crossing island width",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.1, p. 71",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "protected"
+      },
+      "severity": "error",
+      "requirement": "The pedestrian crossing island within the street buffer must be at least 6 ft wide and include detectable warning panels.",
+      "check": {
+        "operator": "gte",
+        "field": "intersection.pedestrian_island_width_ft",
+        "value": 6
+      },
+      "tests": [
+        {
+          "name": "6 ft boundary",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.pedestrian_island_width_ft": 6
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "5.9 ft fails",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.pedestrian_island_width_ft": 5.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 6
+    },
+    {
+      "id": "MA-BIKE-INT-005",
+      "category": "intersection",
+      "title": "Corner refuge island at a protected intersection",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.1, p. 70",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "protected"
+      },
+      "severity": "error",
+      "requirement": "A protected intersection needs a corner refuge island built with a standard vertical curb to discourage motor vehicle encroachment.",
+      "check": {
+        "operator": "eq",
+        "field": "intersection.corner_refuge_island_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "refuge island present",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.corner_refuge_island_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "refuge island absent",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {
+            "intersection.corner_refuge_island_present": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-006",
+      "category": "intersection",
+      "title": "Protected intersection at high-volume uncontrolled driveways",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.5, p. 78",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "crossing.type",
+            "value": "driveway"
+          },
+          {
+            "operator": "eq",
+            "field": "crossing.volume",
+            "value": "high"
+          },
+          {
+            "operator": "eq",
+            "field": "crossing.control",
+            "value": "uncontrolled"
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "At uncontrolled high-volume residential or commercial driveways and at any industrial driveway, a protected intersection is preferred; if infeasible, provide a raised crossing with green conflict-zone markings.",
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "intersection.type",
+            "value": "protected"
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {
+                "operator": "eq",
+                "field": "crossing.raised",
+                "value": true
+              },
+              {
+                "operator": "eq",
+                "field": "crossing.green_conflict_markings",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "protected intersection",
+          "context": {
+            "crossing.type": "driveway",
+            "crossing.volume": "high",
+            "crossing.control": "uncontrolled",
+            "intersection.type": "standard"
+          },
+          "input": {
+            "intersection.type": "protected"
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "raised crossing with green markings",
+          "context": {
+            "crossing.type": "driveway",
+            "crossing.volume": "high",
+            "crossing.control": "uncontrolled",
+            "intersection.type": "standard"
+          },
+          "input": {
+            "crossing.raised": true,
+            "crossing.green_conflict_markings": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "neither treatment",
+          "context": {
+            "crossing.type": "driveway",
+            "crossing.volume": "high",
+            "crossing.control": "uncontrolled",
+            "intersection.type": "standard"
+          },
+          "input": {
+            "crossing.raised": false,
+            "crossing.green_conflict_markings": false
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-007",
+      "category": "intersection",
+      "title": "Raised crossing height",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.2, p. 59",
+      "applicability": {
+        "operator": "eq",
+        "field": "crossing.raised",
+        "value": true
+      },
+      "severity": "warning",
+      "requirement": "Raised crossings should be elevated 4 to 6 in above the street.",
+      "check": {
+        "operator": "between",
+        "field": "crossing.height_in",
+        "value": [
+          4,
+          6
+        ]
+      },
+      "tests": [
+        {
+          "name": "4 in boundary",
+          "context": {
+            "crossing.raised": true
+          },
+          "input": {
+            "crossing.height_in": 4
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "6 in boundary",
+          "context": {
+            "crossing.raised": true
+          },
+          "input": {
+            "crossing.height_in": 6
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "3 in flagged",
+          "context": {
+            "crossing.raised": true
+          },
+          "input": {
+            "crossing.height_in": 3
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_range_in": [
+        4,
+        6
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-008",
+      "category": "intersection",
+      "title": "Raised street crossing approach ramp slope",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.2, p. 59",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "crossing.raised",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "crossing.approach",
+            "value": "street"
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Motor vehicle approach ramps to a raised street crossing should be sloped 5 to 8 percent.",
+      "check": {
+        "operator": "between",
+        "field": "crossing.approach_slope_percent",
+        "value": [
+          5,
+          8
+        ]
+      },
+      "tests": [
+        {
+          "name": "5 percent boundary",
+          "context": {
+            "crossing.raised": true,
+            "crossing.approach": "street"
+          },
+          "input": {
+            "crossing.approach_slope_percent": 5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "8 percent boundary",
+          "context": {
+            "crossing.raised": true,
+            "crossing.approach": "street"
+          },
+          "input": {
+            "crossing.approach_slope_percent": 8
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "8.1 percent fails",
+          "context": {
+            "crossing.raised": true,
+            "crossing.approach": "street"
+          },
+          "input": {
+            "crossing.approach_slope_percent": 8.1
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-009",
+      "category": "intersection",
+      "title": "Raised driveway crossing approach ramp slope",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.2, p. 59",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "crossing.raised",
+            "value": true
+          },
+          {
+            "operator": "in",
+            "field": "crossing.approach",
+            "value": [
+              "driveway",
+              "alley"
+            ]
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Motor vehicle approach ramps to a raised driveway or alley crossing should be sloped 5 to 15 percent.",
+      "check": {
+        "operator": "between",
+        "field": "crossing.approach_slope_percent",
+        "value": [
+          5,
+          15
+        ]
+      },
+      "tests": [
+        {
+          "name": "5 percent boundary",
+          "context": {
+            "crossing.raised": true,
+            "crossing.approach": "driveway"
+          },
+          "input": {
+            "crossing.approach_slope_percent": 5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "15 percent boundary",
+          "context": {
+            "crossing.raised": true,
+            "crossing.approach": "driveway"
+          },
+          "input": {
+            "crossing.approach_slope_percent": 15
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "15.1 percent fails",
+          "context": {
+            "crossing.raised": true,
+            "crossing.approach": "driveway"
+          },
+          "input": {
+            "crossing.approach_slope_percent": 15.1
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-010",
+      "category": "intersection",
+      "title": "Bicycle transition ramp slope",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.2, p. 59",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "crossing.raised",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "crossing.bike_elevation_change",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where the bike lane is not at raised-crossing elevation, the bicycle transition ramp must have a maximum slope of 10 percent.",
+      "check": {
+        "operator": "lte",
+        "field": "crossing.bike_transition_slope_percent",
+        "value": 10
+      },
+      "tests": [
+        {
+          "name": "10 percent boundary",
+          "context": {
+            "crossing.raised": true,
+            "crossing.bike_elevation_change": true
+          },
+          "input": {
+            "crossing.bike_transition_slope_percent": 10
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "10.1 percent fails",
+          "context": {
+            "crossing.raised": true,
+            "crossing.bike_elevation_change": true
+          },
+          "input": {
+            "crossing.bike_transition_slope_percent": 10.1
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-011",
+      "category": "intersection",
+      "title": "Two-stage turn queue box depth",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.4.10, p. 84",
+      "applicability": {
+        "operator": "eq",
+        "field": "bike.turn_type",
+        "value": "two-stage"
+      },
+      "severity": "error",
+      "requirement": "A two-stage turn queue box must be at least 6.5 ft deep measured in the longitudinal direction of bicycles sitting in the box.",
+      "check": {
+        "operator": "gte",
+        "field": "intersection.queue_box_depth_ft",
+        "value": 6.5
+      },
+      "tests": [
+        {
+          "name": "6.5 ft boundary",
+          "context": {
+            "bike.turn_type": "two-stage"
+          },
+          "input": {
+            "bike.turn_type": "two-stage",
+            "intersection.queue_box_depth_ft": 6.5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "6.4 ft fails",
+          "context": {
+            "bike.turn_type": "two-stage"
+          },
+          "input": {
+            "bike.turn_type": "two-stage",
+            "intersection.queue_box_depth_ft": 6.4
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 6.5
+    },
+    {
+      "id": "MA-BIKE-INT-012",
+      "category": "intersection",
+      "title": "Roundabout bicycle queuing curb radius",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.4, p. 76",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "roundabout"
+      },
+      "severity": "error",
+      "requirement": "At a roundabout with separated bike lanes, the curb radius at the bicycle queuing area should be at least 5 ft to let bicyclists turn in.",
+      "check": {
+        "operator": "gte",
+        "field": "intersection.curb_radius_ft",
+        "value": 5
+      },
+      "tests": [
+        {
+          "name": "5 ft boundary",
+          "context": {
+            "intersection.type": "roundabout"
+          },
+          "input": {
+            "intersection.curb_radius_ft": 5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "4.9 ft fails",
+          "context": {
+            "intersection.type": "roundabout"
+          },
+          "input": {
+            "intersection.curb_radius_ft": 4.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 5
+    },
+    {
+      "id": "MA-BIKE-INT-013",
+      "category": "intersection",
+      "title": "Approach clear space for a 10 mph turning design speed",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.5, Exhibit 4J, p. 64",
+      "applicability": {
+        "operator": "eq",
+        "field": "turning.design_speed_mph",
+        "value": 10
+      },
+      "severity": "warning",
+      "requirement": "Provide 40 ft of approach clear space where the motor vehicle turning design speed is 10 mph.",
+      "check": {
+        "operator": "gte",
+        "field": "turning.approach_clear_space_ft",
+        "value": 40
+      },
+      "tests": [
+        {
+          "name": "40 ft boundary",
+          "context": {
+            "turning.design_speed_mph": 10
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 40
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "39 ft flagged",
+          "context": {
+            "turning.design_speed_mph": 10
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 39
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-014",
+      "category": "intersection",
+      "title": "Approach clear space for a 15 mph turning design speed",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.5, Exhibit 4J, p. 64",
+      "applicability": {
+        "operator": "eq",
+        "field": "turning.design_speed_mph",
+        "value": 15
+      },
+      "severity": "warning",
+      "requirement": "Provide 50 ft of approach clear space where the motor vehicle turning design speed is 15 mph.",
+      "check": {
+        "operator": "gte",
+        "field": "turning.approach_clear_space_ft",
+        "value": 50
+      },
+      "tests": [
+        {
+          "name": "50 ft boundary",
+          "context": {
+            "turning.design_speed_mph": 15
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 50
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "49 ft flagged",
+          "context": {
+            "turning.design_speed_mph": 15
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 49
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-015",
+      "category": "intersection",
+      "title": "Approach clear space for a 20 mph turning design speed",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.5, Exhibit 4J, p. 64",
+      "applicability": {
+        "operator": "eq",
+        "field": "turning.design_speed_mph",
+        "value": 20
+      },
+      "severity": "warning",
+      "requirement": "Provide 60 ft of approach clear space where the motor vehicle turning design speed is 20 mph.",
+      "check": {
+        "operator": "gte",
+        "field": "turning.approach_clear_space_ft",
+        "value": 60
+      },
+      "tests": [
+        {
+          "name": "60 ft boundary",
+          "context": {
+            "turning.design_speed_mph": 20
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 60
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "59 ft flagged",
+          "context": {
+            "turning.design_speed_mph": 20
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 59
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-INT-016",
+      "category": "intersection",
+      "title": "Low-volume driveway minimum clear space",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.2.5, p. 65",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "crossing.type",
+            "value": "driveway"
+          },
+          {
+            "operator": "eq",
+            "field": "crossing.volume",
+            "value": "low"
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Low-volume driveways and alleys where motorist turning speeds are expected below 10 mph should still provide at least 20 ft of clear space.",
+      "check": {
+        "operator": "gte",
+        "field": "turning.approach_clear_space_ft",
+        "value": 20
+      },
+      "tests": [
+        {
+          "name": "20 ft boundary",
+          "context": {
+            "crossing.type": "driveway",
+            "crossing.volume": "low"
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 20
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "19 ft flagged",
+          "context": {
+            "crossing.type": "driveway",
+            "crossing.volume": "low"
+          },
+          "input": {
+            "turning.approach_clear_space_ft": 19
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-MIX-001",
+      "category": "mixing_zone",
+      "title": "Mixing zones limited to one-way separated bike lanes",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.3, p. 74",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "mixing_zone"
+      },
+      "severity": "error",
+      "requirement": "Mixing zones are only appropriate on street segments with one-way separated bike lanes and are not appropriate for two-way separated bike lanes.",
+      "check": {
+        "operator": "eq",
+        "field": "facility.operation",
+        "value": "one-way"
+      },
+      "tests": [
+        {
+          "name": "one-way mixing zone",
+          "context": {
+            "intersection.type": "mixing_zone",
+            "facility.operation": "one-way"
+          },
+          "input": {},
+          "expected": "pass"
+        },
+        {
+          "name": "two-way mixing zone fails",
+          "context": {
+            "intersection.type": "mixing_zone",
+            "facility.operation": "two-way"
+          },
+          "input": {},
+          "expected": "error"
+        },
+        {
+          "name": "protected intersection is not applicable",
+          "context": {
+            "intersection.type": "protected"
+          },
+          "input": {},
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-MIX-002",
+      "category": "mixing_zone",
+      "title": "Mixing zone merge area length",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.3, p. 74",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "mixing_zone"
+      },
+      "severity": "warning",
+      "requirement": "Keep the mixing-zone merge area between 50 ft minimum and 100 ft maximum so entering motor vehicle speeds stay at 20 mph or less.",
+      "check": {
+        "operator": "between",
+        "field": "mixing.merge_length_ft",
+        "value": [
+          50,
+          100
+        ]
+      },
+      "tests": [
+        {
+          "name": "50 ft boundary",
+          "context": {
+            "intersection.type": "mixing_zone"
+          },
+          "input": {
+            "mixing.merge_length_ft": 50
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "100 ft boundary",
+          "context": {
+            "intersection.type": "mixing_zone"
+          },
+          "input": {
+            "mixing.merge_length_ft": 100
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "49 ft flagged",
+          "context": {
+            "intersection.type": "mixing_zone"
+          },
+          "input": {
+            "mixing.merge_length_ft": 49
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_range_ft": [
+        50,
+        100
+      ]
+    },
+    {
+      "id": "MA-BIKE-MIX-003",
+      "category": "mixing_zone",
+      "title": "Mixing zone entering speed",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Sections 4.2.2 and 4.3.3, p. 56, 74",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "mixing_zone"
+      },
+      "severity": "error",
+      "requirement": "Mixing zones should be designed so motor vehicle entering speed at the merge point is 20 mph or less.",
+      "check": {
+        "operator": "lte",
+        "field": "mixing.entering_speed_mph",
+        "value": 20
+      },
+      "tests": [
+        {
+          "name": "20 mph boundary",
+          "context": {
+            "intersection.type": "mixing_zone"
+          },
+          "input": {
+            "mixing.entering_speed_mph": 20
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "20.1 mph fails",
+          "context": {
+            "intersection.type": "mixing_zone"
+          },
+          "input": {
+            "mixing.entering_speed_mph": 20.1
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_mph": 20
+    },
+    {
+      "id": "MA-BIKE-MIX-004",
+      "category": "mixing_zone",
+      "title": "Parking restriction within a mixing zone",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.3, p. 74",
+      "applicability": {
+        "operator": "eq",
+        "field": "intersection.type",
+        "value": "mixing_zone"
+      },
+      "severity": "error",
+      "requirement": "Parking must be restricted within the mixing-zone merge area.",
+      "check": {
+        "operator": "eq",
+        "field": "mixing.parking_restricted",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "parking restricted",
+          "context": {
+            "intersection.type": "mixing_zone"
+          },
+          "input": {
+            "mixing.parking_restricted": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "parking allowed",
+          "context": {
+            "intersection.type": "mixing_zone"
+          },
+          "input": {
+            "mixing.parking_restricted": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-MIX-005",
+      "category": "mixing_zone",
+      "title": "Deceleration or storage lane above 35 mph",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.3, p. 74",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "intersection.type",
+            "value": "mixing_zone"
+          },
+          {
+            "operator": "gte",
+            "field": "street.posted_speed_mph",
+            "value": 35
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Where posted speed is 35 mph or higher, or queued-vehicle storage is needed, provide a deceleration or storage lane in advance of the merge point.",
+      "check": {
+        "operator": "eq",
+        "field": "mixing.deceleration_lane_provided",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "35 mph with storage lane",
+          "context": {
+            "intersection.type": "mixing_zone",
+            "street.posted_speed_mph": 35
+          },
+          "input": {
+            "mixing.deceleration_lane_provided": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "35 mph without storage lane",
+          "context": {
+            "intersection.type": "mixing_zone",
+            "street.posted_speed_mph": 35
+          },
+          "input": {
+            "mixing.deceleration_lane_provided": false
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "34 mph is not applicable",
+          "context": {
+            "intersection.type": "mixing_zone",
+            "street.posted_speed_mph": 34
+          },
+          "input": {
+            "mixing.deceleration_lane_provided": false
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-MIX-006",
+      "category": "mixing_zone",
+      "title": "Raised lane transition where parking ends",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 4, Section 4.3.3, p. 74",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "intersection.type",
+            "value": "mixing_zone"
+          },
+          {
+            "operator": "eq",
+            "field": "facility.elevation",
+            "value": "raised"
+          },
+          {
+            "operator": "eq",
+            "field": "parking.on_street_motor_vehicle",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where a raised separated bike lane approaches a mixing zone, it should transition to street elevation at the point where parking terminates.",
+      "check": {
+        "operator": "eq",
+        "field": "mixing.transition_at_parking_end",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "transition provided",
+          "context": {
+            "intersection.type": "mixing_zone",
+            "facility.elevation": "raised",
+            "parking.on_street_motor_vehicle": true
+          },
+          "input": {
+            "mixing.transition_at_parking_end": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "no transition",
+          "context": {
+            "intersection.type": "mixing_zone",
+            "facility.elevation": "raised",
+            "parking.on_street_motor_vehicle": true
+          },
+          "input": {
+            "mixing.transition_at_parking_end": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-001",
+      "category": "signal",
+      "title": "Bike signal heads with leading or protected bike phases",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.1.2, p. 106",
+      "applicability": {
+        "operator": "in",
+        "field": "signal.bike_phase",
+        "value": [
+          "leading",
+          "protected"
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where a leading or protected bicycle phase is provided, bike signal heads shall be provided.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.bike_signal_head_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "protected phase with head",
+          "context": {
+            "signal.bike_phase": "leading"
+          },
+          "input": {
+            "signal.bike_signal_head_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "protected phase without head",
+          "context": {
+            "signal.bike_phase": "leading"
+          },
+          "input": {
+            "signal.bike_signal_head_present": false
+          },
+          "expected": "error"
+        },
+        {
+          "name": "concurrent phase is not applicable",
+          "context": {
+            "signal.bike_phase": "concurrent"
+          },
+          "input": {
+            "signal.bike_signal_head_present": false
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-002",
+      "category": "signal",
+      "title": "Bike signal heads for contra-flow bicycle movement",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.1.2, p. 106",
+      "applicability": {
+        "operator": "eq",
+        "field": "facility.operation",
+        "value": "contra-flow"
+      },
+      "severity": "error",
+      "requirement": "Bike signal heads shall be provided where contra-flow bicycle movements operate.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.bike_signal_head_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "contra-flow with head",
+          "context": {
+            "facility.operation": "contra-flow"
+          },
+          "input": {
+            "signal.bike_signal_head_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "contra-flow without head",
+          "context": {
+            "facility.operation": "contra-flow"
+          },
+          "input": {
+            "signal.bike_signal_head_present": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-003",
+      "category": "signal",
+      "title": "Bike signal heads outside the motorist cone of vision",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Sections 6.1.2 and 6.2.2, p. 106, 110",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.separated",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "signal.existing_heads_in_bike_cone_of_vision",
+            "value": false
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where existing traffic signal heads are not visible to approaching bicyclists, a supplementary bike signal head shall be provided.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.bike_signal_head_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "supplementary head provided",
+          "context": {
+            "facility.separated": true,
+            "signal.existing_heads_in_bike_cone_of_vision": false
+          },
+          "input": {
+            "signal.existing_heads_in_bike_cone_of_vision": false,
+            "signal.bike_signal_head_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "no supplementary head",
+          "context": {
+            "facility.separated": true,
+            "signal.existing_heads_in_bike_cone_of_vision": false
+          },
+          "input": {
+            "signal.existing_heads_in_bike_cone_of_vision": false,
+            "signal.bike_signal_head_present": false
+          },
+          "expected": "error"
+        },
+        {
+          "name": "existing heads visible is not applicable",
+          "context": {},
+          "input": {
+            "signal.existing_heads_in_bike_cone_of_vision": true,
+            "signal.bike_signal_head_present": false
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-004",
+      "category": "signal",
+      "title": "Bike signal only without simultaneous conflicts",
+      "rule_kind": "requirement",
+      "source": "ma-mutcd-amendments-2026",
+      "edition": "January 2026",
+      "section": "Part 4, Chapter 4H, Section 4H.01, Paragraph 09A (MA)",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.bike_signal_used",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "A Massachusetts bicycle signal face shall only control bicyclist movements that are not in conflict with any simultaneous motor vehicle or pedestrian movement, including turns on red.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.simultaneous_conflict",
+        "value": false
+      },
+      "tests": [
+        {
+          "name": "no simultaneous conflict",
+          "context": {
+            "signal.bike_signal_used": true
+          },
+          "input": {
+            "signal.bike_signal_used": true,
+            "signal.simultaneous_conflict": false
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "conflicting movement remains",
+          "context": {
+            "signal.bike_signal_used": true
+          },
+          "input": {
+            "signal.bike_signal_used": true,
+            "signal.simultaneous_conflict": true
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-005",
+      "category": "signal",
+      "title": "Turn on red prohibited where it conflicts with a bike indication",
+      "rule_kind": "requirement",
+      "source": "ma-mutcd-amendments-2026",
+      "edition": "January 2026",
+      "section": "Part 4, Chapter 4H, Section 4H.01, Paragraph 09B (MA)",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "signal.bike_signal_used",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "signal.simultaneous_conflict",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where a motor vehicle turn on red would conflict with a simultaneous bicycle or pedestrian movement, turns on red shall be prohibited for that movement.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.turn_on_red_prohibited",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "prohibited",
+          "context": {
+            "signal.bike_signal_used": true,
+            "signal.simultaneous_conflict": true
+          },
+          "input": {
+            "signal.bike_signal_used": true,
+            "signal.simultaneous_conflict": true,
+            "signal.turn_on_red_prohibited": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "allowed",
+          "context": {
+            "signal.bike_signal_used": true,
+            "signal.simultaneous_conflict": true
+          },
+          "input": {
+            "signal.bike_signal_used": true,
+            "signal.simultaneous_conflict": true,
+            "signal.turn_on_red_prohibited": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-006",
+      "category": "signal",
+      "title": "Bike signal mounting height",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.2.2, p. 111",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.bike_signal_head_present",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "The bottom of the bike signal housing must be at least 8 ft above the ground or sidewalk.",
+      "check": {
+        "operator": "gte",
+        "field": "signal.mounting_height_ft",
+        "value": 8
+      },
+      "tests": [
+        {
+          "name": "8 ft boundary",
+          "context": {
+            "signal.bike_signal_head_present": true
+          },
+          "input": {
+            "signal.mounting_height_ft": 8
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "7.9 ft fails",
+          "context": {
+            "signal.bike_signal_head_present": true
+          },
+          "input": {
+            "signal.mounting_height_ft": 7.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 8
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-007",
+      "category": "signal",
+      "title": "Far-side bike signal within 5 ft of the bike lane edge",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.2.2, p. 110",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.mount_location",
+        "value": "far-side"
+      },
+      "severity": "warning",
+      "requirement": "Where possible, locate the far-side bike signal face within 5 ft of the edge of the bike lane.",
+      "check": {
+        "operator": "lte",
+        "field": "signal.distance_from_bike_lane_edge_ft",
+        "value": 5
+      },
+      "tests": [
+        {
+          "name": "5 ft boundary",
+          "context": {
+            "signal.mount_location": "far-side"
+          },
+          "input": {
+            "signal.distance_from_bike_lane_edge_ft": 5
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "5.1 ft flagged",
+          "context": {
+            "signal.mount_location": "far-side"
+          },
+          "input": {
+            "signal.distance_from_bike_lane_edge_ft": 5.1
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "near-side mount is not applicable",
+          "context": {
+            "signal.mount_location": "near-side"
+          },
+          "input": {
+            "signal.distance_from_bike_lane_edge_ft": 6
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-008",
+      "category": "signal",
+      "title": "Bike signal sight distance",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.2.2, p. 111",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.bike_signal_head_present",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "At a 20 mph bicycle approach speed, provide at least 175 ft of continuous sight distance to at least one signal face before the stop line.",
+      "check": {
+        "operator": "gte",
+        "field": "signal.sight_distance_ft",
+        "value": 175
+      },
+      "tests": [
+        {
+          "name": "175 ft boundary",
+          "context": {
+            "signal.bike_signal_head_present": true
+          },
+          "input": {
+            "signal.sight_distance_ft": 175
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "174 ft fails",
+          "context": {
+            "signal.bike_signal_head_present": true
+          },
+          "input": {
+            "signal.sight_distance_ft": 174
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 175
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-009",
+      "category": "signal",
+      "title": "Supplemental near-side signal for wide intersections",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.2.2, p. 111",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "signal.bike_signal_head_present",
+            "value": true
+          },
+          {
+            "operator": "gte",
+            "field": "intersection.width_ft",
+            "value": 120.1
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "If the intersection is more than 120 ft wide, install a supplemental near-side bicycle traffic signal.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.near_side_supplemental_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "120.1 ft with supplemental",
+          "context": {
+            "signal.bike_signal_head_present": true,
+            "intersection.width_ft": 120.1
+          },
+          "input": {
+            "intersection.width_ft": 121,
+            "signal.near_side_supplemental_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "121 ft without supplemental",
+          "context": {
+            "signal.bike_signal_head_present": true,
+            "intersection.width_ft": 120.1
+          },
+          "input": {
+            "intersection.width_ft": 121,
+            "signal.near_side_supplemental_present": false
+          },
+          "expected": "error"
+        },
+        {
+          "name": "120 ft is not applicable",
+          "context": {},
+          "input": {
+            "intersection.width_ft": 120,
+            "signal.near_side_supplemental_present": false
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-010",
+      "category": "signal",
+      "title": "Accessible pedestrian push button separation",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.2.3, p. 112",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.pedestrian_push_buttons_present",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "Accessible pedestrian push buttons must be separated by at least 10 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "signal.push_button_separation_ft",
+        "value": 10
+      },
+      "tests": [
+        {
+          "name": "10 ft boundary",
+          "context": {
+            "signal.pedestrian_push_buttons_present": true
+          },
+          "input": {
+            "signal.push_button_separation_ft": 10
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "9.9 ft fails",
+          "context": {
+            "signal.pedestrian_push_buttons_present": true
+          },
+          "input": {
+            "signal.push_button_separation_ft": 9.9
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_ft": 10
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-011",
+      "category": "signal",
+      "title": "Leading bicycle interval duration",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.1, Exhibit 6G, p. 116",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.bike_phase",
+        "value": "leading"
+      },
+      "severity": "warning",
+      "requirement": "A leading bicycle interval typically provides 3 to 7 seconds of green before the concurrent motor vehicle green.",
+      "check": {
+        "operator": "between",
+        "field": "signal.leading_interval_s",
+        "value": [
+          3,
+          7
+        ]
+      },
+      "tests": [
+        {
+          "name": "3 s boundary",
+          "context": {
+            "signal.bike_phase": "leading"
+          },
+          "input": {
+            "signal.leading_interval_s": 3
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "7 s boundary",
+          "context": {
+            "signal.bike_phase": "leading"
+          },
+          "input": {
+            "signal.leading_interval_s": 7
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "2 s flagged",
+          "context": {
+            "signal.bike_phase": "leading"
+          },
+          "input": {
+            "signal.leading_interval_s": 2
+          },
+          "expected": "warning"
+        }
+      ],
+      "source_range_s": [
+        3,
+        7
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-012",
+      "category": "signal",
+      "title": "Equal combined clearance for concurrent bike and vehicle movements",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.2, p. 113-114",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.concurrent_bike_and_vehicle_phase",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "The combined yellow and all-red intervals for concurrent bicycle and vehicle movements must be equal, although the individual interval values may differ.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.combined_clearance_equal",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "equal clearance",
+          "context": {
+            "signal.concurrent_bike_and_vehicle_phase": true
+          },
+          "input": {
+            "signal.concurrent_bike_and_vehicle_phase": true,
+            "signal.combined_clearance_equal": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "unequal clearance",
+          "context": {
+            "signal.concurrent_bike_and_vehicle_phase": true
+          },
+          "input": {
+            "signal.concurrent_bike_and_vehicle_phase": true,
+            "signal.combined_clearance_equal": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-013",
+      "category": "signal",
+      "title": "Protected-only left-turn phasing across a separated bike lane",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.1, p. 112",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "signal.left_turn_crosses_bike_lane",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "signal.signalized",
+            "value": true
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Provide protected-only left-turn phasing wherever feasible for signalized approaches where left turns cross a separated bike lane; otherwise restrict the left turn.",
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "signal.protected_left_phase",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "signal.left_turn_restricted",
+            "value": true
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "protected left phase",
+          "context": {
+            "signal.left_turn_crosses_bike_lane": true,
+            "signal.signalized": true
+          },
+          "input": {
+            "signal.protected_left_phase": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "turn restricted",
+          "context": {
+            "signal.left_turn_crosses_bike_lane": true,
+            "signal.signalized": true
+          },
+          "input": {
+            "signal.left_turn_restricted": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "permissive left turn",
+          "context": {
+            "signal.left_turn_crosses_bike_lane": true,
+            "signal.signalized": true
+          },
+          "input": {
+            "signal.protected_left_phase": false,
+            "signal.left_turn_restricted": false
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-SIGNAL-014",
+      "category": "signal",
+      "title": "Bicycle detection on actuated approaches",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.4, p. 115",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.actuated",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "Where a separated bike lane approach is actuated and the green may not be called every cycle, bicycle detection must be provided.",
+      "check": {
+        "operator": "eq",
+        "field": "signal.bike_detection_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "detection present",
+          "context": {
+            "signal.actuated": true
+          },
+          "input": {
+            "signal.bike_detection_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "detection absent",
+          "context": {
+            "signal.actuated": true
+          },
+          "input": {
+            "signal.bike_detection_present": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-001",
+      "category": "turn_on_red",
+      "title": "Turn on red restriction at a two-stage turn queue box",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.3, p. 114",
+      "applicability": {
+        "operator": "eq",
+        "field": "bike.turn_type",
+        "value": "two-stage"
+      },
+      "severity": "error",
+      "requirement": "Where a two-stage turn queue box is provided, turns on red should be restricted from the side street so motorists cannot obstruct the queue box.",
+      "check": {
+        "operator": "eq",
+        "field": "turn_on_red.side_street_prohibited",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "restricted",
+          "context": {
+            "bike.turn_type": "two-stage"
+          },
+          "input": {
+            "turn_on_red.side_street_prohibited": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "not restricted",
+          "context": {
+            "bike.turn_type": "two-stage"
+          },
+          "input": {
+            "turn_on_red.side_street_prohibited": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-002",
+      "category": "turn_on_red",
+      "title": "Turn on red restriction beside a two-way separated bike lane",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.3, p. 114",
+      "applicability": {
+        "operator": "eq",
+        "field": "facility.operation",
+        "value": "two-way"
+      },
+      "severity": "error",
+      "requirement": "Where a two-way separated bike lane is provided, turns on red should be restricted from the adjacent side street because motorists may not expect contra-flow bicyclists.",
+      "check": {
+        "operator": "eq",
+        "field": "turn_on_red.side_street_prohibited",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "two-way restricted",
+          "context": {
+            "facility.operation": "two-way"
+          },
+          "input": {
+            "turn_on_red.side_street_prohibited": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "two-way unrestricted",
+          "context": {
+            "facility.operation": "two-way"
+          },
+          "input": {
+            "turn_on_red.side_street_prohibited": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-003",
+      "category": "turn_on_red",
+      "title": "Turn on red restriction beside a contra-flow separated bike lane",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.3, p. 114",
+      "applicability": {
+        "operator": "eq",
+        "field": "facility.operation",
+        "value": "contra-flow"
+      },
+      "severity": "error",
+      "requirement": "Where a contra-flow separated bike lane is provided, turns on red should be restricted from the adjacent side street.",
+      "check": {
+        "operator": "eq",
+        "field": "turn_on_red.side_street_prohibited",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "contra-flow restricted",
+          "context": {
+            "facility.operation": "contra-flow"
+          },
+          "input": {
+            "turn_on_red.side_street_prohibited": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "contra-flow unrestricted",
+          "context": {
+            "facility.operation": "contra-flow"
+          },
+          "input": {
+            "turn_on_red.side_street_prohibited": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-004",
+      "category": "turn_on_red",
+      "title": "Turn on red restriction with a protected bike phase",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.3, p. 114",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.bike_phase",
+        "value": "protected"
+      },
+      "severity": "error",
+      "requirement": "Where traffic signal phasing includes a protected bike phase, turns on red should be restricted for all movements that conflict with that phase.",
+      "check": {
+        "operator": "eq",
+        "field": "turn_on_red.conflicting_movements_prohibited",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "conflicting turns restricted",
+          "context": {
+            "signal.bike_phase": "protected"
+          },
+          "input": {
+            "turn_on_red.conflicting_movements_prohibited": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "conflicting turns allowed",
+          "context": {
+            "signal.bike_phase": "protected"
+          },
+          "input": {
+            "turn_on_red.conflicting_movements_prohibited": false
+          },
+          "expected": "error"
+        }
+      ],
+      "strength": "should"
+    },
+    {
+      "id": "MA-BIKE-NTOR-005",
+      "category": "turn_on_red",
+      "title": "Turn on red restriction with protected right turns",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.3, p. 114",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.protected_right_turn",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "Where protected right turns separate bicycle and pedestrian movements, turns on red should be restricted for the same movement.",
+      "check": {
+        "operator": "eq",
+        "field": "turn_on_red.same_movement_prohibited",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "same movement restricted",
+          "context": {
+            "signal.protected_right_turn": true
+          },
+          "input": {
+            "turn_on_red.same_movement_prohibited": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "same movement allowed",
+          "context": {
+            "signal.protected_right_turn": true
+          },
+          "input": {
+            "turn_on_red.same_movement_prohibited": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-006",
+      "category": "turn_on_red",
+      "title": "Consider turn on red restriction with a leading bike phase",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 6, Section 6.3.3, p. 114",
+      "applicability": {
+        "operator": "eq",
+        "field": "signal.bike_phase",
+        "value": "leading"
+      },
+      "severity": "warning",
+      "requirement": "Where a leading bike phase is provided, consider restricting turns on red for conflicting movements.",
+      "check": {
+        "operator": "eq",
+        "field": "turn_on_red.conflicting_movements_prohibited",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "restricted",
+          "context": {
+            "signal.bike_phase": "leading"
+          },
+          "input": {
+            "turn_on_red.conflicting_movements_prohibited": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "not restricted",
+          "context": {
+            "signal.bike_phase": "leading"
+          },
+          "input": {
+            "turn_on_red.conflicting_movements_prohibited": false
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-007",
+      "category": "turn_on_red",
+      "title": "Massachusetts no-turn-on-red default for new signals",
+      "rule_kind": "recommendation",
+      "source": "ma-mutcd-amendments-2026",
+      "edition": "January 2026",
+      "section": "Part 2, Chapter 2B, Section 2B.60, Paragraph 01C (MA)",
+      "applicability": {
+        "operator": "in",
+        "field": "project.type",
+        "value": [
+          "new",
+          "reconstructed"
+        ]
+      },
+      "severity": "warning",
+      "requirement": "For all new or reconstructed traffic signals, a no-turn-on-red restriction should be used on each approach unless an engineering study clearly shows the adverse conditions are absent.",
+      "check": {
+        "operator": "any",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "turn_on_red.default_restriction",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "turn_on_red.engineering_study_clear",
+            "value": true
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "default restriction",
+          "context": {
+            "project.type": "new"
+          },
+          "input": {
+            "turn_on_red.default_restriction": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "engineering study supports permissive turns",
+          "context": {
+            "project.type": "new"
+          },
+          "input": {
+            "turn_on_red.default_restriction": false,
+            "turn_on_red.engineering_study_clear": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "neither",
+          "context": {
+            "project.type": "new"
+          },
+          "input": {
+            "turn_on_red.default_restriction": false,
+            "turn_on_red.engineering_study_clear": false
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-008",
+      "category": "turn_on_red",
+      "title": "No turn on red across entering bicyclists and pedestrians",
+      "rule_kind": "requirement",
+      "source": "ma-mutcd-amendments-2026",
+      "edition": "January 2026",
+      "section": "Part 9, Chapter 9E, Section 9E.07, Paragraph 12A (MA)",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "facility.separated",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "signal.bikes_or_pedestrians_may_enter",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Turns on red shall be prohibited across bicycle or pedestrian movements while bicyclists and pedestrians are permitted to enter the intersection.",
+      "check": {
+        "operator": "eq",
+        "field": "turn_on_red.prohibited_across_movement",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "prohibited",
+          "context": {
+            "facility.separated": true,
+            "signal.bikes_or_pedestrians_may_enter": true
+          },
+          "input": {
+            "signal.bikes_or_pedestrians_may_enter": true,
+            "turn_on_red.prohibited_across_movement": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "permitted",
+          "context": {
+            "facility.separated": true,
+            "signal.bikes_or_pedestrians_may_enter": true
+          },
+          "input": {
+            "signal.bikes_or_pedestrians_may_enter": true,
+            "turn_on_red.prohibited_across_movement": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-NTOR-009",
+      "category": "turn_on_red",
+      "title": "NO TURN ON RED sign with a red arrow prohibition",
+      "rule_kind": "requirement",
+      "source": "ma-mutcd-amendments-2026",
+      "edition": "January 2026",
+      "section": "Part 2, Chapter 2B, Section 2B.60, Paragraphs 01A-01B (MA)",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "signal.red_arrow_displayed",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "turn_on_red.prohibited_across_movement",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where a turn on red is prohibited and a red arrow is displayed, a NO TURN ON RED (R10-11 or R10-11b) word message sign shall be used; Massachusetts law otherwise allows turns on red against a red arrow.",
+      "check": {
+        "operator": "eq",
+        "field": "signage.r10_11_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "R10-11 present",
+          "context": {
+            "signal.red_arrow_displayed": true,
+            "turn_on_red.prohibited_across_movement": true
+          },
+          "input": {
+            "signal.red_arrow_displayed": true,
+            "turn_on_red.prohibited_across_movement": true,
+            "signage.r10_11_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "R10-11 absent",
+          "context": {
+            "signal.red_arrow_displayed": true,
+            "turn_on_red.prohibited_across_movement": true
+          },
+          "input": {
+            "signal.red_arrow_displayed": true,
+            "turn_on_red.prohibited_across_movement": true,
+            "signage.r10_11_present": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-001",
+      "category": "bus_stop",
+      "title": "Route the separated bike lane behind the bus stop where feasible",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4, p. 98",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_present",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "bus.floating_stop_feasible",
+            "value": true
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Where feasible, route the separated bike lane behind the bus stop as a floating bus stop to eliminate bus-bicycle conflicts.",
+      "check": {
+        "operator": "eq",
+        "field": "bus.bike_lane_behind_platform",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "behind platform",
+          "context": {
+            "bus.stop_present": true,
+            "bus.floating_stop_feasible": true
+          },
+          "input": {
+            "bus.bike_lane_behind_platform": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "not behind platform",
+          "context": {
+            "bus.stop_present": true,
+            "bus.floating_stop_feasible": true
+          },
+          "input": {
+            "bus.bike_lane_behind_platform": false
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "floating stop infeasible is not applicable",
+          "context": {
+            "bus.floating_stop_feasible": false
+          },
+          "input": {
+            "bus.bike_lane_behind_platform": false
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-002",
+      "category": "bus_stop",
+      "title": "Taper the bike lane where a floating stop has a narrow buffer",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.2, p. 100",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_type",
+            "value": "floating"
+          },
+          {
+            "operator": "lt",
+            "field": "buffer.width_ft",
+            "value": 8
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where the street buffer is less than 8 ft at a floating bus stop, taper the bike lane to create space for the stop.",
+      "check": {
+        "operator": "eq",
+        "field": "bus.bike_lane_tapered_at_stop",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "taper provided",
+          "context": {
+            "bus.stop_type": "floating",
+            "buffer.width_ft": 7
+          },
+          "input": {
+            "buffer.width_ft": 7,
+            "bus.bike_lane_tapered_at_stop": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "taper absent",
+          "context": {
+            "bus.stop_type": "floating",
+            "buffer.width_ft": 7
+          },
+          "input": {
+            "buffer.width_ft": 7,
+            "bus.bike_lane_tapered_at_stop": false
+          },
+          "expected": "error"
+        },
+        {
+          "name": "8 ft buffer is not applicable",
+          "context": {
+            "bus.stop_type": "floating"
+          },
+          "input": {
+            "buffer.width_ft": 8,
+            "bus.bike_lane_tapered_at_stop": false
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-003",
+      "category": "bus_stop",
+      "title": "Four-foot minimum bike lane along a bus stop",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Sections 5.4.1-5.4.2, p. 99-100",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_present",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "bus.lane_narrowed_at_stop",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where the bike lane is narrowed along a bus stop, it may be reduced to 4 ft but no further; a width below 5 ft still requires a design exception and a raised lane.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 4
+      },
+      "tests": [
+        {
+          "name": "4 ft boundary",
+          "context": {
+            "bus.stop_present": true,
+            "bus.lane_narrowed_at_stop": true
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 4
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "3.9 ft fails",
+          "context": {
+            "bus.stop_present": true,
+            "bus.lane_narrowed_at_stop": true
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 3.9
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-004",
+      "category": "bus_stop",
+      "title": "Eight-foot minimum two-way lane along a bus stop",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.2, p. 100",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_type",
+            "value": "floating"
+          },
+          {
+            "operator": "eq",
+            "field": "facility.operation",
+            "value": "two-way"
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "For a two-way facility at a floating bus stop, use a minimum bike lane width of 8 ft.",
+      "check": {
+        "operator": "gte",
+        "field": "facility.bike_lane_width_ft",
+        "value": 8
+      },
+      "tests": [
+        {
+          "name": "8 ft boundary",
+          "context": {
+            "bus.stop_type": "floating",
+            "facility.operation": "two-way"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 8
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "7.9 ft fails",
+          "context": {
+            "bus.stop_type": "floating",
+            "facility.operation": "two-way"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 7.9
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-005",
+      "category": "bus_stop",
+      "title": "Constrained bus stop combined width",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.2, p. 104",
+      "applicability": {
+        "operator": "eq",
+        "field": "bus.stop_type",
+        "value": "constrained"
+      },
+      "severity": "error",
+      "requirement": "A constrained bus stop must provide a combined bike lane and sidewalk width of at least 8 ft to qualify as an accessible boarding and alighting area.",
+      "check": {
+        "operator": "gte",
+        "field": "bus.combined_bike_sidewalk_width_ft",
+        "value": 8
+      },
+      "tests": [
+        {
+          "name": "8 ft boundary",
+          "context": {
+            "bus.stop_type": "constrained"
+          },
+          "input": {
+            "bus.combined_bike_sidewalk_width_ft": 8
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "7.9 ft fails",
+          "context": {
+            "bus.stop_type": "constrained"
+          },
+          "input": {
+            "bus.combined_bike_sidewalk_width_ft": 7.9
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-006",
+      "category": "bus_stop",
+      "title": "Constrained bus stop cut-through ramp slope",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.1, p. 99; Section 5.4.2, p. 101",
+      "applicability": {
+        "operator": "in",
+        "field": "bus.stop_type",
+        "value": [
+          "floating",
+          "constrained"
+        ]
+      },
+      "severity": "error",
+      "requirement": "A ramp to a street-level pedestrian cut-through at a floating bus stop must not exceed 8.3 percent.",
+      "check": {
+        "operator": "lte",
+        "field": "bus.cut_through_ramp_percent",
+        "value": 8.3
+      },
+      "tests": [
+        {
+          "name": "8.3 percent boundary",
+          "context": {
+            "bus.stop_type": "floating"
+          },
+          "input": {
+            "bus.cut_through_ramp_percent": 8.3
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "8.4 percent fails",
+          "context": {
+            "bus.stop_type": "floating"
+          },
+          "input": {
+            "bus.cut_through_ramp_percent": 8.4
+          },
+          "expected": "error"
+        }
+      ],
+      "source_value_percent": 8.3
+    },
+    {
+      "id": "MA-BIKE-BUS-007",
+      "category": "bus_stop",
+      "title": "Level landing at bus stop curb ramps",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.1, p. 99; Section 5.4.2, p. 101",
+      "applicability": {
+        "operator": "eq",
+        "field": "bus.stop_present",
+        "value": true
+      },
+      "severity": "error",
+      "requirement": "Provide a level landing at curb ramps of at least 4 ft by 4 ft.",
+      "check": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "gte",
+            "field": "bus.landing_length_ft",
+            "value": 4
+          },
+          {
+            "operator": "gte",
+            "field": "bus.landing_depth_ft",
+            "value": 4
+          }
+        ]
+      },
+      "tests": [
+        {
+          "name": "4 ft by 4 ft boundary",
+          "context": {
+            "bus.stop_present": true
+          },
+          "input": {
+            "bus.landing_length_ft": 4,
+            "bus.landing_depth_ft": 4
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "3.9 ft deep fails",
+          "context": {
+            "bus.stop_present": true
+          },
+          "input": {
+            "bus.landing_length_ft": 4,
+            "bus.landing_depth_ft": 3.9
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-008",
+      "category": "bus_stop",
+      "title": "Vertical object setback from the bike lane at a stop",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.1, p. 99; Section 3.3.3, p. 32",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_present",
+            "value": true
+          },
+          {
+            "operator": "gte",
+            "field": "bus.vertical_object_height_in",
+            "value": 36
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Shelters and other vertical objects 36 in or higher must be set back 6 to 12 in from the bike lane edge at a bus stop.",
+      "check": {
+        "operator": "between",
+        "field": "bus.vertical_object_setback_in",
+        "value": [
+          6,
+          12
+        ]
+      },
+      "tests": [
+        {
+          "name": "6 in boundary",
+          "context": {
+            "bus.stop_present": true,
+            "bus.vertical_object_height_in": 36
+          },
+          "input": {
+            "bus.vertical_object_height_in": 36,
+            "bus.vertical_object_setback_in": 6
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "12 in boundary",
+          "context": {
+            "bus.stop_present": true,
+            "bus.vertical_object_height_in": 36
+          },
+          "input": {
+            "bus.vertical_object_height_in": 36,
+            "bus.vertical_object_setback_in": 12
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "5 in flagged",
+          "context": {
+            "bus.stop_present": true,
+            "bus.vertical_object_height_in": 36
+          },
+          "input": {
+            "bus.vertical_object_height_in": 36,
+            "bus.vertical_object_setback_in": 5
+          },
+          "expected": "error"
+        },
+        {
+          "name": "under 36 in is not applicable",
+          "context": {},
+          "input": {
+            "bus.vertical_object_height_in": 35,
+            "bus.vertical_object_setback_in": 5
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-009",
+      "category": "bus_stop",
+      "title": "Rear-door clear zone connected to a pedestrian route",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.1, p. 99",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_present",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "bus.rear_door_in_service",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "A bus stop must include a rear-door clear zone connected to a pedestrian access route.",
+      "check": {
+        "operator": "eq",
+        "field": "bus.rear_door_clear_zone_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "clear zone present",
+          "context": {
+            "bus.stop_present": true,
+            "bus.rear_door_in_service": true
+          },
+          "input": {
+            "bus.rear_door_clear_zone_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "clear zone absent",
+          "context": {
+            "bus.stop_present": true,
+            "bus.rear_door_in_service": true
+          },
+          "input": {
+            "bus.rear_door_clear_zone_present": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-010",
+      "category": "bus_stop",
+      "title": "Two pedestrian crossings of the bike lane at a floating stop",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.1, p. 99",
+      "applicability": {
+        "operator": "eq",
+        "field": "bus.stop_type",
+        "value": "floating"
+      },
+      "severity": "warning",
+      "requirement": "Two pedestrian crossings of the bike lane are recommended at a floating bus stop, although one is permitted.",
+      "check": {
+        "operator": "gte",
+        "field": "bus.pedestrian_crossings_of_bike_lane",
+        "value": 2
+      },
+      "tests": [
+        {
+          "name": "two crossings",
+          "context": {
+            "bus.stop_type": "floating"
+          },
+          "input": {
+            "bus.pedestrian_crossings_of_bike_lane": 2
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "one crossing flagged",
+          "context": {
+            "bus.stop_type": "floating"
+          },
+          "input": {
+            "bus.pedestrian_crossings_of_bike_lane": 1
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-011",
+      "category": "bus_stop",
+      "title": "DO NOT PASS sign at a constrained bus stop",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.2, p. 104",
+      "applicability": {
+        "operator": "eq",
+        "field": "bus.stop_type",
+        "value": "constrained"
+      },
+      "severity": "warning",
+      "requirement": "At a constrained bus stop, place a DO NOT PASS WHEN BUS IS STOPPED sign in advance of the first pedestrian crossing a bicyclist approaches.",
+      "check": {
+        "operator": "eq",
+        "field": "bus.do_not_pass_sign_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "sign present",
+          "context": {
+            "bus.stop_type": "constrained"
+          },
+          "input": {
+            "bus.do_not_pass_sign_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "sign absent",
+          "context": {
+            "bus.stop_type": "constrained"
+          },
+          "input": {
+            "bus.do_not_pass_sign_present": false
+          },
+          "expected": "warning"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-012",
+      "category": "bus_stop",
+      "title": "In-lane bus stop with parking requires a curb extension",
+      "rule_kind": "requirement",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4, p. 98",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_in_lane",
+            "value": true
+          },
+          {
+            "operator": "eq",
+            "field": "parking.on_street_motor_vehicle",
+            "value": true
+          }
+        ]
+      },
+      "severity": "error",
+      "requirement": "Where on-street parking is present, an in-lane bus stop requires a curb extension to provide the stop.",
+      "check": {
+        "operator": "eq",
+        "field": "bus.curb_extension_present",
+        "value": true
+      },
+      "tests": [
+        {
+          "name": "curb extension present",
+          "context": {
+            "bus.stop_in_lane": true,
+            "parking.on_street_motor_vehicle": true
+          },
+          "input": {
+            "bus.curb_extension_present": true
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "curb extension absent",
+          "context": {
+            "bus.stop_in_lane": true,
+            "parking.on_street_motor_vehicle": true
+          },
+          "input": {
+            "bus.curb_extension_present": false
+          },
+          "expected": "error"
+        }
+      ]
+    },
+    {
+      "id": "MA-BIKE-BUS-013",
+      "category": "bus_stop",
+      "title": "Elevate a lane narrowed to 4 ft at a bus stop",
+      "rule_kind": "recommendation",
+      "source": "massdot-separated-bike-guide-2015",
+      "edition": "2015",
+      "section": "Chapter 5, Section 5.4.2, p. 100",
+      "applicability": {
+        "operator": "all",
+        "conditions": [
+          {
+            "operator": "eq",
+            "field": "bus.stop_present",
+            "value": true
+          },
+          {
+            "operator": "lte",
+            "field": "facility.bike_lane_width_ft",
+            "value": 4
+          }
+        ]
+      },
+      "severity": "warning",
+      "requirement": "Where the bike lane is narrowed to 4 ft along a bus stop, elevate it to sidewalk level to reduce pedal strike risks on curbs.",
+      "check": {
+        "operator": "eq",
+        "field": "facility.elevation",
+        "value": "sidewalk"
+      },
+      "tests": [
+        {
+          "name": "4 ft raised lane",
+          "context": {
+            "bus.stop_present": true,
+            "facility.bike_lane_width_ft": 4,
+            "facility.elevation": "sidewalk"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 4
+          },
+          "expected": "pass"
+        },
+        {
+          "name": "4 ft street-level lane",
+          "context": {
+            "bus.stop_present": true,
+            "facility.bike_lane_width_ft": 4,
+            "facility.elevation": "street"
+          },
+          "input": {
+            "facility.bike_lane_width_ft": 4
+          },
+          "expected": "warning"
+        },
+        {
+          "name": "5 ft lane is not applicable",
+          "context": {},
+          "input": {
+            "facility.bike_lane_width_ft": 5
+          },
+          "expected": "not_applicable"
+        }
+      ]
+    }
+  ]
+}
