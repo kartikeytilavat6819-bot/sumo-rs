@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Demand for fixtures/intersection.osm after netconvert: one through movement
+     per approach (edge ids are the OSM way ids). -->
+<routes>
+    <vType id="car" vClass="passenger" length="4.50" maxSpeed="13.89" accel="2.60" decel="4.50"/>
+    <route id="ns" edges="-10 20"/>
+    <route id="sn" edges="-20 10"/>
+    <route id="ew" edges="-40 30"/>
+    <route id="we" edges="-30 40"/>
+    <flow id="north" type="car" route="ns" begin="0" end="180" vehsPerHour="300"/>
+    <flow id="south" type="car" route="sn" begin="0" end="180" vehsPerHour="300"/>
+    <flow id="east" type="car" route="ew" begin="0" end="180" vehsPerHour="250"/>
+    <flow id="west" type="car" route="we" begin="0" end="180" vehsPerHour="250"/>
+</routes>
