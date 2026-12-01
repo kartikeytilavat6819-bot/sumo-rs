@@ -13,6 +13,7 @@ use std::error::Error;
 use std::fmt;
 
 pub mod platoon;
+pub mod thresholds;
 
 /// Model ids stored in `CDrivingBehavior + 0x30`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

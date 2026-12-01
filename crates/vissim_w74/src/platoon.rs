@@ -179,7 +179,7 @@ mod tests {
             },
         ];
 
-        let calculate = |route_coord| {
+        let mut calculate = |route_coord| {
             v2.route_coord = route_coord;
             let records = [
                 PlatoonRecord {

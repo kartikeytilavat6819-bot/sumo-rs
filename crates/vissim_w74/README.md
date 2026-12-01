@@ -9,6 +9,9 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x18003faa0` | `ICarFollowingModel::Create` | `CarFollowingModel::from_vissim_id` |
 | `0x180042ef0` | `CWiedemann74InteractionModel::ApproximateGrossSafetyDistance` | `approximate_gross_safety_distance` |
 | `0x180043780` | `CWiedemann74InteractionModel::GetW74axAddInternal` | `get_w74_ax_add_internal` |
+| `0x180043c60` | W74 vtable slot 10 (name not recovered) | `thresholds::reaction_time_thresholds` |
+| `0x180042260` | shared W74/W99 minimum-threshold helper | `thresholds::min_threshold` |
+| `0x1800422b0` | shared W74/W99 distance formula | `thresholds::distance_formula` |
 | `0x180385db0` | `ComputeAccelerationOfPlatoonFollowerVehicle` | `platoon::compute_acceleration_of_platoon_follower_vehicle` |
 | `0x180386360` | `CMotionCalculatorForLastVehicleOfPlatoonPartImpl::ComputeAccelerationOfLastVehicleTowardsDesiredGap` | `platoon::compute_acceleration_of_last_vehicle_towards_desired_gap` |
 
