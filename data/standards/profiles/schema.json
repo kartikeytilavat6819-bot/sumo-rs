@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumolab.invalid/standards/profiles/schema.json",
+  "title": "US state standards profile registry",
+  "description": "One record per US state and DC. A record describes which official documents the standards rule system should cite for that state. A record never asserts that a state has adopted a federal MUTCD edition unless a named human verified it against an official state source; unknown values are null, not guesses.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "updated", "federal_baseline", "verification_policy", "records"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "updated": { "$ref": "#/$defs/date" },
+    "federal_baseline": { "$ref": "#/$defs/federal_baseline" },
+    "verification_policy": { "$ref": "#/$defs/verification_policy" },
+    "records": { "type": "array", "minItems": 51, "maxItems": 51, "items": { "$ref": "#/$defs/record" } }
+  },
+  "$defs": {
+    "date": { "type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "url": { "type": "string", "pattern": "^https://[^\\s]+$", "minLength": 9 },
+    "federal_baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edition", "published", "url", "checked_on", "checked_by"],
+      "description": "The federal MUTCD edition the registry compares states against. `published` keeps the publisher's wording because FHWA does not state a machine-readable effective date.",
+      "properties": {
+        "edition": { "type": "string", "minLength": 1 },
+        "published": { "type": "string", "minLength": 1 },
+        "url": { "$ref": "#/$defs/url" },
+        "checked_on": { "$ref": "#/$defs/date" },
+        "checked_by": { "type": "string", "minLength": 1 }
+      }
+    },
+    "verification_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adoption_status_rule", "evidence_rule", "machine_checks", "staleness_days"],
+      "properties": {
+        "adoption_status_rule": { "type": "string", "minLength": 1 },
+        "evidence_rule": { "type": "string", "minLength": 1 },
+        "machine_checks": { "type": "string", "minLength": 1 },
+        "staleness_days": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "transit_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agency", "url"],
+      "properties": {
+        "agency": { "type": "string", "minLength": 1 },
+        "url": { "$ref": "#/$defs/url" }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile_id",
+        "state",
+        "state_code",
+        "federal_mutcd_edition",
+        "state_supplement_url",
+        "dot_design_manual_url",
+        "transit_agency_source",
+        "effective_date",
+        "verification_status",
+        "reviewer",
+        "last_checked",
+        "notes"
+      ],
+      "properties": {
+        "profile_id": { "type": "string", "pattern": "^us-[a-z]{2}$" },
+        "state": { "type": "string", "minLength": 1 },
+        "state_code": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "federal_mutcd_edition": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Edition the state's own manual or supplement implements, quoted from the state document. Null when not verified."
+        },
+        "state_supplement_url": { "anyOf": [{ "$ref": "#/$defs/url" }, { "type": "null" }] },
+        "dot_design_manual_url": { "anyOf": [{ "$ref": "#/$defs/url" }, { "type": "null" }] },
+        "transit_agency_source": { "anyOf": [{ "$ref": "#/$defs/transit_source" }, { "type": "null" }] },
+        "effective_date": {
+          "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }],
+          "description": "Date the cited state supplement or amendment took effect. Null when the document only names a month or the date is unverified."
+        },
+        "verification_status": { "enum": ["verified", "recorded_unchecked", "unverified"] },
+        "reviewer": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Named human who checked the sources in a browser. Null means nobody has signed off."
+        },
+        "last_checked": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "notes": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Provenance and open questions. Required for recorded_unchecked records."
+        }
+      }
+    }
+  }
+}
