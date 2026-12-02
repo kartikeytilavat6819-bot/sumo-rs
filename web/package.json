@@ -12,7 +12,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "perf": "python perf/bench.py",
+    "perf:soak": "python perf/bench.py --soak 600"
   },
   "dependencies": {
     "react": "19.3.1",

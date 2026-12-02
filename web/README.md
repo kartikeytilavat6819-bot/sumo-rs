@@ -162,15 +162,24 @@ The harness serves a synthetic signalised grid through a replay bridge, opens th
 and fails when the median FPS is below `--min-fps` (default 50) or the 320 px layout scrolls
 sideways. Headless Chromium usually falls back to a software GPU, so use `--headed` for real numbers.
 
+### Frame-rate benchmark
+
+```sh
+npm run perf          # 1440 + 390, 200 synthetic vehicles, writes perf/REPORT.md
+npm run perf:soak     # same plus a 10 minute playback soak
+```
+
+Targets: desktop >= 60 FPS, mobile (390 wide, 4x CPU throttle) >= 30 FPS. Needs Python Playwright,
+the dev server on `:5173`, and the bridge running. Exits non-zero on FAIL.
+
 ## Boundaries
 
-- No run request or scenario compiler is reached from the browser yet, so cross-section and demand
-  edits are design inputs that are not sent to the bridge. Metrics never come from those edits: they
-  are derived from the steps the bridge actually published.
+- **Run** sends the current design to the bridge, which rebuilds the network with the Rust
+  `netconvert`/`sumo` and restarts the run; results always describe the last run, and the panel marks
+  them stale when the design has changed since.
 - Standards results come from the bridge, which evaluates the active scenario with the Rust rule
   engine. The panel renders only what the bridge returns: no AASHTO text, no local rule logic, no
-  compliance claim. Edits made in the browser are not yet re-evaluated until the frontend owns a
-  running scenario document.
+  compliance claim. Sidewalk width is not in the scenario model yet, so it is not simulated.
 - One bridge process owns one SUMO run, so a baseline and an experiment need two runs (two sidecars,
   one captured baseline). `scenarioHash` from the status frame is the same document hash
   `tools/sumo_bridge` computes for exports.
