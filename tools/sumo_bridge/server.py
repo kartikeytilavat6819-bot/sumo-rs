@@ -25,6 +25,7 @@ import tornado.web
 import tornado.websocket
 
 import standards
+import osm
 from scenario import (CompileError, compile_scenario, load_scenario, scenario_hash,
                       validate_scenario)
 from session import CommandError, SNAPSHOT_SCHEMA_VERSION, Session
@@ -338,12 +339,117 @@ class StandardsHandler(JsonHandler):
         self.reply(200, report)
 
 
+#: Status per OpenStreetMap location failure code.
+OSM_STATUS = {
+    "bad_query": 400,
+    "geocoder_unavailable": 503,
+    "osm_unavailable": 503,
+    "bad_osm": 502,
+    "unknown_survey": 404,
+    "unknown_junction": 404,
+    "too_few_approaches": 422,
+    "unusable_junction": 422,
+}
+
+
+class LocationSearchHandler(JsonHandler):
+    """Place suggestions for the location panel (Nominatim, proxied for its User-Agent)."""
+    async def post(self):
+        ok, body = self.json_body()
+        if not ok:
+            return
+        query = body.get("query") if isinstance(body, dict) else None
+        if not isinstance(query, str):
+            self.fail(400, "bad_query", "query must be a string")
+            return
+        loop = tornado.ioloop.IOLoop.current()
+        try:
+            results = await loop.run_in_executor(None, osm.search_places, query)
+        except osm.OsmError as error:
+            self.fail(OSM_STATUS.get(error.code, 503), error.code, error.message)
+            return
+        self.reply(200, {"results": results})
+
+
+class LocationSurveyHandler(JsonHandler):
+    """Fetch the OSM extract around a point and list its junctions with 3+ approaches."""
+
+    async def post(self):
+        ok, body = self.json_body()
+        if not ok:
+            return
+        try:
+            lat, lon, radius = location_request(body)
+        except ValueError as error:
+            self.fail(400, "bad_coordinates", str(error))
+            return
+        loop = tornado.ioloop.IOLoop.current()
+        try:
+            text = await loop.run_in_executor(None, osm.fetch_extract, lat, lon, radius)
+            survey_id, junctions, fetched_at = await loop.run_in_executor(
+                None, osm.store_survey, text, lat, lon, radius)
+        except osm.OsmError as error:
+            self.fail(OSM_STATUS.get(error.code, 503), error.code, error.message)
+            return
+        self.reply(200, {
+            "surveyId": survey_id,
+            "junctions": junctions,
+            "source": dict(osm.ATTRIBUTION, fetchedAt=fetched_at),
+        })
+
+
+class LocationScenarioHandler(JsonHandler):
+    """Build the study scenario for one junction of a stored survey."""
+
+    async def post(self):
+        ok, body = self.json_body()
+        if not ok:
+            return
+        if not isinstance(body, dict):
+            self.fail(400, "bad_request", "body must be an object")
+            return
+        survey_id, junction_id = body.get("surveyId"), body.get("junctionId")
+        if not isinstance(survey_id, str) or not isinstance(junction_id, str):
+            self.fail(400, "bad_request", "surveyId and junctionId must be strings")
+            return
+        label = body.get("label") if isinstance(body.get("label"), str) else ""
+        loop = tornado.ioloop.IOLoop.current()
+        try:
+            document, source = await loop.run_in_executor(
+                None, osm.scenario_for, survey_id, junction_id, label)
+        except osm.OsmError as error:
+            self.fail(OSM_STATUS.get(error.code, 503), error.code, error.message)
+            return
+        self.reply(200, {"scenario": document, "source": source})
+
+
 class IndexHandler(tornado.web.RequestHandler):
     def get(self):
         self.set_header("Content-Type", "text/plain; charset=utf-8")
         self.write("sumo bridge: /ws for snapshots, /health for status, "
                    "/standards for source-linked standards results, "
-                   "GET /scenario and POST /run to edit and rerun.\n")
+                   "GET /scenario and POST /run to edit and rerun; "
+                   "/location/search, /location/survey and /location/scenario "
+                   "build a study area from OpenStreetMap.\n")
+
+
+def location_request(body):
+    """Validated (lat, lon, radius_m) for /location/survey."""
+    if not isinstance(body, dict):
+        raise ValueError("body must be an object")
+    try:
+        lat = float(body["lat"])
+        lon = float(body["lon"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("lat and lon must be numbers")
+    if not -90.0 <= lat <= 90.0 or not -180.0 <= lon <= 180.0:
+        raise ValueError("lat must be within [-90, 90] and lon within [-180, 180]")
+    try:
+        radius = float(body.get("radius_m", 400))
+    except (TypeError, ValueError):
+        raise ValueError("radius_m must be a number")
+    return lat, lon, max(100.0, min(radius, 800.0))
+
 
 
 def free_port():
@@ -423,6 +529,9 @@ def main(argv=None):
             (r"/ws", SnapshotSocket, {"bridge": bridge}),
             (r"/standards", StandardsHandler, {"bridge": bridge}),
             (r"/scenario", ScenarioHandler, {"bridge": bridge}),
+            (r"/location/search", LocationSearchHandler, {"bridge": bridge}),
+            (r"/location/survey", LocationSurveyHandler, {"bridge": bridge}),
+            (r"/location/scenario", LocationScenarioHandler, {"bridge": bridge}),
             (r"/run", RunHandler, {"bridge": bridge}),
             (r"/health", HealthHandler, {"bridge": bridge}),
             (r"/", IndexHandler),
