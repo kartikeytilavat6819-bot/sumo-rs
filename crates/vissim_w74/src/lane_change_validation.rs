@@ -13,7 +13,6 @@
 //! deceleration check, whatever the gap; VISSIM leaves that case to the opaque
 //! `DoesFrontVehicleAllowLaneChange` / `FUN_1801ab1c0` inputs.
 
-use crate::desired_distance::desired_distance;
 use crate::lane_change::{
     Direction, LaneFlags, LaneInfo, LinkLanes, RearReachInput, WunschInput, wunsch_spw_richtung,
 };
@@ -22,12 +21,6 @@ use crate::lane_change_gap::{
 };
 use crate::rng::Xoshiro256pp;
 use crate::z_sample::sample_z;
-
-/// W74 default `ax` (`FollowingBehavior::ax`, `w74ax`).
-pub const W74_AX: f64 = 2.0;
-/// W74 default `bx_add` / `bx_mult` (controller and mapping defaults).
-pub const W74_BX_ADD: f64 = 2.0;
-pub const W74_BX_MULT: f64 = 3.0;
 
 /// Gap a closing rear vehicle must leave, as computed inside `decel_ok`; `None` when the rear
 /// vehicle is not faster than the changer (no threshold applies).
@@ -110,23 +103,6 @@ impl MandatoryScenario<'_> {
     }
 }
 
-/// Gap parameters with the minimum distance `+0x320` taken from the W74 desired distance.
-/// shortcut: +0x320 = W74 desired distance and the other factors copy the lane_change_gap test
-/// fixture; replace with decoded behaviour values once +0x3f0..+0x430 are mapped.
-pub fn w74_gap_params(z: f64, own_speed: f64) -> GapParams {
-    GapParams {
-        p0c0: 100.0,
-        p400: 36.0,
-        p408: 100.0,
-        p3f0: 1.0,
-        p430: 2.0,
-        p3f8: 0.5,
-        p320: desired_distance(W74_AX, W74_BX_ADD, W74_BX_MULT, z, own_speed),
-        p3e8: -3.0,
-        p410: -2.0,
-    }
-}
-
 /// Lateral gap check against a real rear vehicle only (no adjacent front vehicle).
 pub fn rear_gap_input(p: GapParams, own_speed: f64, rear_speed: f64, gap: f64) -> GapAcceptInput {
     GapAcceptInput {
@@ -172,7 +148,7 @@ pub fn seeded_trace(seed: u64, vehicles: usize) -> Vec<u64> {
         let own = 10.0 + 10.0 * rng.next_f64();
         let rear = own + (10.0 * rng.next_f64() - 3.0);
         let gap = 5.0 + 60.0 * rng.next_f64();
-        let i = rear_gap_input(w74_gap_params(z, own), own, rear, gap);
+        let i = rear_gap_input(GapParams::VISSIM_DEFAULT, own, rear, gap);
         assert!(gap_safety_holds(&i), "unsafe gap accepted: {gap} at z {z}");
         let s = MandatoryScenario {
             lanes: &lanes,
@@ -222,40 +198,40 @@ pub fn first_cooperative_brake(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::z_sample::Z_MEAN;
 
     #[test]
-    fn w74_threshold_values() {
-        // desired distance at v=16, z=0.5: 2 + 3.5 * 4 = 16
-        let p = w74_gap_params(Z_MEAN, 16.0);
-        assert_eq!(p.p320, 16.0);
-        // rear 20 vs own 16: need 4 * 1 + 16 * 0.5 = 12 < 16
-        assert_eq!(safety_threshold(&p, 20.0, 16.0, false), Some(16.0));
-        // changing uses +0x430 = 2: 4 * 2 + 8 = 16, still 16
-        assert_eq!(safety_threshold(&p, 20.0, 16.0, true), Some(16.0));
-        // rear 30: 14 + 8 = 22 > 16
-        assert_eq!(safety_threshold(&p, 30.0, 16.0, false), Some(22.0));
+    fn alc_threshold_values() {
+        // VISSIM defaults: ACC standstill 5 m, T_r 1.4, T_r_cancel 0.4, tau_ego_faster_direct 1
+        let p = GapParams::VISSIM_DEFAULT;
+        // rear 20 vs own 16: need 4 * 1.4 + 16 * 1 = 21.6 > 5
+        assert_eq!(safety_threshold(&p, 20.0, 16.0, false), Some(21.6));
+        // changing uses +0x430 = 0.4: 1.6 + 16 = 17.6
+        assert_eq!(safety_threshold(&p, 20.0, 16.0, true), Some(17.6));
+        // rear 26: 14 + 16 = 30
+        assert_eq!(safety_threshold(&p, 26.0, 16.0, false), Some(30.0));
+        // own 0, rear 2: 2.8 < standstill 5
+        assert_eq!(safety_threshold(&p, 2.0, 0.0, false), Some(5.0));
         assert_eq!(safety_threshold(&p, 16.0, 16.0, false), None);
     }
 
     #[test]
     fn never_accepts_gap_below_threshold() {
-        let p = w74_gap_params(Z_MEAN, 16.0);
+        let p = GapParams::VISSIM_DEFAULT;
         for g in 0..=40 {
             let i = rear_gap_input(p, 16.0, 20.0, g as f64);
             assert!(gap_safety_holds(&i), "gap {g}");
         }
-        assert!(!winner_alc_gap_accept(&rear_gap_input(p, 16.0, 20.0, 16.0)));
-        // rem 4: 0 - 16 / 8 = -2 >= -3 -> accepted just above the threshold
-        assert!(winner_alc_gap_accept(&rear_gap_input(p, 16.0, 20.0, 20.0)));
-        // rem 1: -8 < -3 rejected by the deceleration limit, not the threshold
-        assert!(!winner_alc_gap_accept(&rear_gap_input(p, 16.0, 20.0, 17.0)));
+        assert!(!winner_alc_gap_accept(&rear_gap_input(p, 16.0, 20.0, 21.6)));
+        // rem 3.4: 0 - 16 / 6.8 = -2.35 >= -3 -> accepted above the threshold
+        assert!(winner_alc_gap_accept(&rear_gap_input(p, 16.0, 20.0, 25.0)));
+        // rem 0.4: -20 < -3 rejected by the deceleration limit, not the threshold
+        assert!(!winner_alc_gap_accept(&rear_gap_input(p, 16.0, 20.0, 22.0)));
     }
 
     #[test]
     fn non_lateral_check_is_out_of_scope() {
         // Without the lateral flag VISSIM skips the rear-gap check; the harness claims nothing.
-        let p = w74_gap_params(Z_MEAN, 16.0);
+        let p = GapParams::VISSIM_DEFAULT;
         let mut i = rear_gap_input(p, 16.0, 20.0, 10.0);
         i.lateral = false; // the deceleration check is skipped entirely
         assert!(winner_alc_gap_accept(&i));
@@ -307,7 +283,7 @@ mod tests {
 
     #[test]
     fn cooperative_braking_only_when_leader_decelerates() {
-        let p = w74_gap_params(Z_MEAN, 16.0);
+        let p = GapParams::VISSIM_DEFAULT;
         assert_eq!(first_cooperative_brake(&p, 16.0, 0.0, 50.0, 0.1, 200), None);
         assert_eq!(first_cooperative_brake(&p, 16.0, 1.0, 50.0, 0.1, 200), None);
         // leader at 15.8 after one step: dv 0.2 > 0 -> rear must brake

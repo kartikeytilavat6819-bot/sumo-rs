@@ -536,14 +536,14 @@ impl MSLCM_LC2013 {
         let result = self.wants_change_2(laneOffset, msgPass, blocked, leader, follower, neighLead, neighFollow, neighLane, preb, *lastBlocked, *firstBlocked);
         // Not in C++: vType param vissimW74LaneChange lets vissim_w74 answer instead
         // (crates/vissim_w74/analysis/sumo_lanechange_wiring.md). LC2013 still ran above for its state.
-        if let Some(w74) = self.vissim_w74_wants_change(laneOffset, neighFollow, preb) {
+        if let Some(w74) = self.vissim_w74_wants_change(laneOffset, preb) {
             return w74;
         }
         result
     }
 
     /// `MSCFModel_Wiedemann::vissim_lane_change_state` for this vehicle; `None` for other models.
-    fn vissim_w74_wants_change(&self, laneOffset: i32, neighFollow: &(Ptr<MSVehicle>, f64), preb: &Vec<MSVehicle_LaneQ>) -> Option<i32> {
+    fn vissim_w74_wants_change(&self, laneOffset: i32, preb: &Vec<MSVehicle_LaneQ>) -> Option<i32> {
         use crate::microsim::cfmodels::mscf_model_wiedemann::MSCFModel_Wiedemann;
         let veh = self.myVehicle;
         let cf = veh.get_car_follow_model();
@@ -566,8 +566,7 @@ impl MSLCM_LC2013 {
                 leave_by: q.length,
             })
             .collect();
-        let rear = if neighFollow.0.is_null() { None } else { Some((neighFollow.0.get_speed(), neighFollow.1)) };
-        w.vissim_lane_change_state(laneOffset, veh.get_lane_index() as u8, veh.get_position_on_lane(), veh.get_speed(), veh.is_stopped(), &lanes, rear)
+        w.vissim_lane_change_state(laneOffset, veh.get_lane_index() as u8, veh.get_position_on_lane(), veh.get_speed(), veh.is_stopped(), &lanes)
     }
 
     /// C++: `void * MSLCM_LC2013::inform(void *, MSVehicle *)` [virtual]

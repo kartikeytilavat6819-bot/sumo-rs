@@ -609,7 +609,7 @@ impl MSCFModel_Wiedemann {
     /// W74 answer to `MSLCM_LC2013::wantsChange(laneOffset, ...)` (LCA_* flags, same meaning as
     /// the C++ return value). `None` (caller keeps SUMO's answer) when `vissimW74LaneChange` is
     /// off or `WunschSpwRichtung` wishes no change. `lanes` are the current edge's lanes (SUMO
-    /// order), `rear` the target-lane follower as `(speed, gap)` (`neighFollow`).
+    /// order).
     #[allow(clippy::too_many_arguments)]
     pub fn vissim_lane_change_state(
         &self,
@@ -619,13 +619,9 @@ impl MSCFModel_Wiedemann {
         speed: f64,
         stopped: bool,
         lanes: &[vissim_w74::sumo_adapters::SumoLane],
-        rear: Option<(f64, f64)>,
     ) -> Option<i32> {
-        use vissim_w74::lane_change::RearReachInput;
-        use vissim_w74::lane_change_gap::{AdjRear, Bound, GapAcceptInput, GapParams};
         use vissim_w74::sumo_adapters::{SumoLaneChange, SumoVehicle, decide_sumo_lane_change};
-        let behavior = self.vissimBehavior.as_ref()?;
-        if !self.vissimLaneChange {
+        if self.vissimBehavior.is_none() || !self.vissimLaneChange {
             return None;
         }
         let lc = SumoLaneChange {
@@ -635,63 +631,11 @@ impl MSCFModel_Wiedemann {
             on_route: true,
             dwelling: stopped,
             tie_dir: 0,
-            // shortcut: the W74 reserve (FUN_180387760) is not decompiled; uses LC2013's
-            // look-ahead (speed * LOOK_FORWARD 10 s). Upgrade when it is decoded.
-            reserve: speed * 10.,
+            // FUN_180387760 (vissim_w74::lane_change::reserve) is 0 outside a VISSIM platoon
+            // (platooning state +0x14c not in 2..=4). SUMO has no platoons.
+            reserve: 0.,
             want_left_flag: false,
             want_right_flag: false,
-        };
-        // shortcut: GapParams other than +0x320 copy the lane_change_gap test fixture; +0x320 is
-        // the W74 desired distance at z = 0.5. The front checks (DoesFrontVehicleAllowLaneChange,
-        // FUN_1801ab1c0, adjacent front bound) are not decompiled and pass, and SUMO's own
-        // leader/follower `blocked` flags still apply. Upgrade when the offsets are decoded.
-        let params = GapParams {
-            p0c0: 100.0,
-            p400: 36.0,
-            p408: 100.0,
-            p3f0: 1.0,
-            p430: 2.0,
-            p3f8: 0.5,
-            p320: vissim_w74::desired_distance::desired_distance(
-                behavior.ax,
-                behavior.const_term,
-                behavior.speed_coef,
-                0.5,
-                speed,
-            ),
-            p3e8: -3.0,
-            p410: -2.0,
-        };
-        let gap = GapAcceptInput {
-            lc_model: 4,
-            changing: false,
-            lateral: true,
-            front_allows: true,
-            ab1c0_ok: true,
-            has_param3: false,
-            param3_bound: Bound::NegMax,
-            adj_front: None,
-            rear: rear.map(|(rear_speed, gap)| AdjRear {
-                is_real: true,
-                speed: rear_speed,
-                gap,
-                // read only when has_param3
-                reach: RearReachInput {
-                    own_speed: speed,
-                    reachable_speed: speed,
-                    front_speed: 0.0,
-                    rear_speed,
-                    accel: 1.0,
-                    dist_a: 0.0,
-                    dist_b: 0.0,
-                    gross_distance: 0.0,
-                },
-            }),
-            own_speed: speed,
-            own_e0: 0.0,
-            own_698: 0.0,
-            link_220: 0.0,
-            params,
         };
         let vehicle = SumoVehicle {
             pos,
@@ -700,10 +644,13 @@ impl MSCFModel_Wiedemann {
             accel: self.myAccel,
             lane_index,
         };
-        // Lane-change requests never call the longitudinal fallback.
+        // Lane-change requests never call the longitudinal fallback. No gap check: Winner ALC
+        // (0x1801abd00) asserts the ACC model (+0x30 == 4) and W74 is 2.
+        // shortcut: VISSIM's non-ALC gap check for W74 is not decompiled, so SUMO's own `blocked`
+        // flags decide. Upgrade when it is.
         let mut env = WiedemannNetwork {
             fallback: || 0.0,
-            gap: Some(gap),
+            gap: None,
         };
         let d = decide_sumo_lane_change(&vehicle, &lc, &mut env);
         let dir = d.wish.dir as i32;
@@ -714,16 +661,7 @@ impl MSCFModel_Wiedemann {
             // W74 wants the other side: stay, like LC2013 when bestLaneOffset points away.
             return Some(LCA_STAY | LCA_STRATEGIC);
         }
-        let left = dir == 1;
-        let mut state = LCA_STRATEGIC | LCA_URGENT | if left { LCA_LEFT } else { LCA_RIGHT };
-        if d.gap_accepted == Some(false) {
-            state |= if left {
-                LCA_BLOCKED_BY_LEFT_FOLLOWER
-            } else {
-                LCA_BLOCKED_BY_RIGHT_FOLLOWER
-            };
-        }
-        Some(state)
+        Some(LCA_STRATEGIC | LCA_URGENT | if dir == 1 { LCA_LEFT } else { LCA_RIGHT })
     }
 
     /// C++: `int MSCFModel_Wiedemann::getModelID() const` [const, virtual]
@@ -1324,8 +1262,8 @@ mod vissim_w74_tests {
         assert!(plain < 53.0);
     }
 
-    /// Lane 0 ends at 300 m (turn-off), lane 1 continues: W74 wishes left once
-    /// `pos > 300 - reserve`, reserve = speed * 10.
+    /// Lane 0 ends at 300 m (turn-off), lane 1 continues. W74 wishes left once
+    /// `pos > 300 - reserve`, and reserve is 0 outside a platoon.
     fn weave_lanes() -> [vissim_w74::sumo_adapters::SumoLane; 2] {
         let l = |best_length| vissim_w74::sumo_adapters::SumoLane {
             allowed: true,
@@ -1342,30 +1280,26 @@ mod vissim_w74_tests {
         let lanes = weave_lanes();
         for m in [w74_model(&[]), w74_model(&[("vissimW74", "true")])] {
             assert!(!m.vissimLaneChange);
-            assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, false, &lanes, None), None);
+            assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, false, &lanes), None);
         }
         // needs vissimW74 for the behaviour parameters
         let m = w74_model(&[("vissimW74LaneChange", "true")]);
-        assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, false, &lanes, None), None);
+        assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, false, &lanes), None);
     }
 
     #[test]
     fn vissim_lane_change_answer_comes_from_w74() {
         let m = w74_model(&[("vissimW74", "true"), ("vissimW74LaneChange", "true")]);
         let lanes = weave_lanes();
-        let ask = |offset, pos, rear| m.vissim_lane_change_state(offset, 0, pos, 10.0, false, &lanes, rear);
-        // WunschSpwRichtung threshold 300 - 10 * 10 = 200 m: no wish before, SUMO keeps its answer.
-        assert_eq!(ask(1, 199.0, None), None);
+        let ask = |offset, pos| m.vissim_lane_change_state(offset, 0, pos, 10.0, false, &lanes);
+        // WunschSpwRichtung threshold 300 - 0: no wish up to 300 m, SUMO keeps its answer.
+        assert_eq!(ask(1, 250.0), None);
+        assert_eq!(ask(1, 300.0), None);
         let want_left = LCA_LEFT | LCA_STRATEGIC | LCA_URGENT;
-        assert_eq!(ask(1, 201.0, None), Some(want_left));
+        assert_eq!(ask(1, 300.5), Some(want_left));
         // Asked about the other side: stay.
-        assert_eq!(ask(-1, 201.0, None), Some(LCA_STAY | LCA_STRATEGIC));
-        // Rear vehicle 15 m/s at 14 m: decel_ok needs max(13.068 (desired distance), 5 + 5) m,
-        // leaves 0.932 m and -25 / 1.864 < -3 m/s^2: Winner ALC rejects the gap.
-        assert_eq!(ask(1, 250.0, Some((15.0, 14.0))), Some(want_left | LCA_BLOCKED_BY_LEFT_FOLLOWER));
-        // Same rear vehicle at 30 m: accepted.
-        assert_eq!(ask(1, 250.0, Some((15.0, 30.0))), Some(want_left));
+        assert_eq!(ask(-1, 300.5), Some(LCA_STAY | LCA_STRATEGIC));
         // Stopped at a stop (dwelling): W74 never wishes.
-        assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, true, &lanes, None), None);
+        assert_eq!(m.vissim_lane_change_state(1, 0, 300.5, 10.0, true, &lanes), None);
     }
 }

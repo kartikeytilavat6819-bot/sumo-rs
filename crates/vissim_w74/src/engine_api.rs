@@ -405,6 +405,7 @@ mod tests {
                 cutoff_distance: 3.0,
                 max_speed_factor: 1.3,
                 goal_radius: 0.1,
+                mean_force: None,
             },
             steps,
         }

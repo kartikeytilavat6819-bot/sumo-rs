@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Generate SUMO demand/config from VISSIM Project1."""
 import argparse
+import math
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -9,6 +11,7 @@ import xml.etree.ElementTree as ET
 INPX = r"D:\PROJECT1VISSIM\Project1.inpx"
 NET = r"C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo\Project1.net.xml"
 OUTDIR = r"C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo"
+LANE_KMH = 58  # --vissim.default-speed: the speed of every Project1 lane
 
 
 def parse_weight(rel_flow):
@@ -97,17 +100,123 @@ def import_net(netconvert):
     """Import INPX into NET (.inpx geometry is metres; unitLenShort is only VISSIM's display unit)."""
     os.makedirs(OUTDIR, exist_ok=True)
     subprocess.run([netconvert, "--vissim-file", INPX, "--output-file", NET, "--ignore-errors",
-                    "--vissim.default-speed", "58"], check=True)
+                    "--vissim.default-speed", str(LANE_KMH)], check=True)
+
+
+def speed_dist(root, dist):
+    """Mean, sd and range [km/h] of a VISSIM desired-speed distribution (piecewise-linear CDF: uniform segments)."""
+    pts = [(float(p.get("x")), float(p.get("fx"))) for p in
+           root.find(".//desSpeedDistribution[@no='%s']" % dist).iter("speedDistributionDataPoint")]
+    segs = [(f1 - f0, x0, x1) for (x0, f0), (x1, f1) in zip(pts, pts[1:])]
+    mean = sum(w * (a + b) / 2 for w, a, b in segs)
+    sd = math.sqrt(sum(w * (a * a + a * b + b * b) / 3 for w, a, b in segs) - mean * mean)
+    return mean, sd, pts[0][0], pts[-1][0]
+
+
+def speed_factor(root, dist):
+    """VISSIM desired-speed distribution `dist` as a SUMO speedFactor relative to LANE_KMH."""
+    mean, sd, lo, hi = speed_dist(root, dist)
+    # shortcut: the port's speedFactor parses only norm/normc, so uniform 48-58 km/h becomes a bounded normal with
+    # the same mean, sd and range; use the exact shape once a uniform distribution is supported
+    return "normc(%.4f,%.4f,%.4f,%.4f)" % (mean / LANE_KMH, sd / LANE_KMH, lo / LANE_KMH, hi / LANE_KMH)
+
+
+W74_PARAMS = ('        <param key="vissimW74" value="true"/>\n'
+              '        <param key="w74ax" value="2.0"/>\n'
+              '        <param key="w74bxAdd" value="2.0"/>\n'
+              '        <param key="w74bxMult" value="3.0"/>\n')
+
+
+def func_mean(root, tag, no, v_hi):
+    """Mean of a VISSIM speed-dependent acceleration function (y over x in km/h, linear between points) on [0, v_hi]."""
+    pts = [(float(p.get("x")), float(p.get("y"))) for p in
+           root.find(".//%s[@no='%s']" % (tag, no)).iter("accelerationFunctionDataPoint")]
+    area = 0.0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x0 >= v_hi:
+            break
+        xe = min(x1, v_hi)
+        ye = y0 + (y1 - y0) * (xe - x0) / (x1 - x0)
+        area += (xe - x0) * (y0 + ye) / 2
+    return area / v_hi
+
+
+def vehicle_types(root, comp_nos):
+    """One SUMO vType per VISSIM (vehicle type, desired-speed distribution) used by the compositions `comp_nos`, and
+    one vTypeDistribution per composition with VISSIM's relative flows. Returns (blocks, {comp_no: distribution id})."""
+    vtypes = {vt.get("no"): vt for vt in root.iter("vehicleType")}
+    models = {m.get("no"): sum(float(s.get("length")) for s in m.iter("model2D3DSegment")) for m in root.iter("model2D3D")}
+    mdist = {d.get("no"): [(e.get("model2D3D"), float(e.get("share"))) for e in d.iter("model2D3DDistributionElement")]
+             for d in root.iter("model2D3DDistribution")}
+    types, dists, ids = {}, [], {}
+    for vc in root.iter("vehicleComposition"):
+        if vc.get("no") not in comp_nos:
+            continue
+        members = []
+        for rf in vc.iter("vehicleCompositionRelativeFlow"):
+            vt, sd_no = vtypes[rf.get("vehType")], rf.get("desSpeedDistr")
+            tid = "vissim_%s_%s" % (vt.get("no"), sd_no)
+            if tid not in types:
+                # shortcut: one length per VISSIM type (share-weighted mean over its 2D/3D models, articulated
+                # segments summed), not a per-vehicle model draw; split into one vType per model if lengths matter
+                ms = mdist[vt.get("model2D3DDistr")]
+                length = sum(models[m] * w for m, w in ms) / sum(w for _, w in ms)
+                # SUMO has one `accel`: VISSIM's desired-acceleration function averaged over 0..mean desired speed
+                # shortcut: VISSIM's maximum-acceleration and deceleration functions are not mapped (SUMO defaults),
+                # nor is vClass (all passenger); map them if HGV braking or lane permissions matter
+                accel = func_mean(root, "desAccelerationFunction", vt.get("desAccelFunc"), speed_dist(root, sd_no)[0])
+                types[tid] = ('    <vType id="%s" length="%.3f" accel="%.3f" speedFactor="%s" carFollowModel="Wiedemann">\n'
+                              '%s    </vType>' % (tid, length, accel, speed_factor(root, sd_no), W74_PARAMS))
+            members.append((tid, float(rf.get("relFlow"))))
+        ids[vc.get("no")] = "vcomp_%s" % vc.get("no")
+        dists.append('    <vTypeDistribution id="%s" vTypes="%s" probabilities="%s"/>'
+                     % (ids[vc.get("no")], " ".join(t for t, _ in members), " ".join("%g" % w for _, w in members)))
+    return list(types.values()) + dists, ids
 
 
 def passive_nodes(root, net_root):
     """VISSIM conflict areas that are all PASSIVE mean nobody yields: return the SUMO merge/crossing junctions
-    (more than one incoming lane) that should be unregulated (node 1 in Project1)."""
+    (more than one incoming lane) that get passive_node_files() (node 1 in Project1)."""
     if any(ca.get("status") != "PASSIVE" for ca in root.iter("conflictArea")):
         # shortcut: only the all-passive case is handled; map conflict areas to junctions per node if a net mixes them
         return []
     return [j.get("id") for j in net_root.iter("junction")
             if j.get("type") not in ("internal", "dead_end") and len(j.get("incLanes", "").split()) > 1]
+
+
+def passive_node_files(net_root, nodes):
+    """(nod.xml, con.xml) text for passive nodes: right_before_left (no internal junctions) with pass on every
+    connection, so nobody yields. Not `unregulated`: that leaves links without foes, so vehicles merging into one
+    lane from different internal lanes never see each other and overlap (node1_collisions.md)."""
+    vias = {":%s_" % n for n in nodes}
+    cons = [c for c in net_root.iter("connection")
+            if not c.get("from").startswith(":") and c.get("via", "").rsplit("_", 2)[0] + "_" in vias]
+    nod = "<nodes>\n%s</nodes>\n" % "".join('    <node id="%s" type="right_before_left"/>\n' % n for n in nodes)
+    con = "<connections>\n%s</connections>\n" % "".join(
+        '    <connection from="%s" to="%s" fromLane="%s" toLane="%s" pass="true"/>\n'
+        % (c.get("from"), c.get("to"), c.get("fromLane"), c.get("toLane")) for c in cons)
+    return nod, con
+
+
+def merge_only_foes(net_text, nodes):
+    """Keep only foes that merge into the same lane at passive nodes. VISSIM vehicles do not enter an occupied
+    merge (no side-by-side pairs at a connector end in the oracle) but ignore crossers on a passive area."""
+    target = {m.group(3): (m.group(1), m.group(2)) for m in re.finditer(
+        r'<connection from="[^:"][^"]*" to="([^"]+)" fromLane="\d+" toLane="(\d+)"[^>]*via="([^"]+)"', net_text)}
+    for node in nodes:
+        j = re.search(r'<junction id="%s" [^>]*intLanes="([^"]*)"[^>]*>(.*?)</junction>' % re.escape(node), net_text, re.S)
+        tgt = [target[lane] for lane in j.group(1).split()]
+        n = len(tgt)
+
+        def keep(m):
+            bits = "".join(b if b == "1" and tgt[n - 1 - k] == tgt[int(m.group(2))] else "0"
+                           for k, b in enumerate(m.group(3)))  # foes bit k counts from the right
+            return m.group(1) + bits + '"'
+
+        body, count = re.subn(r'(<request index="(\d+)"\s+response="0+" foes=")([01]+)"', keep, j.group(2))
+        assert count == n, "passive node %s: %d of %d requests have an all-zero response" % (node, count, n)
+        net_text = net_text[:j.start(2)] + body + net_text[j.end(2):]
+    return net_text
 
 
 def main():
@@ -137,6 +246,7 @@ def main():
             "link": vi.get("link"),
             "volume": int(vol_elem.get("volume")),
             "vehComp": vol_elem.get("vehComp"),
+            "volType": vol_elem.get("volType"),
         })
 
     # connector successors: VISSIM vehicles keep driving past a route's destLink
@@ -157,6 +267,8 @@ def main():
             weight = parse_weight(vr.get("relFlow", ""))
             routes.append((filtered, weight, vr.get("destLink")))
         decisions[link] = routes
+
+    vtype_blocks, comp_ids = vehicle_types(root, {inp["vehComp"] for inp in inputs})
 
     skipped = 0
     routes_emitted = 0
@@ -189,10 +301,17 @@ def main():
             '    <routeDistribution id="%s">\n%s\n    </routeDistribution>'
             % (dist_id, "\n".join(route_lines))
         )
+        # VISSIM volType="STOCHASTIC": Poisson arrivals at the hourly volume, i.e. exponential headways with rate
+        # vol/3600 per s, drawn from the sim's flow RNG (so each --seed gives a different arrival stream)
+        if inp["volType"] != "STOCHASTIC":
+            # shortcut: VISSIM's EXACT volumes would need evenly spaced insertion (vehsPerHour); only STOCHASTIC is used
+            print("Warning: input link %s volType %s generated as Poisson arrivals" % (link, inp["volType"]))
+        # departSpeed="desired": VISSIM enters vehicles at their desired speed and holds them back while that is
+        # unsafe; "max" squeezes a slower car into a short Poisson gap and Wiedemann then brakes it at 9 m/s^2
         flow_blocks.append(
-            '    <flow id="flow_%s" type="vissimCar" route="%s" vehsPerHour="%d" '
-            'begin="0" end="60" departLane="best" departSpeed="max"/>'
-            % (link, dist_id, vol)
+            '    <flow id="flow_%s" type="%s" route="%s" period="exp(%.6f)" '
+            'begin="0" end="60" departLane="best" departSpeed="desired"/>'
+            % (link, comp_ids[inp["vehComp"]], dist_id, vol / 3600.0)
         )
 
     pt_types, pt_vehs = pt_lines(root, net_tree.getroot(), edges, succ, 60)
@@ -204,13 +323,9 @@ def main():
         with open(rou_path, "w", encoding="utf-8") as f:
             f.write('<?xml version="1.0" encoding="UTF-8"?>\n')
             f.write("<routes>\n")
-            f.write('    <vType id="vissimCar" carFollowModel="Wiedemann">\n')
-            f.write('        <param key="vissimW74" value="true"/>\n')
-            f.write('        <param key="w74ax" value="2.0"/>\n')
-            f.write('        <param key="w74bxAdd" value="2.0"/>\n')
-            f.write('        <param key="w74bxMult" value="3.0"/>\n')
-            f.write("    </vType>\n")
-            for b in pt_types + dist_blocks + flow_blocks + pt_vehs:
+            # VISSIM vehicle types (length, accel, desired speed instead of SUMO's normc(1,0.1) around the 58 km/h lane
+            # speed) mixed by each input's vehicle composition
+            for b in vtype_blocks + pt_types + dist_blocks + flow_blocks + pt_vehs:
                 f.write(b + "\n")
             f.write("</routes>\n")
 
@@ -231,18 +346,26 @@ def main():
             f.write("    </output>\n")
             f.write("</configuration>\n")
 
-        # applied by `netconvert -s Project1.net.xml -n Project1_passive.nod.xml` (see README, or --netconvert)
+        # applied with --netconvert: `netconvert -s NET -n Project1_passive.nod.xml -x Project1_passive.con.xml`, then
+        # merge_only_foes() on its output (netconvert alone keeps crossing foes, and SUMO brakes for crossers)
         nod_path = os.path.join(OUTDIR, "Project1_passive.nod.xml")
-        with open(nod_path, "w", encoding="utf-8") as f:
-            f.write("<nodes>\n%s</nodes>\n" % "".join('    <node id="%s" type="unregulated"/>\n' % n for n in passive))
+        con_path = os.path.join(OUTDIR, "Project1_passive.con.xml")
+        nod, con = passive_node_files(net_tree.getroot(), passive)
+        for path, text in ((nod_path, nod), (con_path, con)):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
         if args.netconvert:
-            subprocess.run([args.netconvert, "-s", NET, "-n", nod_path, "-o", NET], check=True)
+            subprocess.run([args.netconvert, "-s", NET, "-n", nod_path, "-x", con_path, "-o", NET], check=True)
+            with open(NET, encoding="utf-8") as f:
+                net_text = merge_only_foes(f.read(), passive)
+            with open(NET, "w", encoding="utf-8") as f:
+                f.write(net_text)
 
     print("inputs: %d" % len(inputs))
     print("routes emitted: %d" % routes_emitted)
     print("skipped inputs: %d" % skipped)
     print("pt vehicles: %d" % len(pt_vehs))
-    print("unregulated (passive conflict areas): %s" % " ".join(passive))
+    print("passive nodes (no yielding, merge foes only): %s" % " ".join(passive))
 
 
 if __name__ == "__main__":

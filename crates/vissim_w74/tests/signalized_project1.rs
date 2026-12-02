@@ -3,7 +3,8 @@
 //! -> `SignalEngine::vap` -> `step`) for two full cycles on empty approaches.
 //!
 //! With idle detectors (no calls, every headway long enough to gap out) the
-//! program cycles stage 2+6 -> 4 -> 8 -> 2+6 with a 55 s period:
+//! program cycles stage 2+6 -> 4 -> 8 -> 2+6 with a 55 s period, plus 0.1 s whenever an
+//! intergreen reads 1 ulp short on Vissim's SimSec clock (here the second 2->4, see vap_timing_gap.md):
 //! - K2/K6 gap out at min green (5 s; recall calls on 4/8 are the conflicting call),
 //! - K4 waits intergreen 2->4 (5 s) plus the 4 s LPI timer, K8 another 4 s
 //!   (it shares the LPI timer, which K4 resets),
@@ -168,28 +169,30 @@ fn project1_full_cycle_display_timeline() {
         iv(Red, 81, Some(551)),
         iv(Green, 551, Some(601)),
         iv(Amber, 601, Some(631)),
-        iv(Red, 631, Some(1101)),
-        iv(Green, 1101, Some(1151)),
-        iv(Amber, 1151, Some(1181)),
-        iv(Red, 1181, None),
+        // 2/6 red from 63.1 s: the 2->4 clearance reads 65.1 - 63.1 = 1.999999999999993 s < 2 s on
+        // SimSec at tick 651, so the second cycle runs 0.1 s late from K4 on (55.1 s).
+        iv(Red, 631, Some(1102)),
+        iv(Green, 1102, Some(1152)),
+        iv(Amber, 1152, Some(1182)),
+        iv(Red, 1182, None),
     ];
     let k4 = vec![
         iv(Red, 1, Some(141)),
         iv(Green, 141, Some(501)),
         iv(Amber, 501, Some(531)),
-        iv(Red, 531, Some(691)),
-        iv(Green, 691, Some(1051)),
-        iv(Amber, 1051, Some(1081)),
-        iv(Red, 1081, None),
+        iv(Red, 531, Some(692)),
+        iv(Green, 692, Some(1052)),
+        iv(Amber, 1052, Some(1082)),
+        iv(Red, 1082, None),
     ];
     let k8 = vec![
         iv(Red, 1, Some(181)),
         iv(Green, 181, Some(501)),
         iv(Amber, 501, Some(531)),
-        iv(Red, 531, Some(731)),
-        iv(Green, 731, Some(1051)),
-        iv(Amber, 1051, Some(1081)),
-        iv(Red, 1081, None),
+        iv(Red, 531, Some(732)),
+        iv(Green, 732, Some(1052)),
+        iv(Amber, 1052, Some(1082)),
+        iv(Red, 1082, None),
     ];
     assert_eq!(intervals(&out, 2), k26, "K2");
     assert_eq!(intervals(&out, 6), k26, "K6");
@@ -219,14 +222,14 @@ fn project1_stage_order_and_cycle_length() {
             (141, vec![4]),
             (181, vec![8]),
             (551, vec![2, 6]),
-            (691, vec![4]),
-            (731, vec![8]),
-            (1101, vec![2, 6]),
+            (692, vec![4]),
+            (732, vec![8]),
+            (1102, vec![2, 6]),
         ]
     );
 
-    // Constant cycle length of 55 s for every served stage.
-    let cycle = ticks(55.0);
+    // Cycle length 55 s + the 0.1 s SimSec clearance tick (see the K2 timeline) for every served stage.
+    let cycle = ticks(55.1);
     for g in [2, 4, 6, 8] {
         let on = green_onsets(&out, g);
         for w in on.windows(2) {
@@ -346,12 +349,13 @@ fn project1_intergreen_and_red_clearance() {
             .map(|i| i.start)
             .expect("green period")
     };
-    for after in [1, 600] {
+    // The second 2 -> 4 clearance (red at 63.1 s) takes one extra tick on SimSec.
+    for (after, late) in [(1, 0), (600, 1)] {
         assert_eq!(green_start(2, after) - red_start(4, after), clearance);
         assert_eq!(green_start(6, after) - red_start(8, after), clearance);
         assert_eq!(
             green_start(4, after) - red_start(2, after),
-            clearance + ticks(4.0)
+            clearance + ticks(4.0) + late
         );
     }
 

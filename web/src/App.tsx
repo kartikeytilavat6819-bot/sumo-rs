@@ -3,6 +3,7 @@ import { baselineScenario, freshExperiment } from './data/scenarioFixtures';
 import { BRIDGE_URL, useBridge, type ConnectionStatus } from './lib/bridge';
 import { standardsEndpoint, useStandards } from './lib/standards';
 import { formatClock } from './lib/format';
+import { rbcFromPlan, scenarioPlans } from './lib/signalPlan';
 import type { ScenarioSource } from './lib/location';
 import { captureBaseline, deriveResults, type ResultsDocument } from './lib/results';
 import {
@@ -50,7 +51,9 @@ const NAV_ITEMS: { id: PanelTab; label: string; icon: IconName }[] = [
 ];
 
 // Engine panel setups: the request fixtures from docs/engine-api.md (engine_api.rs tests).
-// shortcut: fixed demo setups, not derived from the scenario; upgrade when the scenario carries signal/pedestrian data.
+// RBC uses these only when the scenario has no usable signal plan.
+// shortcut: VAP and pedestrians are always these fixtures, the scenario carries no .vap/.pua or
+// pedestrian scene; upgrade when it does.
 const ENGINE_VAP: VapSetup = {
   vapSource:
     'PROGRAM p; ia := Interstage_active(1, 2); IF Stage_active(1) AND (Stage_duration(1) >= 2) THEN Interstage(1, 2) END.',
@@ -275,6 +278,10 @@ export function App() {
   const lights = frame?.trafficLights ?? [];
   const activeSignalId = lights.find((light) => light.id === signalId)?.id ?? lights[0]?.id ?? '';
   const signal = signalSummary(lights, activeSignalId);
+  // The selected light's plan (netconvert names a tl after its node), else the first one.
+  const plans = scenarioPlans(baseDoc?.signals);
+  const plan = plans.find((entry) => entry.node_id === activeSignalId) ?? plans[0];
+  const engineRbc = (plan ? rbcFromPlan(plan) : null) ?? ENGINE_RBC;
   const hasTimeline = frames.length > 0;
   const standardsAttention = standards.report
     ? standards.report.counts.error + standards.report.counts.warning + standards.report.counts.exception
@@ -719,7 +726,7 @@ export function App() {
               )}
               {panelTab === 'location' && <LocationPanel bridgeUrl={bridge.endpoint} onLoad={loadLocation} />}
               {panelTab === 'engines' && (
-                <EnginePanel bridgeUrl={bridge.endpoint} vap={ENGINE_VAP} rbc={ENGINE_RBC} pedestrians={ENGINE_PEDESTRIANS} />
+                <EnginePanel bridgeUrl={bridge.endpoint} vap={ENGINE_VAP} rbc={engineRbc} pedestrians={ENGINE_PEDESTRIANS} />
               )}
             </div>
           </aside>

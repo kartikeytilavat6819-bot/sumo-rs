@@ -113,23 +113,51 @@ pub fn front_closing_rate_ok(
 // 0x1801abd00 gap check (FzWechseltSpur_WinnerALCModel)
 // ---------------------------------------------------------------------------------------------
 
-/// Behaviour fields read by 0x1801abd00.
+/// `CDrivingBehavior` fields read by 0x1801abd00. 0x1801abd00 reads them straight from the
+/// behaviour. They are filled by the `CDrivingBehaviorBase::Set*` setters of Network.dll, whose
+/// stores name each offset (setter address in brackets; `CDrivingBehaviorBase` is at offset 0, as
+/// `IsAutomaticLaneChangeActive` reads `+0x458` = `SetAutomaticLaneChange`). They are Automatic
+/// Lane Change (ALC) attributes. 0x1801abd00 asserts the car-following model `+0x30 == 4` (ACC,
+/// see `ICarFollowingModel::Create`), so a W74 vehicle (`+0x30 == 2`) never reaches this check.
 #[derive(Clone, Copy, Debug)]
 pub struct GapParams {
+    /// `+0xc0` `LookBackDistMax` [0x180abb930]: gap assumed without a rear vehicle (m).
     pub p0c0: f64,
-    /// km/h values divided by 3.6.
+    /// `+0x400` `ALC_delta_v_limit` [0x180abc570] (km/h, divided by 3.6 here).
     pub p400: f64,
+    /// `+0x408` `ALC_v_limit_max` [0x180abc580] (km/h).
     pub p408: f64,
-    /// Factor used when the vehicle is not changing (`+0x104 == 0`).
+    /// `+0x3f0` `ALC_T_r` [0x180abc550]: factor used when the vehicle is not changing (`+0x104 == 0`).
     pub p3f0: f64,
-    /// Factor used when it is changing.
+    /// `+0x430` `ALC_T_r_cancel` [0x180abc5d0]: factor used while it is changing.
     pub p430: f64,
+    /// `+0x3f8` `ALC_tau_ego_faster_direct` [0x180abc560].
     pub p3f8: f64,
-    /// `+800` (0x320): minimum distance.
+    /// `+800` (0x320) `ACC_StandstillSafetyDistance` [0x180abc370]: minimum distance.
     pub p320: f64,
-    /// `+1000` (0x3e8): deceleration limit.
+    /// `+1000` (0x3e8) `ALC_a_d_r_acc` [0x180abc540]: deceleration limit.
     pub p3e8: f64,
+    /// `+0x410` `ALC_a_ego_d_f_acc` [0x180abc590].
     pub p410: f64,
+}
+
+impl GapParams {
+    /// VISSIM 2027 values of the attributes above (`lookBackDistMax`, `alc_delta_v_limit`,
+    /// `alc_v_limit_max`, `alc_T_r`, `alc_T_r_cancel`, `alc_tau_ego_faster_direct`,
+    /// `acc_StandSafDist`, `alc_a_d_r_acc`, `alc_a_ego_d_f_acc`). All 8 driving behaviours in
+    /// Project1.inpx carry these values. UNPROVEN: that the loader stores the .inpx value
+    /// unconverted. The `/ 3.6` on `+0x400/+0x408` agrees with km/h storage.
+    pub const VISSIM_DEFAULT: GapParams = GapParams {
+        p0c0: 150.0,
+        p400: 30.0,
+        p408: 160.0,
+        p3f0: 1.4,
+        p430: 0.4,
+        p3f8: 1.0,
+        p320: 5.0,
+        p3e8: -3.0,
+        p410: -4.0,
+    };
 }
 
 /// Rear speed assumed without a rear vehicle: min(`+0x408`, `+0x400` + link `+0x220`), km/h -> m/s.
@@ -479,6 +507,31 @@ mod tests {
             link_220: 36.0,
             params: params(),
         }
+    }
+
+    #[test]
+    fn vissim_default_decel_check() {
+        let p = GapParams::VISSIM_DEFAULT;
+        // own 10, rear 15, not changing: need 5 * 1.4 + 10 * 1.0 = 17 > standstill 5.
+        // gap 30: rem 13, 0 - 25 / 26 = -0.96 >= -3 -> accept
+        assert!(decel_ok(15.0, 10.0, 30.0, false, 0.0, &p));
+        // gap 17: rem 0 -> reject
+        assert!(!decel_ok(15.0, 10.0, 17.0, false, 0.0, &p));
+        // gap 20: rem 3, -25 / 6 = -4.17 < -3 -> reject; 21.2: rem 4.2, -2.98 -> accept
+        assert!(!decel_ok(15.0, 10.0, 20.0, false, 0.0, &p));
+        assert!(decel_ok(15.0, 10.0, 21.2, false, 0.0, &p));
+        // changing uses ALC_T_r_cancel 0.4: need 2 + 10 = 12, gap 20: rem 8, -1.5625 -> accept
+        assert!(decel_ok(15.0, 10.0, 20.0, true, 0.0, &p));
+        // own 0, rear 2: need 2.8 < standstill 5. gap 6: rem 1, -2 -> accept; 5.5: -4 -> reject
+        assert!(decel_ok(2.0, 0.0, 6.0, false, 0.0, &p));
+        assert!(!decel_ok(2.0, 0.0, 5.5, false, 0.0, &p));
+        // slower rear vehicle: never rejected here
+        assert!(decel_ok(9.0, 10.0, 0.5, false, 0.0, &p));
+        // no rear vehicle: min(160, 30 + 50) km/h = 80 / 3.6
+        assert_eq!(no_rear_assumed_speed(p.p408, p.p400, 50.0), 30.0 / 3.6 + 50.0 / 3.6);
+        // front kind 1: t = -10 / -4 = 2.5 s; limit 3 accepts, limit 2 rejects
+        assert!(front_time_ok(1, 3.0, 10.0, 0.0, 0.0, p.p410, 0.0));
+        assert!(!front_time_ok(1, 2.0, 10.0, 0.0, 0.0, p.p410, 0.0));
     }
 
     #[test]

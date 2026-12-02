@@ -5,6 +5,9 @@
 //! (`SocialForceParams` A/B/lambda getters, `get_social_force_cutoff`, the population grid).
 //! shortcut: force formulas, relaxation and speed clamp are Helbing's, not the binary's; replace
 //! each function once the PTV step / force routines are decompiled.
+//! Exception: with `StepConfig::mean_force` set, the fellow forces follow the decompiled
+//! `ComputeForcesWithFellow` (0x18002c5e0), fellow selection follows `CalculateDistances`
+//! (0x18002bf80) and the interaction cap follows their caller (0x18002a790).
 
 use crate::pedestrian::{SocialForceParams, get_social_force_cutoff};
 use crate::pedestrian_population::AgentPopulation;
@@ -24,6 +27,24 @@ pub struct StepConfig {
     pub max_speed_factor: f64,
     /// Within this distance of the goal the desired velocity is zero (m).
     pub goal_radius: f64,
+    /// Viswalk's velocity-dependent fellow term; `None` keeps the plain Helbing step.
+    pub mean_force: Option<MeanForce>,
+}
+
+/// Fields of the PedestrianModel `Parameters` block used by `ComputeForcesWithFellow` beyond
+/// `SocialForceParams` (library defaults from `Parameters::Parameters`, 0x18001b3a0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeanForce {
+    /// `+0x20`, Vissim ASocMean (default 1.0).
+    pub a: f64,
+    /// `+0x28`, Vissim BSocMean in m (default 0.5).
+    pub b: f64,
+    /// `+0x70`, Vissim VD in s (default 2.0): look-ahead applied to the relative velocity.
+    pub vd: f64,
+    /// `+0xb0`, Vissim ReactToN (default 8).
+    pub react_to_n: u32,
+    /// `+0x30` (default 10.0): cap on |fellow forces + wall forces|.
+    pub max_interaction: f64,
 }
 
 /// Straight wall segment `a`-`b`.
@@ -97,12 +118,97 @@ pub fn neighbor_force(
         return [0.0, 0.0]; // coincident agents: direction undefined
     }
     let n = scale(d, 1.0 / dist);
+    // The binary floors the distance at 0.1 m inside the exponent.
     let mag = p.ap
-        * ((2.0 * cfg.radius - dist) / p.bp).exp()
+        * ((2.0 * cfg.radius - dist.max(0.1)) / p.bp).exp()
         * get_social_force_cutoff(cfg.cutoff_distance, dist);
     let cos_phi = -dot(n, e_i);
     let w = p.lambda + (1.0 - p.lambda) * (1.0 + cos_phi) * 0.5;
     scale(n, mag * w)
+}
+
+/// Elliptical term of `ComputeForcesWithFellow` (Johansson et al. 2007, specification II):
+/// `y = VD (v_j - v_i)`, `w = max(d, 0.1) n - y`, `2b = sqrt(max((|w| + max(d, 0.1))^2 - |y|^2, 0.001))`,
+/// `f = A exp(-b / B) cutoff(d) (|w| + max(d, 0.1)) / (4b) (w / |w| + n)`.
+/// Only for a fellow ahead of the own velocity; a standing agent gets none (0/0 compares false).
+/// The side-preference rotation (`Parameters+0xb8`) is left out: its default angle 0 disables it.
+pub fn mean_force(
+    pi: [f64; 2],
+    vi: [f64; 2],
+    pj: [f64; 2],
+    vj: [f64; 2],
+    m: &MeanForce,
+    cfg: &StepConfig,
+) -> [f64; 2] {
+    let d = sub(pi, pj);
+    let dist = norm(d);
+    let cut = get_social_force_cutoff(cfg.cutoff_distance, dist);
+    if dist == 0.0 || cut == 0.0 {
+        return [0.0, 0.0];
+    }
+    let n = [d[0] / dist, d[1] / dist];
+    let cos = dot(vi, scale(n, -1.0)) / norm(vi);
+    if !(0.0 < cos) {
+        return [0.0, 0.0];
+    }
+    let dd = dist.max(0.1);
+    let y = scale(sub(vj, vi), m.vd);
+    let w = sub(scale(n, dd), y);
+    let wn = norm(w);
+    let s = wn + dd;
+    let b2 = (s * s - dot(y, y)).max(0.001).sqrt();
+    let k = s / (b2 * 0.5 * 4.0);
+    let e = (-(b2 * 0.5) / m.b).exp() * cut * m.a;
+    [k * (w[0] / wn + n[0]) * e, k * (w[1] / wn + n[1]) * e]
+}
+
+/// `CalculateDistances`: with more than `n` candidates, squared distances go into 128 bins of
+/// width `(cell * 5.662511103741872)^2 / 128`; the threshold is the upper edge of the bin where
+/// the count reaches `n`. Fellows with `d^2 < threshold` interact. Otherwise `f64::MAX`.
+pub fn react_threshold(d2: &[f64], n: u32, cell: f64) -> f64 {
+    if d2.len() as u64 <= n as u64 {
+        return f64::MAX;
+    }
+    let width = cell * 5.662511103741872 * cell * 5.662511103741872 * 0.0078125;
+    let inv = 1.0 / width;
+    let max = d2.iter().fold(0.0, |a: f64, &d| if d <= a { a } else { d });
+    let mut hist = [0u32; 128];
+    for &d in d2 {
+        hist[((d * inv) as u64).min(127) as usize] += (d < max) as u32;
+    }
+    let (mut cum, mut k) = (0u32, 0usize);
+    while k < 128 && cum < n {
+        cum += hist[k];
+        k += 1;
+    }
+    k as f64 * width
+}
+
+/// Target of the desired direction: `goal`, or, when the straight line to it crosses a wall, the
+/// end of the first wall crossed, extended `2 * radius` past it, on the side of the shorter detour.
+/// shortcut: one-hop visibility routing stands in for Viswalk's distance-potential direction
+/// (the potential branch of `CalculateDrivingForce`); replace once that potential is ported.
+pub fn route_aim(pos: [f64; 2], goal: [f64; 2], walls: &[Wall], radius: f64) -> [f64; 2] {
+    let r = sub(goal, pos);
+    let mut first: Option<(f64, &Wall)> = None;
+    for w in walls {
+        let s = sub(w.b, w.a);
+        let den = r[0] * s[1] - r[1] * s[0];
+        if den == 0.0 {
+            continue;
+        }
+        let q = sub(w.a, pos);
+        let t = (q[0] * s[1] - q[1] * s[0]) / den;
+        let u = (q[0] * r[1] - q[1] * r[0]) / den;
+        if t > 0.0 && t <= 1.0 && (0.0..=1.0).contains(&u) && first.is_none_or(|(ft, _)| t < ft) {
+            first = Some((t, w));
+        }
+    }
+    let Some((_, w)) = first else { return goal };
+    let past = |end: [f64; 2], other: [f64; 2]| add(end, scale(unit(sub(end, other)), 2.0 * radius));
+    let (p, q) = (past(w.a, w.b), past(w.b, w.a));
+    let detour = |c: [f64; 2]| norm(sub(c, pos)) + norm(sub(goal, c));
+    if detour(p) <= detour(q) { p } else { q }
 }
 
 /// Repulsion from the closest point of a wall: `As * exp((r - d) / Bs) * cutoff(d) * n`.
@@ -150,21 +256,52 @@ pub fn step(
         let a = &pop.agents[i];
         let p = &params[a.parameters];
         let m = &motion[i];
-        let e = unit(sub(m.goal, a.pos));
-        let mut f = goal_force(a.pos, m.vel, m.goal, a.desired_speed, cfg);
+        let aim = route_aim(a.pos, m.goal, walls, cfg.radius);
+        let e = unit(sub(aim, a.pos));
+        let mut f = goal_force(a.pos, m.vel, aim, a.desired_speed, cfg);
         let (cx, cy) = a.cell;
         // determinism: force sum order = cells row-major, then bucket insertion order.
+        let mut fellows: Vec<usize> = Vec::new();
         for iy in (cy - ry).max(0)..=(cy + ry).min(grid.ny - 1) {
             for ix in (cx - rx).max(0)..=(cx + rx).min(grid.nx - 1) {
-                for &j in &pop.cells[grid.cell_index((ix, iy))] {
-                    if j != i {
-                        f = add(f, neighbor_force(a.pos, pop.agents[j].pos, e, p, cfg));
-                    }
-                }
+                fellows.extend(pop.cells[grid.cell_index((ix, iy))].iter().copied().filter(|&j| j != i));
             }
         }
-        for w in walls {
-            f = add(f, wall_force(a.pos, w, p, cfg));
+        match &cfg.mean_force {
+            None => {
+                for &j in &fellows {
+                    f = add(f, neighbor_force(a.pos, pop.agents[j].pos, e, p, cfg));
+                }
+                for w in walls {
+                    f = add(f, wall_force(a.pos, w, p, cfg));
+                }
+            }
+            Some(mf) => {
+                let d2: Vec<f64> = fellows
+                    .iter()
+                    .map(|&j| {
+                        let d = sub(a.pos, pop.agents[j].pos);
+                        dot(d, d)
+                    })
+                    .collect();
+                let thr = react_threshold(&d2, mf.react_to_n, grid.cell_size[0]);
+                let mut inter = [0.0, 0.0];
+                for (k, &j) in fellows.iter().enumerate() {
+                    if d2[k] < thr {
+                        let pj = pop.agents[j].pos;
+                        inter = add(inter, mean_force(a.pos, m.vel, pj, motion[j].vel, mf, cfg));
+                        inter = add(inter, neighbor_force(a.pos, pj, e, p, cfg));
+                    }
+                }
+                for w in walls {
+                    inter = add(inter, wall_force(a.pos, w, p, cfg));
+                }
+                let s = norm(inter);
+                if mf.max_interaction < s {
+                    inter = scale([inter[0] / s, inter[1] / s], mf.max_interaction);
+                }
+                f = add(f, inter);
+            }
         }
         forces.push(f);
     }
@@ -208,6 +345,7 @@ mod tests {
             cutoff_distance: 3.0,
             max_speed_factor: 1.3,
             goal_radius: 0.1,
+            mean_force: None,
         }
     }
 
@@ -358,5 +496,79 @@ mod tests {
             (p.agents, m)
         };
         assert_eq!(run(), run());
+    }
+
+    /// Cross of two 3 m corridors (|y| <= 1.5 and |x| <= 1.5, arms to 30 m), as in
+    /// analysis/pedestrian_validation_real.md.
+    fn cross_walls() -> Vec<Wall> {
+        let (w, l) = (1.5, 30.0);
+        let mut walls = Vec::new();
+        for s in [-1.0, 1.0] {
+            for t in [-1.0, 1.0] {
+                walls.push(Wall { a: [t * w, s * w], b: [t * l, s * w] });
+                walls.push(Wall { a: [s * w, t * w], b: [s * w, t * l] });
+            }
+        }
+        walls
+    }
+
+    #[test]
+    fn agent_pushed_into_side_arm_walks_back_out() {
+        // Seed-42 agent 59-like case: W-bound, pushed into the S-N arm against its x = -1.5 wall.
+        // A straight goal at (-1000, 0) used to hold it there (wall force = goal force, < 1 m in 30 s).
+        let vw = SocialForceParams { ap: 2.72, bp: 0.2, as_: 2.72, bs: 0.2, lambda: 0.176 };
+        let c = StepConfig { tau: 0.4, radius: 0.25, ..cfg() };
+        let walls = cross_walls();
+        assert_eq!(route_aim([-1.25, 6.4], [-1000.0, 0.0], &walls, 0.25), [-1.5, 1.0]);
+        let mut p = AgentPopulation::new(GridSpec {
+            origin: [-60.0, -60.0],
+            cell_size: [1.0, 1.0],
+            nx: 120,
+            ny: 120,
+        });
+        put(&mut p, [-1.25, 6.4]);
+        let mut m = [Motion { vel: [0.0, 0.0], goal: [-1000.0, 0.0] }];
+        for _ in 0..300 {
+            step(&mut p, &mut m, &[vw], &walls, &c);
+        }
+        let [x, y] = p.agents[0].pos;
+        assert!(y.abs() < 1.5 && x < -10.0, "still stuck at ({x}, {y})");
+    }
+
+    #[test]
+    fn route_aim_keeps_visible_goal() {
+        let walls = cross_walls();
+        assert_eq!(route_aim([-20.0, 1.4], [1000.0, 0.0], &walls, 0.25), [1000.0, 0.0]);
+        assert_eq!(route_aim([1.4, -20.0], [0.0, 1000.0], &walls, 0.25), [0.0, 1000.0]);
+    }
+
+    #[test]
+    fn mean_force_matches_elliptical_closed_form() {
+        let m = MeanForce { a: 0.4, b: 2.8, vd: 3.0, react_to_n: 8, max_interaction: 10.0 };
+        let (pi, vi, pj, vj) = ([0.0, 0.0], [1.0, 0.1], [2.0, 0.5], [-0.8, 0.0]);
+        let f = mean_force(pi, vi, pj, vj, &m, &cfg());
+        // Johansson et al. (2007) spec II with dt = VD, written independently of mean_force.
+        let d = sub(pi, pj);
+        let y = scale(sub(vj, vi), 3.0);
+        let dy = sub(d, y);
+        let b = 0.5 * ((norm(d) + norm(dy)).powi(2) - dot(y, y)).sqrt();
+        let g = 0.4 * (-b / 2.8).exp() * (norm(d) + norm(dy)) / (2.0 * b) * 0.5;
+        let want = scale(add(unit(d), unit(dy)), g);
+        assert!((f[0] - want[0]).abs() < 1e-12 && (f[1] - want[1]).abs() < 1e-12, "{f:?} vs {want:?}");
+        assert!(f[1] < 0.0, "fellow up-right pushes i down: {f:?}");
+        // Fellow behind the own velocity, or a standing agent: no mean force.
+        assert_eq!(mean_force(pi, [-1.0, 0.0], pj, vj, &m, &cfg()), [0.0, 0.0]);
+        assert_eq!(mean_force(pi, [0.0, 0.0], pj, vj, &m, &cfg()), [0.0, 0.0]);
+        // Beyond the cutoff.
+        assert_eq!(mean_force(pi, vi, [3.5, 0.0], vj, &m, &cfg()), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn react_threshold_is_histogram_bin_edge() {
+        let d2: Vec<f64> = (1..=10).map(|k| 0.1 * k as f64).collect();
+        let width = 5.662511103741872 * 5.662511103741872 * 0.0078125;
+        // Bins of 0.2505 m^2 hold 2, 3, 2, 2 (the maximum 1.0 is not counted): 8 reached in bin 3.
+        assert_eq!(react_threshold(&d2, 8, 1.0), 4.0 * width);
+        assert_eq!(react_threshold(&d2[..8], 8, 1.0), f64::MAX);
     }
 }

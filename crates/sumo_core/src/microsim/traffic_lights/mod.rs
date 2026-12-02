@@ -10,6 +10,7 @@ pub mod ms_rail_signal;
 pub mod ms_rail_signal_constraint;
 pub mod ms_rail_signal_control;
 pub mod ms_simple_traffic_light_logic;
+pub mod ms_vissim_w74_traffic_light_logic;
 pub mod ms_swarm_traffic_light_logic;
 pub mod ms_traffic_light_logic;
 pub mod mssotl_congestion_policy;

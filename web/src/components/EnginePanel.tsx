@@ -391,7 +391,8 @@ function VapSection({ setup, bridgeUrl, fetchImpl }: { setup: VapSetup; bridgeUr
 
 // ---------- RBC ----------
 
-export interface RbcSetup { phases: PhaseConfig[]; dt: number }
+/** `label` names where the phases came from (a scenario plan); none means the demo fixture. */
+export interface RbcSetup { phases: PhaseConfig[]; dt: number; label?: string }
 
 function RbcSection({ setup, bridgeUrl, fetchImpl }: { setup: RbcSetup; bridgeUrl: string; fetchImpl: typeof fetch }) {
   const [history, setHistory] = useState<RbcStepRequest[]>([]);
@@ -424,6 +425,7 @@ function RbcSection({ setup, bridgeUrl, fetchImpl }: { setup: RbcSetup; bridgeUr
       <div className="panel-intro">
         <span className="eyebrow">/rbc</span>
         <h2>Ring-barrier controller</h2>
+        <p className="fine-print">{setup.label ?? 'Demo phases: the scenario has no signal plan'}</p>
       </div>
       <Controls stepper={stepper} onReset={reset} label="RBC" />
       <ErrorBanner stepper={stepper} />

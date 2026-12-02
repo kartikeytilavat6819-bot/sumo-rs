@@ -4,6 +4,7 @@
 //! Ported:
 //! - `WunschSpwRichtung` @0x1801db2a0 (decision tail) with its helpers
 //!   `FUN_1801d1f00` (can reach lane at offset) and `FUN_1801daff0` (finalise direction).
+//! - `FUN_180387760` (platoon lane-change reserve read by `WunschSpwRichtung`).
 //! - `RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes` @0x1801ab9f0
 //!   (identified by its inlined assert lambdas 0x1801abca0/cc0/ce0).
 //!
@@ -184,7 +185,7 @@ pub struct WunschInput<'a> {
     pub cur: LaneInfo,
     pub left: LaneInfo,
     pub right: LaneInfo,
-    /// `FUN_180387760(veh, !param_2)`. UNPROVEN: platoon/stopping distance reserve (>= 0).
+    /// `FUN_180387760(veh, !param_2)`: see [`reserve`]. 0 unless the vehicle follows in a platoon.
     pub reserve: f64,
     /// param_3 / param_4 non-null (caller wants the out-flags).
     pub want_left_flag: bool,
@@ -283,6 +284,78 @@ pub fn wunsch_spw_richtung(v: &WunschInput) -> WunschOutput {
         left_bad,
         right_bad,
     )
+}
+
+/// The member ahead in the platoon (vehicle of the previous 40-byte entry). [`reserve`] needs
+/// all five checks to pass. Only `+0x20` (lane) and `+0x40` have known meanings.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlatoonFront {
+    /// `+0x148` byte, must be 0.
+    pub b148: bool,
+    /// `+0x20` (`CLane*` list) non-null.
+    pub has_lane: bool,
+    /// `+0x149` byte, must be 0.
+    pub b149: bool,
+    /// `+0x30` non-null.
+    pub has_30: bool,
+    /// `+0x38` (i32), must be non-zero.
+    pub i38: i32,
+    /// `+0x40`. UNPROVEN: vehicle length. `FUN_180387bf0` subtracts it and the reserve adds it back.
+    pub length: f64,
+}
+
+/// Inputs of `FUN_180387760(veh, param_2)`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReserveInput {
+    /// `+0x14c`: platooning state. `PlatoonCreationConditions::*PlatooningState*` @0x180387290
+    /// and @0x1803872b0 read it. Only states 2..=4 give a reserve.
+    pub platoon_state: u8,
+    /// Own index in the member vector of the platoon `*(veh+0x9b0)` (40-byte entries `+8..+0x10`).
+    /// `None` = not found, `Some(0)` = first member. Both give 0.
+    pub index: Option<usize>,
+    pub front: PlatoonFront,
+    /// Own entry `+8`. UNPROVEN: current gap to the member ahead.
+    pub entry_gap: f64,
+    /// Result of the car-following model's vtable `+0x10` call (`*(behaviour+0x488)+8`) inside
+    /// `FUN_180387bf0`. It is built with `GetActiveSafetyDistFactorLaneChg` (Network.dll 0x180098690:
+    /// behaviour `+0xc8` unless the model at `+0x30` is 4 (ACC), then 1.0) and the flag
+    /// `param_2 != 1`. UNPROVEN: lane-change safety distance to `front`.
+    pub safety_distance: f64,
+    /// `+0x190`. UNPROVEN: braking deceleration (< 0).
+    pub decel: f64,
+    /// `+0xd8`: speed.
+    pub speed: f64,
+}
+
+/// `FUN_180387760` @0x180387760: the distance that `WunschSpwRichtung` moves the lane-change
+/// point forward (`pos_limit - reserve < pos`). It is non-zero only for a platoon follower whose
+/// gap is short of its lane-change safety distance. In that case it is the excess-braking
+/// distance `b/2 t² + v t`, with `t = sqrt(2 excess / -b)`. `param_2` is only passed to
+/// `FUN_180387b90` (edx is untouched until that call), so it is folded into `safety_distance`.
+pub fn reserve(i: &ReserveInput) -> f64 {
+    // (byte)(state - 2) < 3
+    if 3 <= i.platoon_state.wrapping_sub(2) {
+        return 0.0;
+    }
+    if matches!(i.index, None | Some(0)) {
+        return 0.0;
+    }
+    let f = &i.front;
+    if f.b148 || !f.has_lane || f.b149 || !f.has_30 || f.i38 == 0 {
+        return 0.0;
+    }
+    // FUN_180387b90 -> FUN_180387bf0 tail: `dVar1 - *(front + 0x40)`
+    let b90 = i.safety_distance - f.length;
+    let excess = (b90 + f.length) - i.entry_gap;
+    // comisd/jbe: NaN also gives 0
+    if !(0.0 < excess) {
+        return 0.0;
+    }
+    // sqrt of a negative (decel >= 0) is NaN, which the maxsd below turns into 0.
+    let t = ((excess + excess) / -i.decel).sqrt();
+    let r = i.decel * 0.5 * t * t + t * i.speed;
+    // maxsd r, 0
+    if r > 0.0 { r } else { 0.0 }
 }
 
 /// Inputs of `RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes` @0x1801ab9f0.
@@ -554,6 +627,59 @@ mod tests {
             gross_distance: 6.0,
             ..i
         }));
+    }
+
+    fn follower() -> ReserveInput {
+        ReserveInput {
+            platoon_state: 2,
+            index: Some(1),
+            front: PlatoonFront {
+                b148: false,
+                has_lane: true,
+                b149: false,
+                has_30: true,
+                i38: 1,
+                length: 4.5,
+            },
+            entry_gap: 12.0,
+            safety_distance: 21.0,
+            decel: -2.0,
+            speed: 10.0,
+        }
+    }
+
+    #[test]
+    fn reserve_platoon_follower() {
+        // excess = (21 - 4.5 + 4.5) - 12 = 9, t = sqrt(18 / 2) = 3, -2*0.5*9 + 3*10 = 21
+        assert_eq!(reserve(&follower()), 21.0);
+        // state 4, v = 5: -9 + 15 = 6
+        let i = ReserveInput { platoon_state: 4, speed: 5.0, ..follower() };
+        assert_eq!(reserve(&i), 6.0);
+        // v = 2: -9 + 6 < 0 -> 0
+        assert_eq!(reserve(&ReserveInput { speed: 2.0, ..follower() }), 0.0);
+        // gap 25 >= safety distance 21: no excess
+        assert_eq!(reserve(&ReserveInput { entry_gap: 25.0, ..follower() }), 0.0);
+        // decel 0: 18 / -0 = -inf, sqrt -> NaN, maxsd -> 0
+        assert_eq!(reserve(&ReserveInput { decel: 0.0, ..follower() }), 0.0);
+    }
+
+    #[test]
+    fn reserve_zero_outside_platoon() {
+        for s in [0u8, 1, 5, 255] {
+            assert_eq!(reserve(&ReserveInput { platoon_state: s, ..follower() }), 0.0);
+        }
+        assert_eq!(reserve(&ReserveInput { index: Some(0), ..follower() }), 0.0); // first member
+        assert_eq!(reserve(&ReserveInput { index: None, ..follower() }), 0.0);
+        let f = follower().front;
+        for front in [
+            PlatoonFront { b148: true, ..f },
+            PlatoonFront { has_lane: false, ..f },
+            PlatoonFront { b149: true, ..f },
+            PlatoonFront { has_30: false, ..f },
+            PlatoonFront { i38: 0, ..f },
+        ] {
+            assert_eq!(reserve(&ReserveInput { front, ..follower() }), 0.0);
+        }
     }
 
     #[test]
