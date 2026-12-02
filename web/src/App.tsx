@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { baselineScenario, freshExperiment } from './data/scenarioFixtures';
 import { BRIDGE_URL, useBridge, type ConnectionStatus } from './lib/bridge';
 import { standardsEndpoint, useStandards } from './lib/standards';
@@ -110,8 +110,13 @@ export function App() {
     setPlayheadMs((current) => Math.min(Math.max(current, firstMs), lastMs));
   }, [firstMs, lastMs, hasTimeline]);
 
+  // Bounds via a ref: depending on them restarted the loop on every streamed step,
+  // so the 100 ms accumulator never filled and playback stalled during a live run.
+  const boundsRef = useRef({ firstMs, lastMs });
+  boundsRef.current = { firstMs, lastMs };
+  const canPlay = frames.length >= 2;
   useEffect(() => {
-    if (!playing || frames.length < 2) return;
+    if (!playing || !canPlay) return;
     let handle = 0;
     let previous = performance.now();
     let accumulator = 0;
@@ -121,13 +126,14 @@ export function App() {
       if (accumulator >= 0.1) {
         const steps = Math.floor(accumulator / 0.1);
         accumulator -= steps * 0.1;
-        setPlayheadMs((current) => Math.min(lastMs, Math.max(firstMs, current) + steps * 100 * speed));
+        const { firstMs: first, lastMs: last } = boundsRef.current;
+        setPlayheadMs((current) => Math.min(last, Math.max(first, current) + steps * 100 * speed));
       }
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
-  }, [playing, frames.length, firstMs, lastMs, speed]);
+  }, [playing, canPlay, speed]);
 
   const selectScenario = (kind: ScenarioKind) => {
     setScenarioKind(kind);
@@ -303,11 +309,14 @@ export function App() {
             </div>
             <ThreeScene
               network={bridge.scene}
-              frame={frame}
+              frames={frames}
+              playheadMs={playheadMs}
+              playing={playing}
+              speed={speed}
               view={view}
               onViewChange={setView}
               statusLabel={STATUS_LABEL[bridge.status]}
-              frameCount={frames.length}
+              delay={results?.summary.find((row) => row.metric === 'delay')}
             />
             <div className="playback-bar">
               <button

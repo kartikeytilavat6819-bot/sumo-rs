@@ -1,0 +1,144 @@
+/* 3D viewport overlays. Global layout and tokens live in styles.css (owned elsewhere). */
+
+.scene-canvas canvas:focus-visible {
+  outline: 3px solid #246c5c;
+  outline-offset: -3px;
+}
+
+.scene-hud {
+  position: absolute;
+  top: 58px;
+  left: 12px;
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  max-width: min(360px, calc(100% - 24px));
+  padding: 10px 12px;
+  border: 1px solid rgb(36 60 52 / 14%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 6px 18px rgb(20 40 34 / 12%);
+  color: #22372f;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.scene-hud-row {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+}
+
+.scene-hud-label {
+  color: #4b6158;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.scene-los {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 12px;
+}
+.scene-los-A, .scene-los-B { background: #2f7d55; }
+.scene-los-C { background: #6f7f1f; }
+.scene-los-D { background: #9a6410; }
+.scene-los-E { background: #b2481f; }
+.scene-los-F { background: #a3242a; }
+
+.scene-overlays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scene-overlays button,
+.scene-view-controls button {
+  min-height: 32px;
+}
+
+.scene-overlays button {
+  padding: 4px 10px;
+  border: 1px solid #b9c9c2;
+  border-radius: 999px;
+  background: #fff;
+  color: #2c4a3d;
+  font: inherit;
+  cursor: pointer;
+}
+
+.scene-overlays button[aria-pressed='true'] {
+  border-color: #246c5c;
+  background: #e3eee6;
+  color: #1d5a4c;
+  font-weight: 600;
+}
+
+.scene-overlays button:focus-visible,
+.scene-view-controls button:focus-visible {
+  outline: 3px solid #246c5c;
+  outline-offset: 2px;
+}
+
+.scene-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #4b6158;
+  font-size: 11px;
+}
+
+.scene-legend .swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.scene-legend .stopped { background: #d6453d; }
+.scene-legend .slow { background: #eba332; }
+.scene-legend .flowing { background: #3fae6a; }
+
+.scene-perf {
+  position: absolute;
+  right: 12px;
+  bottom: 40px;
+  z-index: 2;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgb(20 30 28 / 78%);
+  color: #e8f3ee;
+  font: 11px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* Small screens: the readout stacks above the view controls and drops the legend. */
+@media (max-width: 560px) {
+  .scene-hud {
+    top: auto;
+    bottom: 52px;
+    left: 8px;
+    max-width: calc(100% - 16px);
+    padding: 8px 10px;
+  }
+  .scene-legend,
+  .scene-hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-hud,
+  .scene-overlays button {
+    transition: none;
+  }
+}

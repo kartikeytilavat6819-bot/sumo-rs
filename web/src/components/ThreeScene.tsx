@@ -1,21 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { laneSegments, sumoToWorld, type NetworkScene } from '../lib/netScene';
-import type { Frame } from '../lib/timeline';
+import { LOS_BASIS, losEstimate } from '../lib/los';
+import type { NetworkScene } from '../lib/netScene';
+import { QualityGovernor } from '../lib/quality';
+import { laneSpeedLimits } from '../lib/results';
+import { buildStaticScene, VehicleLayer, VEHICLE_LENGTH_M, type OverlayState } from '../lib/sceneBuild';
+import { buildStreetscape } from '../lib/streetscape';
+import type { Snapshot } from '../lib/timeline';
+import { KIND_BUS, PoseBuffer, queueSummary } from '../lib/vehiclePoses';
 import { Icon } from './Icon';
+import '../scene.css';
 
-export type CameraView = 'perspective' | 'top';
+export type CameraView = 'perspective' | 'top' | 'follow';
 
 interface ThreeSceneProps {
   /** Network parsed from the bridge scene frame, or null while waiting. */
   network: NetworkScene | null;
-  /** Display state at the playhead, interpolated from recorded snapshots. */
-  frame: Frame | null;
+  /** Recorded snapshots; the scene interpolates them itself every animation frame. */
+  frames: Snapshot[];
+  /** Playhead from the transport (updated ~10 Hz); extrapolated per frame while playing. */
+  playheadMs: number;
+  playing: boolean;
+  speed: number;
   view: CameraView;
   onViewChange: (view: CameraView) => void;
   statusLabel: string;
-  frameCount: number;
+  /** Run-average delay (s/veh) and its sample size, for the LOS estimate. */
+  delay?: { value: number | null; sampleSize: number };
 }
 
 interface Focus {
@@ -24,189 +36,124 @@ interface Focus {
   size: number;
 }
 
+/** Exposed on `window.__sumoScene` for the FPS harness. */
+export interface SceneStats {
+  fps: number;
+  frameMs: number;
+  drawCalls: number;
+  triangles: number;
+  quality: string;
+  vehicles: number;
+  pixelRatio: number;
+}
+
 const DEFAULT_FOCUS: Focus = { x: 0, z: 0, size: 160 };
-const VEHICLE_COLORS = ['#e9b44c', '#55b8c9', '#ef7d63', '#a8c686', '#d7d9e0', '#7f9cf5'];
+/** Transport step (ms of playhead per tick at speed 1); App advances in 100 ms quanta. */
+const TICK_MS = 100;
 
 function focusFor(network: NetworkScene | null): Focus {
   if (!network) return DEFAULT_FOCUS;
   const { minX, minY, maxX, maxY } = network.bounds;
-  return {
-    x: (minX + maxX) / 2,
-    z: -(minY + maxY) / 2,
-    size: Math.max(maxX - minX, maxY - minY, 40),
-  };
+  return { x: (minX + maxX) / 2, z: -(minY + maxY) / 2, size: Math.max(maxX - minX, maxY - minY, 40) };
 }
 
-function vehicleKind(typeId: string): 'bus' | 'bike' | 'car' {
-  if (/bus/i.test(typeId)) return 'bus';
-  if (/bike|bicycle|cycle/i.test(typeId)) return 'bike';
-  return 'car';
-}
+const VIEWS: { id: CameraView; label: string; icon: 'cube' | 'top' | 'arrow' }[] = [
+  { id: 'perspective', label: 'Orbit', icon: 'cube' },
+  { id: 'top', label: 'Top', icon: 'top' },
+  { id: 'follow', label: 'Follow', icon: 'arrow' },
+];
 
-function vehicleColor(id: string): string {
-  let hash = 0;
-  for (let index = 0; index < id.length; index += 1) hash = (hash * 31 + id.charCodeAt(index)) | 0;
-  return VEHICLE_COLORS[Math.abs(hash) % VEHICLE_COLORS.length];
-}
+const showPerf = () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('perf');
 
-function buildVehicleMesh(typeId: string, id: string): THREE.Group {
-  const kind = vehicleKind(typeId);
-  const group = new THREE.Group();
-  const color = kind === 'bus' ? '#f2c14e' : kind === 'bike' ? '#58d68d' : vehicleColor(id);
-  const bodyMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.65 });
-  const glassMaterial = new THREE.MeshStandardMaterial({ color: '#a9c8ce', roughness: 0.3 });
-  const tireMaterial = new THREE.MeshStandardMaterial({ color: '#202726', roughness: 0.95 });
-  const addPart = (
-    geometry: THREE.BufferGeometry,
-    material: THREE.Material,
-    x: number,
-    y: number,
-    z: number,
-  ) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    group.add(mesh);
-    return mesh;
-  };
-
-  if (kind === 'car') {
-    addPart(new THREE.BoxGeometry(4.1, 0.9, 1.75), bodyMaterial, 0, 0.75, 0);
-    addPart(new THREE.BoxGeometry(2.1, 0.62, 1.5), glassMaterial, -0.2, 1.48, 0);
-    for (const x of [-1.25, 1.25]) {
-      for (const z of [-0.88, 0.88]) {
-        const wheel = addPart(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 10), tireMaterial, x, 0.38, z);
-        wheel.rotation.x = Math.PI / 2;
-      }
-    }
-  } else if (kind === 'bus') {
-    addPart(new THREE.BoxGeometry(7.2, 1.9, 2.35), bodyMaterial, 0, 1.25, 0);
-    addPart(new THREE.BoxGeometry(5.7, 0.65, 2.39), glassMaterial, -0.2, 1.75, 0);
-    for (const x of [-2.3, 2.3]) {
-      for (const z of [-1.16, 1.16]) {
-        const wheel = addPart(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 10), tireMaterial, x, 0.46, z);
-        wheel.rotation.x = Math.PI / 2;
-      }
-    }
-  } else {
-    addPart(new THREE.BoxGeometry(1.6, 0.45, 0.42), bodyMaterial, 0, 0.65, 0);
-    addPart(new THREE.SphereGeometry(0.28, 10, 8), bodyMaterial, 0, 1.35, 0);
-    for (const x of [-0.58, 0.58]) {
-      const wheel = addPart(new THREE.TorusGeometry(0.32, 0.07, 6, 12), tireMaterial, x, 0.36, 0);
-      wheel.rotation.y = Math.PI / 2;
-    }
-  }
-  return group;
-}
-
-export function ThreeScene({ network, frame, view, onViewChange, statusLabel, frameCount }: ThreeSceneProps) {
+export function ThreeScene({ network, frames, playheadMs, playing, speed, view, onViewChange, statusLabel, delay }: ThreeSceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const queueRef = useRef<HTMLSpanElement>(null);
+  const followRef = useRef<HTMLSpanElement>(null);
+  const perfRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const focusRef = useRef<Focus>(DEFAULT_FOCUS);
-  const frameRef = useRef(frame);
+  const viewRef = useRef(view);
+  const followIdRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  frameRef.current = frame;
+  const [overlays, setOverlays] = useState<OverlayState>({ speed: true, queues: true });
+  const overlaysRef = useRef(overlays);
+  overlaysRef.current = overlays;
+  viewRef.current = view;
+
+  // Transport state for the render loop, stamped so it can extrapolate between ticks.
+  const clockRef = useRef({ frames, playheadMs, playing, speed, stampedAt: 0 });
+  const clock = clockRef.current;
+  if (clock.playheadMs !== playheadMs || clock.playing !== playing || clock.frames !== frames || clock.speed !== speed) {
+    clockRef.current = { frames, playheadMs, playing, speed, stampedAt: typeof performance === 'undefined' ? 0 : performance.now() };
+  }
 
   useEffect(() => {
     const mount = mountRef.current;
-    if (!mount) return;
+    if (!mount || !network) return;
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     } catch {
       setError('WebGL is unavailable. Playback controls and tables still work, but the 3D view cannot start.');
       return;
     }
-
     setError(null);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const governor = new QualityGovernor(window.devicePixelRatio > 2 ? 1 : 0);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    renderer.domElement.setAttribute('role', 'img');
-    renderer.domElement.setAttribute(
+    renderer.toneMappingExposure = 1.05;
+    const canvas = renderer.domElement;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute(
       'aria-label',
-      '3D SUMO network received from the bridge. Drag to orbit and scroll to zoom.',
+      '3D view of the simulated network. Vehicles are coloured by speed; red discs mark stopped vehicles; signal lamps show the current phase. Focus and use the arrow keys to pan, drag to orbit, scroll to zoom.',
     );
-    mount.appendChild(renderer.domElement);
+    canvas.tabIndex = 0;
+    mount.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#dce8e3');
+    const sky = new THREE.Color('#cdd9de');
+    scene.background = sky;
     const focus = focusFor(network);
     focusRef.current = focus;
-    scene.fog = new THREE.Fog('#dce8e3', focus.size * 1.4, focus.size * 3.2);
+    scene.fog = new THREE.Fog(sky, focus.size * 1.3, focus.size * 3.4);
 
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, focus.size * 8);
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.5, focus.size * 8);
     cameraRef.current = camera;
-
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const controls = new OrbitControls(camera, canvas);
     controlsRef.current = controls;
-    controls.enableDamping = true;
+    controls.enableDamping = !reducedMotion;
     controls.dampingFactor = 0.08;
-    controls.minDistance = Math.max(focus.size * 0.05, 2);
+    controls.minDistance = 4;
     controls.maxDistance = focus.size * 3;
-    controls.maxPolarAngle = Math.PI / 2.05;
+    controls.maxPolarAngle = Math.PI / 2.08;
+    controls.listenToKeyEvents(canvas);
+    controls.keyPanSpeed = 14;
 
-    scene.add(new THREE.HemisphereLight('#f4fff9', '#607064', 2.1));
-    const sunlight = new THREE.DirectionalLight('#fff4d8', 3.2);
-    sunlight.position.set(focus.x - focus.size, focus.size * 1.4, focus.z + focus.size * 0.6);
-    sunlight.castShadow = true;
-    sunlight.shadow.mapSize.set(2048, 2048);
-    sunlight.shadow.camera.left = -focus.size;
-    sunlight.shadow.camera.right = focus.size;
-    sunlight.shadow.camera.top = focus.size;
-    sunlight.shadow.camera.bottom = -focus.size;
-    sunlight.shadow.camera.near = 1;
-    sunlight.shadow.camera.far = focus.size * 4;
-    sunlight.shadow.bias = -0.0003;
-    sunlight.target.position.set(focus.x, 0, focus.z);
-    scene.add(sunlight.target);
-    scene.add(sunlight);
+    scene.add(new THREE.HemisphereLight('#eef6ff', '#5d6b55', 1.35));
+    const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
+    const shadowHalf = Math.min(focus.size * 0.75, 400);
+    sun.position.set(focus.x - focus.size * 0.6, focus.size * 0.9 + 60, focus.z + focus.size * 0.4);
+    sun.target.position.set(focus.x, 0, focus.z);
+    sun.castShadow = true;
+    Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf, near: 1, far: focus.size * 4 + 200 });
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.6;
+    scene.add(sun.target, sun);
 
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(focus.size * 2.4, focus.size * 2.4),
-      new THREE.MeshStandardMaterial({ color: '#b7c8b2', roughness: 1 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(focus.x, -0.16, focus.z);
-    ground.receiveShadow = true;
-    scene.add(ground);
+    const layout = buildStreetscape(network);
+    const statics = buildStaticScene(layout, focus);
+    scene.add(statics.group);
+    const vehicles = new VehicleLayer();
+    scene.add(vehicles.group);
+    const poses = new PoseBuffer();
+    const laneLimits = laneSpeedLimits(network);
 
-    const asphalt = new THREE.MeshStandardMaterial({ color: '#48565a', roughness: 0.95 });
-    const junctionMaterial = new THREE.MeshStandardMaterial({ color: '#3d4a4d', roughness: 0.95 });
-    const addBox = (width: number, depth: number, material: THREE.Material, segment: {
-      x: number;
-      z: number;
-      rotationY: number;
-    }) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.02, depth), material);
-      mesh.position.set(segment.x, 0.02, segment.z);
-      mesh.rotation.y = segment.rotationY;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
-    };
-
-    if (network) {
-      for (const lane of network.lanes) {
-        for (const segment of laneSegments(lane)) {
-          addBox(segment.lengthM, segment.widthM, asphalt, segment);
-        }
-      }
-      const junctionSize = Math.max(focus.size * 0.045, 4);
-      for (const junction of network.junctions) {
-        addBox(junctionSize, junctionSize, junctionMaterial, {
-          x: junction.x,
-          z: -junction.y,
-          rotationY: 0,
-        });
-      }
-    }
-
-    const vehicles = new Map<string, THREE.Group>();
     const resize = () => {
       const width = Math.max(mount.clientWidth, 1);
       const height = Math.max(mount.clientHeight, 1);
@@ -214,63 +161,132 @@ export function ThreeScene({ network, frame, view, onViewChange, statusLabel, fr
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     };
+    const applyQuality = () => {
+      const level = governor.current;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, level.maxPixelRatio));
+      // Toggling a light's castShadow changes the lights hash, so programs recompile correctly.
+      sun.castShadow = level.shadows;
+      if (sun.shadow.mapSize.x !== level.shadowMapSize) {
+        sun.shadow.mapSize.set(level.shadowMapSize, level.shadowMapSize);
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+      }
+      statics.detail.forEach((object) => (object.visible = level.detail));
+      resize();
+    };
+    applyQuality();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(mount);
-    resize();
+
+    const followTarget = new THREE.Vector3();
+    const followCamera = new THREE.Vector3();
+    let lastSnapshot: Snapshot | null = null;
+    let lastTime = performance.now();
+    let hudAt = 0;
+    let fpsFrames = 0;
+    let fpsSince = lastTime;
+    const stats: SceneStats = { fps: 0, frameMs: 0, drawCalls: 0, triangles: 0, quality: governor.current.name, vehicles: 0, pixelRatio: renderer.getPixelRatio() };
+    (window as unknown as { __sumoScene?: SceneStats }).__sumoScene = stats;
+    const perf = showPerf();
+
+    const followIndex = (): number => {
+      const id = followIdRef.current;
+      for (let index = 0; index < poses.count; index += 1) if (poses.ids[index] === id) return index;
+      // The followed vehicle left: prefer a bus, else the first vehicle.
+      let pick = -1;
+      for (let index = 0; index < poses.count && pick < 0; index += 1) if (poses.kind[index] === KIND_BUS) pick = index;
+      if (pick < 0 && poses.count > 0) pick = 0;
+      followIdRef.current = pick < 0 ? null : poses.ids[pick];
+      return pick;
+    };
 
     let animationFrame = 0;
-    const animate = () => {
-      const current = frameRef.current;
-      const seen = new Set<string>();
-      for (const vehicle of current?.vehicles ?? []) {
-        seen.add(vehicle.id);
-        let group = vehicles.get(vehicle.id);
-        if (!group) {
-          group = buildVehicleMesh(vehicle.typeId, vehicle.id);
-          vehicles.set(vehicle.id, group);
-          scene.add(group);
-        }
-        const pose = sumoToWorld(vehicle.x, vehicle.y, vehicle.angleDeg);
-        group.position.set(pose.x, 0.08, pose.z);
-        group.rotation.y = pose.rotationY;
-      }
-      for (const [id, group] of vehicles) {
-        if (seen.has(id)) continue;
-        scene.remove(group);
-        group.traverse((object) => {
-          if (!(object instanceof THREE.Mesh)) return;
-          object.geometry.dispose();
-          const objectMaterials = Array.isArray(object.material) ? object.material : [object.material];
-          objectMaterials.forEach((material) => material.dispose());
-        });
-        vehicles.delete(id);
-      }
-      controls.update();
-      renderer.render(scene, camera);
+    const animate = (now: number) => {
       animationFrame = requestAnimationFrame(animate);
+      const frameMs = now - lastTime;
+      lastTime = now;
+      if (governor.sample(frameMs)) applyQuality();
+
+      // Client-side interpolation: extrapolate the 10 Hz transport clock to this frame.
+      const transport = clockRef.current;
+      let timeMs = transport.playheadMs;
+      if (transport.playing) timeMs += Math.min((now - transport.stampedAt) * transport.speed, TICK_MS * transport.speed);
+      poses.write(transport.frames, timeMs);
+      vehicles.update(poses, overlaysRef.current, laneLimits);
+      if (poses.current !== lastSnapshot) {
+        lastSnapshot = poses.current;
+        statics.signals.update(lastSnapshot);
+        if (queueRef.current) {
+          const queue = lastSnapshot ? queueSummary(lastSnapshot) : null;
+          queueRef.current.textContent = !queue
+            ? 'No vehicles recorded yet'
+            : queue.worstRoadId === null
+              ? `No queue · ${poses.count} moving`
+              : `${queue.worstHalted} stopped on ${queue.worstRoadId} · ${queue.halted} stopped in total`;
+        }
+      }
+
+      if (viewRef.current === 'follow') {
+        const index = followIndex();
+        if (index >= 0) {
+          const yaw = ((90 - poses.angleDeg[index]) * Math.PI) / 180;
+          const back = VEHICLE_LENGTH_M[poses.kind[index]] + 12;
+          followTarget.set(poses.x[index], 1.2, -poses.y[index]);
+          followCamera.set(followTarget.x - Math.cos(yaw) * back, 7, followTarget.z + Math.sin(yaw) * back);
+          const blend = reducedMotion ? 1 : 0.12;
+          camera.position.lerp(followCamera, blend);
+          controls.target.lerp(followTarget, blend);
+          camera.lookAt(controls.target);
+        }
+        if (now - hudAt > 250 && followRef.current) {
+          followRef.current.textContent =
+            index >= 0 ? `Following ${poses.ids[index]} · ${(poses.speedMps[index] * 3.6).toFixed(0)} km/h` : 'No vehicle to follow yet';
+        }
+      } else {
+        controls.update();
+      }
+
+      renderer.render(scene, camera);
+      fpsFrames += 1;
+      if (now - fpsSince >= 500) {
+        stats.fps = (fpsFrames * 1000) / (now - fpsSince);
+        stats.frameMs = governor.averageMs;
+        stats.drawCalls = renderer.info.render.calls;
+        stats.triangles = renderer.info.render.triangles;
+        stats.quality = governor.current.name;
+        stats.vehicles = poses.count;
+        stats.pixelRatio = renderer.getPixelRatio();
+        fpsFrames = 0;
+        fpsSince = now;
+        if (perf && perfRef.current) {
+          perfRef.current.textContent = `${stats.fps.toFixed(0)} fps · ${stats.drawCalls} draws · ${(stats.triangles / 1000).toFixed(0)}k tris · ${stats.quality} · ${stats.vehicles} veh`;
+        }
+      }
+      if (now - hudAt > 250) hudAt = now;
     };
-    animate();
+    animationFrame = requestAnimationFrame(animate);
 
     return () => {
       cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
       controls.dispose();
+      vehicles.dispose();
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
-      scene.traverse((object) => {
-        if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
-          geometries.add(object.geometry);
-          const objectMaterials = Array.isArray(object.material) ? object.material : [object.material];
-          objectMaterials.forEach((material) => materials.add(material));
-        }
+      statics.group.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        geometries.add(object.geometry);
+        (Array.isArray(object.material) ? object.material : [object.material]).forEach((material) => materials.add(material));
+        if (object instanceof THREE.InstancedMesh) object.dispose();
       });
       geometries.forEach((geometry) => geometry.dispose());
       materials.forEach((material) => material.dispose());
+      statics.textures.forEach((texture) => texture.dispose());
+      sun.shadow.map?.dispose();
       renderer.dispose();
-      renderer.domElement.remove();
+      canvas.remove();
       cameraRef.current = null;
       controlsRef.current = null;
-      vehicles.clear();
     };
   }, [network]);
 
@@ -279,41 +295,97 @@ export function ThreeScene({ network, frame, view, onViewChange, statusLabel, fr
     const controls = controlsRef.current;
     if (!camera || !controls) return;
     const focus = focusRef.current;
-    if (view === 'top') camera.position.set(focus.x, focus.size * 1.6, focus.z + 0.01);
-    else camera.position.set(focus.x + focus.size * 0.6, focus.size * 0.75, focus.z + focus.size * 0.6);
+    controls.enabled = view !== 'follow';
+    if (view === 'follow') return;
+    if (view === 'top') camera.position.set(focus.x, focus.size * 1.5, focus.z + 0.01);
+    else camera.position.set(focus.x + focus.size * 0.55, focus.size * 0.55, focus.z + focus.size * 0.62);
     controls.target.set(focus.x, 0, focus.z);
     controls.update();
   }, [view, network]);
 
+  const followNext = () => {
+    const current = clockRef.current;
+    const snapshot = current.frames[current.frames.length - 1];
+    const ids = snapshot?.vehicles.map((vehicle) => vehicle.id) ?? [];
+    if (ids.length === 0) return;
+    const position = ids.indexOf(followIdRef.current ?? '');
+    followIdRef.current = ids[(position + 1) % ids.length];
+  };
+
+  const los = losEstimate(delay?.value, delay?.sampleSize ?? 0);
+  const toggle = (key: keyof OverlayState) => setOverlays((current) => ({ ...current, [key]: !current[key] }));
+
   return (
     <div className="scene-wrap">
       <div className="scene-canvas" ref={mountRef} />
-      <div className="scene-view-controls" aria-label="Camera view">
-        <button
-          type="button"
-          className={view === 'perspective' ? 'active' : ''}
-          aria-pressed={view === 'perspective'}
-          onClick={() => onViewChange('perspective')}
-        >
-          <Icon name="cube" size={15} /> Perspective
-        </button>
-        <button
-          type="button"
-          className={view === 'top' ? 'active' : ''}
-          aria-pressed={view === 'top'}
-          onClick={() => onViewChange('top')}
-        >
-          <Icon name="top" size={15} /> Top
-        </button>
+      <div className="scene-view-controls" role="group" aria-label="Camera view">
+        {VIEWS.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            className={view === entry.id ? 'active' : ''}
+            aria-pressed={view === entry.id}
+            onClick={() => onViewChange(entry.id)}
+          >
+            <Icon name={entry.icon} size={15} /> {entry.label}
+          </button>
+        ))}
+        {view === 'follow' && (
+          <button type="button" onClick={followNext}>
+            Next vehicle
+          </button>
+        )}
       </div>
-      <div className="scene-compass"><span>N</span><Icon name="arrow" size={17} /></div>
-      <div className="scene-hint">Drag to orbit · Scroll to zoom</div>
+      {network && (
+        <section className="scene-hud" aria-label="Live traffic readout">
+          <p className="scene-hud-row">
+            <span className="scene-hud-label">Longest queue</span>
+            <span ref={queueRef} aria-live="polite">
+              No vehicles recorded yet
+            </span>
+          </p>
+          <p className="scene-hud-row" title={LOS_BASIS}>
+            <span className="scene-hud-label">Level of service</span>
+            {los ? (
+              <span>
+                <strong className={`scene-los scene-los-${los}`}>{los}</strong> estimate · {delay!.value!.toFixed(1)} s/veh avg time loss (n=
+                {delay!.sampleSize})
+              </span>
+            ) : (
+              <span>Not measured: no vehicle has a delay sample yet</span>
+            )}
+          </p>
+          {view === 'follow' && (
+            <p className="scene-hud-row">
+              <span ref={followRef}>Waiting for a vehicle</span>
+            </p>
+          )}
+          <div className="scene-overlays" role="group" aria-label="Map overlays">
+            <button type="button" aria-pressed={overlays.speed} onClick={() => toggle('speed')}>
+              Speed colours
+            </button>
+            <button type="button" aria-pressed={overlays.queues} onClick={() => toggle('queues')}>
+              Queue markers
+            </button>
+          </div>
+          {overlays.speed && (
+            <ul className="scene-legend" aria-label="Speed colour legend">
+              <li><i className="swatch stopped" /> stopped</li>
+              <li><i className="swatch slow" /> under half the limit</li>
+              <li><i className="swatch flowing" /> flowing</li>
+            </ul>
+          )}
+        </section>
+      )}
+      <div className="scene-compass" aria-hidden="true"><span>N</span><Icon name="arrow" size={17} /></div>
+      <div className="scene-hint">Drag to orbit · Scroll to zoom · Arrow keys pan</div>
+      {network && showPerf() && <div className="scene-perf" ref={perfRef} aria-hidden="true" />}
       {!network && (
         <div className="scene-empty" role="status">
           <strong>Waiting for a SUMO network</strong>
           <p>
-            {statusLabel}. The viewport draws the first <code>net.xml</code> scene frame the bridge sends.
-            {frameCount > 0 ? ` ${frameCount} step frames recorded so far.` : ''}
+            {statusLabel}. The view draws the network as soon as the simulation sends it.
+            {frames.length > 0 ? ` ${frames.length} steps recorded so far.` : ''}
           </p>
         </div>
       )}

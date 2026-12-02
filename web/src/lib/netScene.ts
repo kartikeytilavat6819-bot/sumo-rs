@@ -1,9 +1,11 @@
 /**
  * Minimal SUMO `net.xml` scene reader for the browser viewport.
  *
- * Only the fields the 3D view needs are read: lane shapes and widths, junction
- * positions. Traffic-light *states* come from the snapshot stream, not from
- * `net.xml`, so `<tlLogic>` is ignored.
+ * Only the fields the 3D view needs are read: lane shapes, widths and
+ * permissions, edge functions, junction positions/shapes and the signal
+ * connections that map a traffic-light state character to a lane.
+ * Traffic-light *states* come from the snapshot stream, not from `net.xml`, so
+ * `<tlLogic>` is ignored.
  *
  * SUMO network coordinates use metres with y growing north; Three.js uses
  * x/z with z growing south, so `y` maps to `-z`.
@@ -20,17 +22,34 @@ export interface SceneLane {
   widthM: number;
   speedMps: number | null;
   shape: ScenePoint[];
+  /** SUMO lane index; 0 is the rightmost lane. */
+  index: number;
+  /** Edge `function` attribute: '' for normal edges, else internal/crossing/walkingarea. */
+  edgeFunction: string;
+  /** Raw `allow` attribute ('' when absent: all classes allowed). */
+  allow: string;
 }
 
 export interface SceneJunction {
   id: string;
   x: number;
   y: number;
+  type: string;
+  /** Junction outline polygon; empty when the network has none. */
+  shape: ScenePoint[];
+}
+
+/** A signal-controlled connection: `tlId`'s state[linkIndex] governs `fromLaneId`. */
+export interface SceneSignalLink {
+  tlId: string;
+  linkIndex: number;
+  fromLaneId: string;
 }
 
 export interface NetworkScene {
   lanes: SceneLane[];
   junctions: SceneJunction[];
+  signalLinks: SceneSignalLink[];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
@@ -81,6 +100,7 @@ export function parseNetXml(xml: string): NetworkScene {
   while ((edgeMatch = edges.exec(xml)) !== null) {
     const edge = parseAttributes(edgeMatch[1]);
     const edgeId = edge.id ?? '';
+    const edgeFunction = edge.function ?? '';
     const lanesInEdge = /<lane\b([^>]*?)\/?>/gi;
     let laneMatch: RegExpExecArray | null;
     while ((laneMatch = lanesInEdge.exec(edgeMatch[2])) !== null) {
@@ -95,6 +115,9 @@ export function parseNetXml(xml: string): NetworkScene {
         widthM: width !== null && width > 0 ? width : DEFAULT_LANE_WIDTH_M,
         speedMps: speed !== null && speed > 0 ? speed : null,
         shape,
+        index: finiteNumber(lane.index) ?? 0,
+        edgeFunction,
+        allow: lane.allow ?? '',
       });
     }
   }
@@ -107,7 +130,17 @@ export function parseNetXml(xml: string): NetworkScene {
     const x = finiteNumber(junction.x);
     const y = finiteNumber(junction.y);
     if (!junction.id || x === null || y === null) continue;
-    junctions.push({ id: junction.id, x, y });
+    junctions.push({ id: junction.id, x, y, type: junction.type ?? '', shape: parseShape(junction.shape) });
+  }
+
+  const signalLinks: SceneSignalLink[] = [];
+  const connectionTags = /<connection\b([^>]*?)\/?>/gi;
+  let connectionMatch: RegExpExecArray | null;
+  while ((connectionMatch = connectionTags.exec(xml)) !== null) {
+    const connection = parseAttributes(connectionMatch[1]);
+    const linkIndex = finiteNumber(connection.linkIndex);
+    if (!connection.tl || linkIndex === null || !connection.from || connection.fromLane === undefined) continue;
+    signalLinks.push({ tlId: connection.tl, linkIndex, fromLaneId: `${connection.from}_${connection.fromLane}` });
   }
 
   if (lanes.length === 0) {
@@ -127,7 +160,7 @@ export function parseNetXml(xml: string): NetworkScene {
   for (const lane of lanes) lane.shape.forEach(include);
   for (const junction of junctions) include(junction);
 
-  return { lanes, junctions, bounds: { minX, minY, maxX, maxY } };
+  return { lanes, junctions, signalLinks, bounds: { minX, minY, maxX, maxY } };
 }
 
 /** One flat, renderable piece of a lane. */
