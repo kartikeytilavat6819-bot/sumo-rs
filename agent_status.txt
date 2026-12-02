@@ -26,6 +26,9 @@ Fix FullModel collision  idle
 Fix W74 dispatch         idle
 Lane change core         idle
 Pedestrian runtime       idle
+Pedestrian scenario      idle
+Post-fix calibration     idle
 Project1 calibration     idle
 Project1 calibration 2   idle
 Signal engine            idle
+Signal scenario          idle

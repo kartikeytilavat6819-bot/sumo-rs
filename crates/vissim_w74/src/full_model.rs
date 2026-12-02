@@ -206,8 +206,14 @@ mod tests {
         let far = [0.0, 2.0, 0.0, 0.1, 0.0, 0.0, 100.0];
         assert_eq!(gap_guard(1.5, &far, 9.0), 1.5);
         // No gap supplied (<= 0) or no dt: unchanged.
-        assert_eq!(gap_guard(1.5, &[0.0, 2.0, 0.0, 0.1, 0.0, 0.0, 0.0], 9.0), 1.5);
-        assert_eq!(gap_guard(1.5, &[0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.1], 9.0), 1.5);
+        assert_eq!(
+            gap_guard(1.5, &[0.0, 2.0, 0.0, 0.1, 0.0, 0.0, 0.0], 9.0),
+            1.5
+        );
+        assert_eq!(
+            gap_guard(1.5, &[0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.1], 9.0),
+            1.5
+        );
     }
 
     #[test]
