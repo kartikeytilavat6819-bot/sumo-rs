@@ -110,16 +110,19 @@ class SnapshotSocket(tornado.websocket.WebSocketHandler):
 
     def open(self):
         self.bridge.sockets.add(self)
-        with open(self.bridge.net_file, "r", encoding="utf-8") as handle:
-            self.write_message(json.dumps({
-                "type": "scene",
-                "schemaVersion": 1,
-                "netXml": handle.read(),
-            }))
-        self.write_message(json.dumps(self.bridge.session.status()))
-        snapshot = self.bridge.session.snapshot()
-        if snapshot is not None:
-            self.write_message(json.dumps(snapshot))
+        try:
+            with open(self.bridge.net_file, "r", encoding="utf-8") as handle:
+                self.write_message(json.dumps({
+                    "type": "scene",
+                    "schemaVersion": 1,
+                    "netXml": handle.read(),
+                }))
+            self.write_message(json.dumps(self.bridge.session.status()))
+            snapshot = self.bridge.session.snapshot()
+            if snapshot is not None:
+                self.write_message(json.dumps(snapshot))
+        except tornado.websocket.WebSocketClosedError:
+            self.bridge.sockets.discard(self)
 
     def on_close(self):
         self.bridge.sockets.discard(self)
