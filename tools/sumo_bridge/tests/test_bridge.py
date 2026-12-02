@@ -193,7 +193,8 @@ class SnapshotTest(unittest.TestCase):
             ("b", {traci_client.VAR_POSITION3D: (1.0, 2.0, 0.0),
                    traci_client.VAR_ANGLE: 90.0, traci_client.VAR_SPEED: 3.0,
                    traci_client.VAR_TYPE: "car", traci_client.VAR_ROAD_ID: "e",
-                   traci_client.VAR_LANE_ID: "e_0", traci_client.VAR_LANEPOSITION: 4.0}),
+                   traci_client.VAR_LANE_ID: "e_0", traci_client.VAR_LANEPOSITION: 4.0,
+                   traci_client.VAR_ACCUMULATED_WAITING_TIME: 12.34}),
             ("a", {traci_client.VAR_POSITION3D: (0.0, 0.0, 0.0)}),
         ]
         light_blocks = [
@@ -202,15 +203,33 @@ class SnapshotTest(unittest.TestCase):
         ]
         snapshot = session.build_snapshot(1500, vehicle_blocks, light_blocks)
         self.assertEqual(list(snapshot), ["schemaVersion", "simTimeMs", "vehicles", "trafficLights"])
-        self.assertEqual(snapshot["schemaVersion"], 1)
+        self.assertEqual(snapshot["schemaVersion"], 2)
         self.assertEqual(snapshot["simTimeMs"], 1500)
         self.assertEqual([vehicle["id"] for vehicle in snapshot["vehicles"]], ["a", "b"])
         self.assertEqual(snapshot["vehicles"][1], {
             "id": "b", "typeId": "car", "x": 1.0, "y": 2.0, "angleDeg": 90.0,
             "speedMps": 3.0, "roadId": "e", "laneId": "e_0", "lanePositionM": 4.0,
+            "waitingTimeS": 12.3,
         })
         self.assertEqual(snapshot["trafficLights"], [
             {"id": "z", "phaseIndex": 1, "phaseName": "ns", "state": "GGrr"}])
+
+    def test_waiting_time_is_absent_when_sumo_does_not_report_it(self):
+        blocks = [("a", {traci_client.VAR_POSITION3D: (0.0, 0.0, 0.0),
+                         traci_client.VAR_ACCUMULATED_WAITING_TIME: None})]
+        vehicle = session.build_snapshot(1000, blocks, [])["vehicles"][0]
+        self.assertNotIn("waitingTimeS", vehicle)
+
+    def test_zero_waiting_time_is_reported_rather_than_dropped(self):
+        blocks = [("a", {traci_client.VAR_POSITION3D: (0.0, 0.0, 0.0),
+                         traci_client.VAR_ACCUMULATED_WAITING_TIME: 0.0})]
+        vehicle = session.build_snapshot(1000, blocks, [])["vehicles"][0]
+        self.assertEqual(vehicle["waitingTimeS"], 0.0)
+
+    def test_waiting_time_is_subscribed_with_the_vehicle_variables(self):
+        self.assertIn(traci_client.VAR_ACCUMULATED_WAITING_TIME,
+                      traci_client.VEHICLE_VARS)
+        self.assertEqual(traci_client.VAR_ACCUMULATED_WAITING_TIME, 0x87)
 
 
 class SessionCommandTest(unittest.TestCase):
@@ -267,6 +286,7 @@ class SessionCommandTest(unittest.TestCase):
 
     def test_status_reports_the_contract_fields(self):
         status = self.make_session().status()
+        # The status frame has its own version; the snapshot bump does not move it.
         self.assertEqual(status["schemaVersion"], 1)
         self.assertEqual(status["state"], "loading")
         self.assertEqual(status["endTimeMs"], 600000)
@@ -293,13 +313,18 @@ class BridgeCommandTest(unittest.TestCase):
 
     def test_hello_accepts_current_version(self):
         bridge = self.make_bridge()
+        reply = bridge._hello({"schemaVersion": 2})
+        self.assertEqual(reply, {"type": "ack", "command": "hello", "schemaVersion": 2})
+
+    def test_hello_still_accepts_a_v1_client(self):
+        bridge = self.make_bridge()
         reply = bridge._hello({"schemaVersion": 1})
-        self.assertEqual(reply, {"type": "ack", "command": "hello", "schemaVersion": 1})
+        self.assertEqual(reply, {"type": "ack", "command": "hello", "schemaVersion": 2})
 
     def test_hello_rejects_newer_version(self):
         bridge = self.make_bridge()
         with self.assertRaises(server.CommandError) as caught:
-            bridge._hello({"schemaVersion": 2})
+            bridge._hello({"schemaVersion": 3})
         self.assertEqual(caught.exception.code, "unsupported_schema_version")
 
     def test_hello_rejects_missing_version(self):
@@ -365,7 +390,7 @@ class EndToEndTest(unittest.TestCase):
                 time.sleep(0.1)
             self.assertTrue(snapshots, "no snapshot arrived: %s" % (statuses[-1:],))
             latest = snapshots[-1]
-            self.assertEqual(latest["schemaVersion"], 1)
+            self.assertEqual(latest["schemaVersion"], 2)
             self.assertTrue(latest["trafficLights"])
             self.assertTrue(any(light["state"] for light in latest["trafficLights"]))
             self.assertTrue(any(snapshot["vehicles"] for snapshot in snapshots))

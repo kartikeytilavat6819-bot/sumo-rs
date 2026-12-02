@@ -22,13 +22,15 @@ and no changes to `sumo_core`.
 
 ## Contract
 
-Schema version: `1` (`*SNAPSHOT_SCHEMA_VERSION`). JSON keys are camelCase.
-Units: metres, m/s, degrees, milliseconds. Coordinates are SUMO network
-coordinates; `angleDeg` is 0 = north, clockwise.
+Schema version: `2` (`*SNAPSHOT_SCHEMA_VERSION`). JSON keys are camelCase.
+Units: metres, m/s, degrees, milliseconds, seconds. Coordinates are SUMO network
+coordinates; `angleDeg` is 0 = north, clockwise. Clients reject a payload whose
+`schemaVersion` is newer than they understand; v1 payloads still parse, they
+just have no `waitingTimeS`.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "simTimeMs": 1500,
   "vehicles": [
     {
@@ -40,7 +42,8 @@ coordinates; `angleDeg` is 0 = north, clockwise.
       "speedMps": 8.0,
       "roadId": "east",
       "laneId": "east_0",
-      "lanePositionM": 2.0
+      "lanePositionM": 2.0,
+      "waitingTimeS": 12.5
     }
   ],
   "trafficLights": [
@@ -61,11 +64,15 @@ Rules:
 - Vehicle ids are unique within a snapshot.
 - The payload is a complete snapshot, not a delta; a dropped message cannot
   corrupt browser state.
+- `waitingTimeS` is seconds of accumulated waiting time (SUMO's
+  `VAR_ACCUMULATED_WAITING_TIME`), one decimal at most. It is omitted when the
+  bridge does not know it — never sent as `0`, which would claim the vehicle
+  has never waited.
 
 Mapping to a future TraCI adapter (not implemented here): vehicle fields map to
 `VAR_POSITION3D`/`VAR_ANGLE`/`VAR_SPEED`/`VAR_ROAD_ID`/`VAR_LANE_ID`/
-`VAR_LANEPOSITION`/`VAR_TYPE_ID`; traffic-light fields map to
-`TL_CURRENT_PHASE`/`VAR_NAME`/`TL_RED_YELLOW_GREEN_STATE`.
+`VAR_LANEPOSITION`/`VAR_TYPE_ID`/`VAR_ACCUMULATED_WAITING_TIME`; traffic-light
+fields map to `TL_CURRENT_PHASE`/`VAR_NAME`/`TL_RED_YELLOW_GREEN_STATE`.
 
 ## Mock data
 

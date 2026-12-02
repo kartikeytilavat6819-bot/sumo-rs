@@ -5,7 +5,7 @@ browser-controllable simulation:
 
 1. compiles a P10 scenario document with `netconvert` (Rust port binary),
 2. starts `sumo` (Rust port binary) with a TraCI server,
-3. streams one Snapshot v1 message per simulation step over WebSocket,
+3. streams one Snapshot v2 message per simulation step over WebSocket,
 4. accepts validated `play` / `pause` / `step` / `signal` commands,
 5. serves source-linked standards results for the active scenario at `/standards`,
 6. rebuilds and restarts on an edited scenario (`POST /run`) so the browser can
@@ -60,23 +60,28 @@ connect; they share the run and its state, so `pause` from one affects all of th
 
 ## Protocol
 
-Snapshots are the raw Snapshot v1 payload of `crates/sumo_api/README.md` — no
+Snapshots are the raw Snapshot v2 payload of `crates/sumo_api/README.md` — no
 envelope — so a client identifies them by the presence of `simTimeMs`:
 
 ```json
-{"schemaVersion":1,"simTimeMs":1500,
+{"schemaVersion":2,"simTimeMs":1500,
  "vehicles":[{"id":"f1.0","typeId":"passenger","x":608.0,"y":491.75,
               "angleDeg":90.0,"speedMps":14.2,"roadId":"e_m1",
-              "laneId":"e_m1_0","lanePositionM":108.0}],
+              "laneId":"e_m1_0","lanePositionM":108.0,"waitingTimeS":12.5}],
  "trafficLights":[{"id":"center","phaseIndex":0,"phaseName":"","state":"GGrr"}]}
 ```
+
+`waitingTimeS` is SUMO's accumulated waiting time for that vehicle
+(`VAR_ACCUMULATED_WAITING_TIME`, `0x87`), in seconds with one decimal at most;
+it is omitted when the value is unknown rather than sent as `0`. A v1 payload
+without it still parses in the browser and simply has no waiting time to show.
 
 Control messages are JSON objects with a `type`. Replies carry `type: "ack"` or
 `type: "error"` with a stable `code`:
 
 | Client message | Effect | Error codes |
 |---|---|---|
-| `{"type":"hello","schemaVersion":1}` | version handshake | `unsupported_schema_version` (client newer than 1; connection is then closed) |
+| `{"type":"hello","schemaVersion":2}` | version handshake | `unsupported_schema_version` (client newer than 2; connection is then closed) |
 | `{"type":"play"}` | step continuously at `--speed` | `run_finished` |
 | `{"type":"pause"}` | stop stepping | `run_finished` |
 | `{"type":"step","steps":1}` | advance N steps, stay paused | `invalid_steps`, `run_finished` |
@@ -212,7 +217,7 @@ Not compiled, and why:
 python -m unittest discover -s tools/sumo_bridge/tests
 ```
 
-65 tests, stdlib `unittest` (+ tornado's test case) only. They cover the generated XML, the canonical
+110 tests, stdlib `unittest` (+ tornado's test case) only. They cover the generated XML, the canonical
 scenario hash, the TraCI wire framing and value decoding, the snapshot contract,
 the status payload (including `seed` and `scenarioHash`), every command
 rejection, the `/standards` endpoint (report passthrough, failure codes,
@@ -240,6 +245,5 @@ state and 35 vehicles per step from the bundled sample.
   (discovery is a per-step id-list query, not a full-net context subscription).
 - No authentication and no TLS: bind to `127.0.0.1` (the default) unless the
   network is trusted.
-- Snapshots are schema v1 only. `waitingTimeS` (MVP gap G6) is deliberately not
-  emitted; adding it bumps `SNAPSHOT_SCHEMA_VERSION` in both the Rust contract
-  and this sidecar.
+- Snapshots are schema v2: v1 plus `waitingTimeS` per vehicle (MVP gap G6). The
+  status frame keeps its own `schemaVersion` 1.

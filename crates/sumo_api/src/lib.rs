@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever a field is removed, renamed, or changes unit or meaning.
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 2;
 
 /// One simulation step as seen by the browser.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,6 +42,10 @@ pub struct VehicleSnapshot {
     pub lane_id: String,
     /// Offset from the start of the lane, metres.
     pub lane_position_m: f64,
+    /// Accumulated waiting time in seconds (TraCI `VAR_ACCUMULATED_WAITING_TIME`);
+    /// absent when unknown, never `0` for "unknown".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_time_s: Option<f64>,
 }
 
 /// A traffic light with its current program phase.
@@ -97,6 +101,8 @@ pub fn mock_snapshot(sim_time_ms: u64) -> Snapshot {
             road_id: "east".to_string(),
             lane_id: lane_id.to_string(),
             lane_position_m: x + HALF_ROAD_M,
+            // The mock has no waiting time; omission is the contract's "unknown".
+            waiting_time_s: None,
         }
     })
     .collect();
@@ -205,6 +211,20 @@ mod tests {
         let snapshot = mock_snapshot(7_250);
         let json = snapshot.to_json().unwrap();
         assert_eq!(Snapshot::from_json(&json).unwrap(), snapshot);
+    }
+
+    #[test]
+    fn waiting_time_is_optional_and_never_fabricated() {
+        let json = mock_snapshot(0).to_json().unwrap();
+        assert!(!json.contains("waitingTimeS"), "no waiting time, no field: {json}");
+
+        let with_waiting = json.replacen(
+            "\"lanePositionM\":",
+            "\"waitingTimeS\": 12.3, \"lanePositionM\":",
+            1,
+        );
+        let snapshot = Snapshot::from_json(&with_waiting).unwrap();
+        assert_eq!(snapshot.vehicles[0].waiting_time_s, Some(12.3));
     }
 
     #[test]

@@ -224,7 +224,7 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
             ? 'No vehicles recorded yet'
             : queue.worstRoadId === null
               ? `No queue · ${poses.count} moving`
-              : `${queue.worstHalted} stopped on ${queue.worstRoadId} · ${queue.halted} stopped in total`;
+              : `${queue.worstHalted} queued on ${queue.worstRoadId} · ${queue.halted} queued in total`;
         }
       }
 
@@ -241,8 +241,12 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
           camera.lookAt(controls.target);
         }
         if (now - hudAt > 250 && followRef.current) {
+          const waiting = index >= 0 ? poses.current?.vehicles[index]?.waitingTimeS : undefined;
           followRef.current.textContent =
-            index >= 0 ? `Following ${poses.ids[index]} · ${(poses.speedMps[index] * 3.6).toFixed(0)} km/h` : 'No vehicle to follow yet';
+            index >= 0
+              ? `Following ${poses.ids[index]} · ${(poses.speedMps[index] * 3.6).toFixed(0)} km/h` +
+                (waiting === undefined ? '' : ` · waiting ${waiting.toFixed(1)} s`)
+              : 'No vehicle to follow yet';
         }
       } else {
         controls.update();

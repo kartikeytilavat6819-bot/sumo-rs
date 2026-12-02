@@ -1,10 +1,10 @@
-"""Drive one SUMO run over TraCI and turn every step into a Snapshot v1 message.
+"""Drive one SUMO run over TraCI and turn every step into a Snapshot v2 message.
 
 Snapshots follow the P11 contract in `crates/sumo_api/README.md`: one complete
-payload per step, metres/m/s/degrees/milliseconds, camelCase keys.  Vehicle and
-traffic-light state is read with TraCI subscriptions because the `--fcd-output`
-file is buffered by the output device and cannot be tailed step by step; the
-field set is the same per-step floating-car data.
+payload per step, metres/m/s/degrees/milliseconds/seconds, camelCase keys.
+Vehicle and traffic-light state is read with TraCI subscriptions because the
+`--fcd-output` file is buffered by the output device and cannot be tailed step
+by step; the field set is the same per-step floating-car data.
 """
 import subprocess
 import tempfile
@@ -18,6 +18,7 @@ from traci_client import (
     CMD_SUBSCRIBE_VEHICLE_VARIABLE,
     TL_CURRENT_PHASE,
     TL_RED_YELLOW_GREEN_STATE,
+    VAR_ACCUMULATED_WAITING_TIME,
     VAR_ANGLE,
     VAR_LANE_ID,
     VAR_LANEPOSITION,
@@ -33,7 +34,10 @@ from traci_client import (
 )
 
 #: Version of the snapshot payload; clients reject anything newer (A13).
-SNAPSHOT_SCHEMA_VERSION = 1
+SNAPSHOT_SCHEMA_VERSION = 2
+
+#: Version of the status frame; the snapshot bump does not change it.
+STATUS_SCHEMA_VERSION = 1
 
 #: Characters SUMO accepts in a traffic-light state string.
 ALLOWED_STATE_CHARS = frozenset("rgyGouO")
@@ -51,11 +55,11 @@ class CommandError(Exception):
 
 
 def build_snapshot(sim_time_ms, vehicle_blocks, light_blocks):
-    """Build a Snapshot v1 payload from TraCI subscription results."""
+    """Build a Snapshot v2 payload from TraCI subscription results."""
     vehicles = []
     for object_id, values in vehicle_blocks:
         position = values.get(VAR_POSITION3D) or (0.0, 0.0, 0.0)
-        vehicles.append({
+        vehicle = {
             "id": object_id,
             "typeId": values.get(VAR_TYPE) or "",
             "x": position[0],
@@ -65,7 +69,12 @@ def build_snapshot(sim_time_ms, vehicle_blocks, light_blocks):
             "roadId": values.get(VAR_ROAD_ID) or "",
             "laneId": values.get(VAR_LANE_ID) or "",
             "lanePositionM": values.get(VAR_LANEPOSITION) or 0.0,
-        })
+        }
+        # 0.0 is a real waiting time, so only a missing value omits the field.
+        waiting_time = values.get(VAR_ACCUMULATED_WAITING_TIME)
+        if waiting_time is not None:
+            vehicle["waitingTimeS"] = round(float(waiting_time), 1)
+        vehicles.append(vehicle)
     # determinism: subscription order follows SUMO's vehicle container; sort so
     # the same run always serializes the same snapshot.
     vehicles.sort(key=lambda vehicle: vehicle["id"])
@@ -211,7 +220,7 @@ class Session:
         with self._lock:
             return {
                 "type": "status",
-                "schemaVersion": SNAPSHOT_SCHEMA_VERSION,
+                "schemaVersion": STATUS_SCHEMA_VERSION,
                 "state": self._state,
                 "simTimeMs": int(round(self._time * 1000)),
                 "beginTimeMs": int(round(self.begin_s * 1000)),

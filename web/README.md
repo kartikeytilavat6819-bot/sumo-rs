@@ -10,19 +10,21 @@ panels are inputs only.
 
 ## Bridge contract consumed
 
-The client speaks the snapshot v1 contract and adds two transport frames:
+The client speaks the snapshot v2 contract (and still reads v1) and adds two transport frames:
 
 | Frame | Payload |
 |---|---|
 | scene | `{"type":"scene","schemaVersion":1,"netXml":"<net>…</net>"}` |
 | status | `{"type":"status","schemaVersion":1,"state":"running","simTimeMs":1500,"beginTimeMs":0,"endTimeMs":600000,"stepMs":1000,"speed":1,"error":null,"seed":42,"scenarioHash":"…"}` |
-| step | the bare `Snapshot` object: `{"schemaVersion":1,"simTimeMs":1500,"vehicles":[…],"trafficLights":[…]}` |
+| step | the bare `Snapshot` object: `{"schemaVersion":2,"simTimeMs":1500,"vehicles":[…],"trafficLights":[…]}` |
 
 Rules the client enforces:
 
 - A frame is one complete `Snapshot`; the client records it, never re-simulates while scrubbing.
 - Frames with a `schemaVersion` newer than the client supports are rejected with a visible error
-  (snapshot v1, scene v1, status v1). Malformed frames report an error and leave the connection open.
+  (snapshot v2, scene v1, status v1). Malformed frames report an error and leave the connection open.
+- `vehicles[].waitingTimeS` is optional: a v1 payload simply has no waiting time and nothing
+  reports one; nothing is invented as `0`.
 - Step frames must arrive in ascending `simTimeMs`; duplicates and out-of-order frames are dropped.
 - Recording is capped at 36 000 frames to bound browser memory.
 - `trafficLights[].state` is displayed verbatim; the client does not invent NS/EW semantics for

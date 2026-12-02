@@ -6,7 +6,8 @@
  * - A **scene** frame is a JSON text frame
  *   `{"type":"scene","schemaVersion":1,"netXml":"<net>…</net>"}`.
  * - A **step** frame is the bare `Snapshot` object from the contract
- *   (`schemaVersion`, `simTimeMs`, `vehicles[]`, `trafficLights[]`).
+ *   (`schemaVersion`, `simTimeMs`, `vehicles[]`, `trafficLights[]`), v2 or the
+ *   older v1, which carries no `waitingTimeS`.
  *
  * Frames newer than the versions this client understands are rejected with a
  * message, never silently mangled.
@@ -16,7 +17,7 @@ import type { NetworkScene } from './netScene';
 import { parseNetXml } from './netScene';
 import type { Snapshot } from './timeline';
 
-export const SNAPSHOT_SCHEMA_VERSION = 1;
+export const SNAPSHOT_SCHEMA_VERSION = 2;
 export const SCENE_SCHEMA_VERSION = 1;
 export const STATUS_SCHEMA_VERSION = 1;
 
@@ -165,7 +166,7 @@ function parseSnapshot(value: Record<string, unknown>): Snapshot {
 
   const vehicles = rawVehicles.map((entry, index) => {
     if (!isRecord(entry)) throw new BridgeProtocolError(`Snapshot vehicles[${index}] must be an object`);
-    return {
+    const vehicle: Snapshot['vehicles'][number] = {
       id: requireString(entry, 'id'),
       typeId: requireString(entry, 'typeId'),
       x: requireNumber(entry, 'x'),
@@ -176,6 +177,14 @@ function parseSnapshot(value: Record<string, unknown>): Snapshot {
       laneId: requireString(entry, 'laneId'),
       lanePositionM: requireNumber(entry, 'lanePositionM'),
     };
+    // Optional in v2 and absent in v1: a missing waiting time stays missing.
+    if (entry.waitingTimeS !== undefined && entry.waitingTimeS !== null) {
+      if (!isFiniteNumber(entry.waitingTimeS)) {
+        throw new BridgeProtocolError(`Snapshot field "waitingTimeS" must be a finite number`);
+      }
+      vehicle.waitingTimeS = entry.waitingTimeS;
+    }
+    return vehicle;
   });
 
   const trafficLights = rawTrafficLights.map((entry, index) => {

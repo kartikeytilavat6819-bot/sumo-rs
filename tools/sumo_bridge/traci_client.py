@@ -44,6 +44,9 @@ VAR_TYPE = 0x4F
 VAR_ROAD_ID = 0x50
 VAR_LANE_ID = 0x51
 VAR_LANEPOSITION = 0x56
+#: Seconds waited so far, aggregated over SUMO's waiting-time memory
+#: (libsumo/Vehicle.cpp VAR_ACCUMULATED_WAITING_TIME -> getAccumulatedWaitingTime).
+VAR_ACCUMULATED_WAITING_TIME = 0x87
 
 #: Variables subscribed per vehicle; one set once per vehicle id.
 VEHICLE_VARS = (
@@ -54,6 +57,7 @@ VEHICLE_VARS = (
     VAR_ROAD_ID,
     VAR_LANE_ID,
     VAR_LANEPOSITION,
+    VAR_ACCUMULATED_WAITING_TIME,
 )
 
 #: Variables subscribed per traffic light.
