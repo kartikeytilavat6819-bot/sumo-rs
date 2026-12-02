@@ -3,6 +3,7 @@ import { baselineScenario, freshExperiment } from './data/scenarioFixtures';
 import { BRIDGE_URL, useBridge, type ConnectionStatus } from './lib/bridge';
 import { standardsEndpoint, useStandards } from './lib/standards';
 import { formatClock } from './lib/format';
+import type { ScenarioSource } from './lib/location';
 import { captureBaseline, deriveResults, type ResultsDocument } from './lib/results';
 import {
   RunRequestError,
@@ -31,17 +32,19 @@ import {
 } from './lib/timeline';
 import type { CrossSection, DemandSettings, ScenarioKind, ScenarioPreset } from './types';import { CrossSectionPanel } from './components/CrossSectionPanel';
 import { DemandPanel } from './components/DemandPanel';
+import { LocationPanel, ScenarioSourceLine } from './components/LocationPanel';
 import { Icon, type IconName } from './components/Icon';
 import { MetricsPanel } from './components/MetricsPanel';
 import { StandardsPanel } from './components/StandardsPanel';
 import { ThreeScene, type CameraView } from './components/ThreeScene';
 
-type PanelTab = 'geometry' | 'demand' | 'standards';
+type PanelTab = 'geometry' | 'demand' | 'standards' | 'location';
 
 const NAV_ITEMS: { id: PanelTab; label: string; icon: IconName }[] = [
   { id: 'geometry', label: 'Cross-section', icon: 'road' },
   { id: 'demand', label: 'Demand', icon: 'layers' },
   { id: 'standards', label: 'Standards', icon: 'shield' },
+  { id: 'location', label: 'Location', icon: 'top' },
 ];
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
@@ -109,6 +112,8 @@ export function App() {
   const [lastRun, setLastRun] = useState<RunRecord | null>(null);
   const [request, setRequest] = useState<RequestState>({ state: 'idle' });
   const [buildNotes, setBuildNotes] = useState<string[]>([]);
+  // Where the loaded scenario came from, when it was picked on the map.
+  const [locationSource, setLocationSource] = useState<ScenarioSource | null>(null);
   const sidewalkM = baselineScenario.crossSection.sidewalkWidthM;
   const baselineDesign = baseDoc ? designFromScenario(baseDoc, sidewalkM) : null;
   const baselinePreset: ScenarioPreset = baselineDesign
@@ -136,6 +141,7 @@ export function App() {
     setRequest({ state: 'idle' });
     setBuildNotes([]);
     setLoadError(null);
+    setLocationSource(null);
   };
 
   useEffect(() => {
@@ -212,6 +218,14 @@ export function App() {
       );
     }
   };
+  const loadLocation = (doc: ScenarioDocument, source: ScenarioSource) => {
+    adoptScenario(doc, null, false);
+    setLocationSource(source);
+    // A baseline from another intersection is not comparable with this one.
+    setBaseline(null);
+    setScenarioKind('experiment');
+  };
+
   const frame = useMemo(() => frameAt(frames, playheadMs), [frames, playheadMs]);
   const lights = frame?.trafficLights ?? [];
   const activeSignalId = lights.find((light) => light.id === signalId)?.id ?? lights[0]?.id ?? '';
@@ -439,7 +453,7 @@ export function App() {
             <div className="breadcrumb">Projects <span>/</span> Massachusetts pilot</div>
             <h1>{scenario.name}</h1>
             <p>
-              {scenario.location} <span>·</span> {frames.length} recorded steps <span>·</span> playhead{' '}
+              {locationSource ? `${locationSource.lat.toFixed(5)}, ${locationSource.lon.toFixed(5)}` : scenario.location} <span>·</span> {frames.length} recorded steps <span>·</span> playhead{' '}
               {formatClock(playheadMs / 1000)}
             </p>
           </div>
@@ -484,6 +498,7 @@ export function App() {
           {(phase === 'running' || phase === 'starting') && (
             <progress max={1} value={progress ?? 0} aria-label="Run progress" />
           )}
+          {locationSource && baseDoc && <ScenarioSourceLine name={baseDoc.name} source={locationSource} />}
           {runIssues.length > 0 && (
             <ul className="notice" aria-label="Rejected scenario fields">
               {runIssues.map((issue) => (
@@ -664,6 +679,7 @@ export function App() {
                   onReload={standards.reload}
                 />
               )}
+              {panelTab === 'location' && <LocationPanel bridgeUrl={bridge.endpoint} onLoad={loadLocation} />}
             </div>
           </aside>
         </div>
