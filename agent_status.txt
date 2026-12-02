@@ -13,13 +13,16 @@ RBC controller           closed
 Signal controller        closed
 Signal state core        closed
 SUMO decision adapters   closed
+VAP parser core          closed
 Vehicle insertion        closed
 W74 z sampler            closed
+Wire SUMO adapters       closed
 Engine API               idle
+Engine HTTP routes       idle
+Pedestrian runtime       idle
 Pedestrian step          idle
 Project1 calibration     idle
 RBC runtime              idle
 Signal engine            idle
-VAP parser core          idle
 VAP runtime              idle
-Wire SUMO adapters       idle
+Project1 calibration 2   running
