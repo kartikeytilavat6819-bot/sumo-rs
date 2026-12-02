@@ -9,8 +9,12 @@ netconvert --vissim-file D:\PROJECT1VISSIM\Project1.inpx `
   --output-file C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo\Project1.net.xml `
   --ignore-errors --vissim.default-speed 58
 
-# 2. Generate SUMO routes/flows with the VISSIM W74 mode enabled
+# 2. Generate SUMO routes/flows (cars, PT buses with their stops) with the VISSIM W74 mode enabled
 python tools\vissim\build_scenario.py
+
+# 2b. All VISSIM conflict areas are PASSIVE (nobody yields): make the merge/crossing junctions unregulated
+cd C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo
+netconvert -s Project1.net.xml -n Project1_passive.nod.xml -o Project1.net.xml
 
 # 3. Run the Rust SUMO engine
 sumo -c C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo\Project1.sumocfg `

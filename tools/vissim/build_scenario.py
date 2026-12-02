@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate SUMO demand/config from VISSIM Project1."""
 import argparse
+import math
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -15,6 +16,102 @@ def parse_weight(rel_flow):
         if ":" in token:
             return int(token.split(":", 1)[1])
     raise ValueError("no ':' in relFlow: %r" % rel_flow)
+
+
+def route_seq(link, filtered, dest, edges, succ):
+    seq = []
+    if link and link in edges:
+        seq.append(int(link))
+    for k in filtered:
+        if k not in seq:
+            seq.append(k)
+    if dest:
+        d = int(dest)
+        if str(d) in edges and d not in seq:
+            seq.append(d)
+    # follow the only connector out of the route end (4->12->21, 7->22) until the network ends
+    # shortcut: stops where a link has >1 successor (VISSIM picks one at random), add a split if a net needs it
+    while seq and len(succ.get(seq[-1], ())) == 1:
+        nxt = next(iter(succ[seq[-1]]))
+        if str(nxt) not in edges or nxt in seq:
+            break
+        seq.append(nxt)
+    return seq
+
+
+def pt_lines(root, net_root, edges, succ, end):
+    """VISSIM PT lines as SUMO buses with a timed stop: vTypes and vehicles (line 2 dwells on link 7)."""
+    vtypes = {vt.get("no"): vt for vt in root.iter("vehicleType")}
+    model_len = {m.get("no"): float(m.find(".//model2D3DSegment").get("length")) for m in root.iter("model2D3D")}
+    model_of = {d.get("no"): d.find(".//model2D3DDistributionElement").get("model2D3D")
+                for d in root.iter("model2D3DDistribution")}
+    tmean = {td.get("no"): float(td.get("mean")) for td in root.iter("timeDistribution")}
+    stops = {ps.get("no"): ps for ps in root.iter("ptStop")}
+    link_len = {}
+    for ln in root.iter("link"):
+        pts = [(float(p.get("x")), float(p.get("y"))) for p in ln.iter("linkPolyPoint")]
+        link_len[ln.get("no")] = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+    lane_len = {}
+    for ln in net_root.iter("lane"):
+        lane_len.setdefault(ln.get("id").rsplit("_", 1)[0], float(ln.get("length")))
+    types, vehs = [], []
+    for pl in root.iter("ptLine"):
+        vt = vtypes[pl.get("vehType")]
+        speeds = [float(p.get("x")) for p in
+                  root.find(".//desSpeedDistribution[@no='%s']" % pl.get("desSpeedDistr")).iter("speedDistributionDataPoint")]
+        # shortcut: maxSpeed is the mean of the line's desired-speed distribution, not a per-bus sample
+        vmax = (speeds[0] + speeds[-1]) / 2 / 3.6
+        types.append('    <vType id="vissimBus_%s" vClass="bus" length="%.3f" maxSpeed="%.3f" carFollowModel="Wiedemann">\n'
+                     '        <param key="vissimW74" value="true"/>\n'
+                     '        <param key="w74ax" value="2.0"/>\n'
+                     '        <param key="w74bxAdd" value="2.0"/>\n'
+                     '        <param key="w74bxMult" value="3.0"/>\n'
+                     '    </vType>'
+                     % (pl.get("no"), model_len[model_of[vt.get("model2D3DDistr")]], vmax))
+        keys = [r.get("key") for r in pl.findall("linkSeq/intObjectRef")]
+        seq = route_seq(pl.get("entryLink"), [int(k) for k in keys if int(k) < 10000 and k in edges],
+                        pl.get("destLink"), edges, succ)
+        for dt in pl.iter("departureTime"):
+            # shortcut: entry time = dep + mean of entryTmDistr (VISSIM samples a normal), sample per seed if needed
+            dep = float(dt.get("dep")) + float(pl.get("entTmOffset")) + tmean[pl.get("entryTmDistr")]
+            if dep >= end or len(seq) < 2:
+                continue
+            stop_lines = []
+            for pls in pl.iter("ptLineStop"):
+                ps = stops[pls.get("ptStop")]
+                sl = ps.get("lane").split()[0]
+                if pls.get("active") != "true" or int(sl) not in seq:
+                    continue
+                pos, stop_len = float(ps.get("pos")), float(ps.get("length"))
+                # the SUMO net is ~0.3048x the VISSIM geometry, so SUMO buses reach stops ~3x too early.
+                # Time the stop at VISSIM scale and drop it if it falls after the simulated window.
+                # shortcut: drops line 1's stop on link 11 (VISSIM arrival ~64 s); remove once the net is imported at true scale
+                path = [pl.get("entryLink")] + (keys[:keys.index(sl)] if sl in keys else keys)
+                if dep + (sum(link_len[k] for k in path) + pos + stop_len) / vmax >= end:
+                    continue
+                # keep the stop in VISSIM metres so the 12 m bus fits on the edge (scaling it to the shrunken
+                # SUMO lane left the bus body on node 1 and gridlocked it); clip to the lane
+                ln_len = lane_len[sl]
+                # dwellTmDef=CALCULATION with dwellTmIsAdd: clearance time + alighting (+ boarding) times
+                # shortcut: boarding and door delays ignored (50 pax/h -> <1 boarder in 60 s), add them for longer runs
+                dwell = float(vt.get("clearTmPT")) + float(dt.get("occup")) * float(pls.get("alightPerc")) * float(vt.get("alightTm"))
+                stop_lines.append('        <stop lane="%s_0" startPos="%.2f" endPos="%.2f" duration="%.1f"/>'
+                                  % (sl, min(pos, ln_len), min(pos + stop_len, ln_len), dwell))
+            vehs.append((dep, '    <vehicle id="pt_%s_%s" type="vissimBus_%s" depart="%.1f" departLane="best" departSpeed="max">\n'
+                              '        <route edges="%s"/>\n%s    </vehicle>'
+                         % (pl.get("no"), dt.get("dep"), pl.get("no"), dep, " ".join(map(str, seq)),
+                            "".join(s + "\n" for s in stop_lines))))
+    return types, [v for _, v in sorted(vehs)]
+
+
+def passive_nodes(root, net_root):
+    """VISSIM conflict areas that are all PASSIVE mean nobody yields: return the SUMO merge/crossing junctions
+    (more than one incoming lane) that should be unregulated (node 1 in Project1)."""
+    if any(ca.get("status") != "PASSIVE" for ca in root.iter("conflictArea")):
+        # shortcut: only the all-passive case is handled; map conflict areas to junctions per node if a net mixes them
+        return []
+    return [j.get("id") for j in net_root.iter("junction")
+            if j.get("type") not in ("internal", "dead_end") and len(j.get("incLanes", "").split()) > 1]
 
 
 def main():
@@ -73,23 +170,7 @@ def main():
         rts = decisions.get(link, [])
         valid = []
         for (filtered, w, dest) in rts:
-            seq = []
-            if link and link in edges:
-                seq.append(int(link))
-            for k in filtered:
-                if k not in seq:
-                    seq.append(k)
-            if dest:
-                d = int(dest)
-                if str(d) in edges and d not in seq:
-                    seq.append(d)
-            # follow the only connector out of the route end (4->12->21, 7->22) until the network ends
-            # shortcut: stops where a link has >1 successor (VISSIM picks one at random), add a split if a net needs it
-            while seq and len(succ.get(seq[-1], ())) == 1:
-                nxt = next(iter(succ[seq[-1]]))
-                if str(nxt) not in edges or nxt in seq:
-                    break
-                seq.append(nxt)
+            seq = route_seq(link, filtered, dest, edges, succ)
             if len(seq) >= 2:
                 valid.append((seq, w))
         if not valid:
@@ -115,6 +196,9 @@ def main():
             % (link, dist_id, vol)
         )
 
+    pt_types, pt_vehs = pt_lines(root, net_tree.getroot(), edges, succ, 60)
+    passive = passive_nodes(root, net_tree.getroot())
+
     if not args.check:
         os.makedirs(OUTDIR, exist_ok=True)
         rou_path = os.path.join(OUTDIR, "Project1.rou.xml")
@@ -127,9 +211,7 @@ def main():
             f.write('        <param key="w74bxAdd" value="2.0"/>\n')
             f.write('        <param key="w74bxMult" value="3.0"/>\n')
             f.write("    </vType>\n")
-            for b in dist_blocks:
-                f.write(b + "\n")
-            for b in flow_blocks:
+            for b in pt_types + dist_blocks + flow_blocks + pt_vehs:
                 f.write(b + "\n")
             f.write("</routes>\n")
 
@@ -150,9 +232,15 @@ def main():
             f.write("    </output>\n")
             f.write("</configuration>\n")
 
+        # applied by `netconvert -s Project1.net.xml -n Project1_passive.nod.xml` (see README)
+        with open(os.path.join(OUTDIR, "Project1_passive.nod.xml"), "w", encoding="utf-8") as f:
+            f.write("<nodes>\n%s</nodes>\n" % "".join('    <node id="%s" type="unregulated"/>\n' % n for n in passive))
+
     print("inputs: %d" % len(inputs))
     print("routes emitted: %d" % routes_emitted)
     print("skipped inputs: %d" % skipped)
+    print("pt vehicles: %d" % len(pt_vehs))
+    print("unregulated (passive conflict areas): %s" % " ".join(passive))
 
 
 if __name__ == "__main__":
