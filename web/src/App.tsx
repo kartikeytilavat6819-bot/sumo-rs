@@ -119,7 +119,12 @@ export function App() {
   const isBaselineDesign = baselineDesign !== null && sameDesign(experimentDesign, baselineDesign);
   const edited = lastRun !== null && !sameDesign(experimentDesign, lastRun.design);
   const phase = runPhase(baseDoc !== null, request, lastRun, edited, bridge.run);
-  const progress = runProgress(bridge.run);
+  // Status frames arrive when a run starts or ends; between them the recorded steps carry its position.
+  const liveRun =
+    bridge.run !== null && frames.length > 0
+      ? { ...bridge.run, simTimeMs: Math.max(bridge.run.simTimeMs, lastMs) }
+      : bridge.run;
+  const progress = runProgress(liveRun);
 
   const adoptScenario = (doc: ScenarioDocument, scenarioHash: string | null, active: boolean) => {
     const design = designFromScenario(doc, sidewalkM);
@@ -240,8 +245,7 @@ export function App() {
   const [baselineRecord, setBaseline] = useState<BaselineRecord | null>(null);
   const baseline = baselineRecord?.results ?? null;
   const stale = results !== null && edited;
-  const freezeBlockedReason =
-    phase === 'current' ? null : stale ? 'Run the edited design before freezing it.' : 'Freeze once the run has finished.';
+  const freezeBlockedReason = stale ? 'Run the edited design before freezing it.' : null;
   const captureBaselineFromRun = () => {
     if (results === null || freezeBlockedReason !== null) return;
     setBaseline({ results: captureBaseline(results), revision: lastRun?.revision ?? null, design: lastRun?.design ?? null });

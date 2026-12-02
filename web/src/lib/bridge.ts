@@ -274,6 +274,18 @@ export interface BridgeState {
   reconnect: () => void;
 }
 
+/** Append a batch of streamed steps, dropping repeats and keeping the recording cap. */
+export function appendSnapshots(current: Snapshot[], batch: Snapshot[]): Snapshot[] {
+  if (batch.length === 0) return current;
+  const next = current.slice();
+  for (const snapshot of batch) {
+    const previous = next[next.length - 1];
+    if (previous && snapshot.simTimeMs <= previous.simTimeMs) continue;
+    next.push(snapshot);
+  }
+  return next.length > MAX_RECORDED_FRAMES ? next.slice(next.length - MAX_RECORDED_FRAMES) : next;
+}
+
 /** Connect to the bridge and record the scene, run status and step stream. */
 export function useBridge(url: string = BRIDGE_URL): BridgeState {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
@@ -291,13 +303,31 @@ export function useBridge(url: string = BRIDGE_URL): BridgeState {
     setSceneError(null);
     setFrames([]);
     setRun(null);
-    return connectBridge(url, {
+    // A fast run streams many steps per animation frame; one state update per
+    // frame keeps React out of nested update depth without dropping a step.
+    const pending: Snapshot[] = [];
+    let queued = false;
+    let alive = true;
+    const flush = () => {
+      queued = false;
+      if (!alive || pending.length === 0) return;
+      const batch = pending.splice(0, pending.length);
+      setFrames((current) => appendSnapshots(current, batch));
+    };
+    const queue = (snapshot: Snapshot) => {
+      pending.push(snapshot);
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(flush);
+    };
+    const stop = connectBridge(url, {
       onStatus: setStatus,
       onError: setError,
       onRunStatus: setRun,
       onScene: (netXml) => {
         // The bridge sends a scene on connect and when POST /run rebuilt the
         // network: either way a new run starts, so old steps must not mix in.
+        pending.length = 0;
         setFrames([]);
         setRun(null);
         try {
@@ -308,15 +338,12 @@ export function useBridge(url: string = BRIDGE_URL): BridgeState {
           setSceneError(parseError instanceof Error ? parseError.message : String(parseError));
         }
       },
-      onSnapshot: (snapshot) =>
-        setFrames((current) => {
-          const previous = current[current.length - 1];
-          if (previous && snapshot.simTimeMs <= previous.simTimeMs) return current;
-          const next = current.length >= MAX_RECORDED_FRAMES ? current.slice(1) : current.slice();
-          next.push(snapshot);
-          return next;
-        }),
+      onSnapshot: queue,
     });
+    return () => {
+      alive = false;
+      stop();
+    };
   }, [url, attempt]);
 
   const reconnect = useCallback(() => setAttempt((current) => current + 1), []);

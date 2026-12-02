@@ -189,6 +189,19 @@ describe('baseline comparison', () => {
     const otherStep = deriveResults(FRAMES, SCENE, { binMs: BIN_MS, run: { seed: 42, stepMs: 500 } });
     expect(compareResults(baseline, otherStep).reason).toContain('step length');
   });
+
+  it('compares only runs of about the same simulated span', () => {
+    const long = deriveResults(
+      Array.from({ length: 6 }, (_, index) => snapshot(index * 1_000, [])),
+      SCENE,
+      { binMs: BIN_MS, run: { seed: 42, stepMs: 1_000 } },
+    );
+    // 2 s against 5 s: a baseline frozen early cannot be held against a longer run.
+    const comparison = compareResults(baseline, long);
+    expect(comparison.comparable).toBe(false);
+    expect(comparison.reason).toContain('simulated span');
+    expect(compareResults(baseline, baseline).comparable).toBe(true);
+  });
 });
 
 describe('immutable baseline', () => {

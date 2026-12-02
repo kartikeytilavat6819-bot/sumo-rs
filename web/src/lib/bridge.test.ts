@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   BridgeProtocolError,
+  appendSnapshots,
   connectBridge,
   parseBridgeMessage,
   type BridgeHandlers,
@@ -129,6 +130,15 @@ describe('bridge protocol', () => {
 });
 
 describe('bridge client', () => {
+  it('appends a streamed batch in order, dropping repeats and capping the recording', () => {
+    const step = (simTimeMs: number) =>
+      ({ schemaVersion: 1, simTimeMs, vehicles: [], trafficLights: [] }) as Parameters<typeof appendSnapshots>[1][number];
+    const first = appendSnapshots([], [step(0), step(100), step(100), step(200)]);
+    expect(first.map((frame) => frame.simTimeMs)).toEqual([0, 100, 200]);
+    expect(appendSnapshots(first, [step(50), step(300)]).map((frame) => frame.simTimeMs)).toEqual([0, 100, 200, 300]);
+    expect(appendSnapshots([], [])).toEqual([]);
+  });
+
   it('reports connection state and dispatches frames', () => {
     const socket = new FakeSocket();
     const statuses: ConnectionStatus[] = [];

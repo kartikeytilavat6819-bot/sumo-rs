@@ -384,6 +384,14 @@ export function compareResults(baseline: ResultsDocument, experiment: ResultsDoc
     reason = `Different step length (${baseline.run.stepMs} ms vs ${experiment.run.stepMs} ms).`;
   } else if (baseline.run.seed !== null && experiment.run.seed !== null && baseline.run.seed !== experiment.run.seed) {
     reason = `Different random seed (${baseline.run.seed} vs ${experiment.run.seed}).`;
+  } else {
+    // A run frozen mid-stream is comparable only against a run of about the same simulated length.
+    const baseSpan = baseline.run.recordedSteps * baseline.run.stepMs;
+    const experimentSpan = experiment.run.recordedSteps * experiment.run.stepMs;
+    const longer = Math.max(baseSpan, experimentSpan);
+    if (longer > 0 && Math.abs(baseSpan - experimentSpan) > Math.max(1000, longer * 0.1)) {
+      reason = `Different simulated span (${Math.round(baseSpan / 1000)} s vs ${Math.round(experimentSpan / 1000)} s).`;
+    }
   }
 
   return { metrics, comparable: reason === null, reason };

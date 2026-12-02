@@ -375,8 +375,9 @@ def parse_args(argv):
     parser.add_argument("--end", type=float, default=600.0)
     parser.add_argument("--step", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--speed", type=float, default=1.0,
-                        help="simulated seconds per wall-clock second while playing")
+    parser.add_argument("--speed", type=float, default=8.0,
+                        help="simulated seconds per wall-clock second while playing; "
+                             "8 finishes the 10-minute sample run in about 75 s")
     return parser.parse_args(argv)
 
 
