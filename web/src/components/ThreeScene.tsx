@@ -300,8 +300,8 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
     controls.enabled = view !== 'follow';
     if (view === 'follow') return;
     if (view === 'top') camera.position.set(focus.x, focus.size * 1.5, focus.z + 0.01);
-    // Steep enough that buildings do not hide the street the readout talks about.
-    else camera.position.set(focus.x + focus.size * 0.38, focus.size * 0.72, focus.z + focus.size * 0.46);
+    // Steep and pulled back: the junction, its approaches and the queues stay visible.
+    else camera.position.set(focus.x + focus.size * 0.5, focus.size * 1.55, focus.z + focus.size * 0.62);
     controls.target.set(focus.x, 0, focus.z);
     controls.update();
   }, [view, network]);

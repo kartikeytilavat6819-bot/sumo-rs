@@ -117,6 +117,8 @@ export function App() {
   const [buildNotes, setBuildNotes] = useState<string[]>([]);
   // Where the loaded scenario came from, when it was picked on the map.
   const [locationSource, setLocationSource] = useState<ScenarioSource | null>(null);
+  /** True for a study area built from OSM, even after a reload lost the source record. */
+  const osmStudy = locationSource !== null || (baseDoc?.id.startsWith('osm-') ?? false);
   const sidewalkM = baselineScenario.crossSection.sidewalkWidthM;
   const baselineDesign = baseDoc ? designFromScenario(baseDoc, sidewalkM) : null;
   const baselinePreset: ScenarioPreset = baselineDesign
@@ -371,8 +373,8 @@ export function App() {
         </a>
         <div className="topbar-divider" />
         <div className="workspace-name">
-          <span>Massachusetts pilot</span>
-          <span className="workspace-subtitle">Signalized intersection study</span>
+          <span>{osmStudy ? 'OpenStreetMap study' : 'Massachusetts pilot'}</span>
+          <span className="workspace-subtitle">{osmStudy ? 'OpenStreetMap intersection study' : 'Signalized intersection study'}</span>
         </div>
         <div className="topbar-actions">
           <span className={`bridge-pill ${STATUS_CLASS[bridge.status]}`}>
@@ -446,10 +448,10 @@ export function App() {
       <main className="main-content" id="workspace">
         <div className="page-heading">
           <div>
-            <div className="breadcrumb">Projects <span>/</span> Massachusetts pilot</div>
+            <div className="breadcrumb">Projects <span>/</span> {osmStudy ? 'OpenStreetMap study' : 'Massachusetts pilot'}</div>
             <h1>{scenario.name}</h1>
             <p>
-              {locationSource ? `${locationSource.lat.toFixed(5)}, ${locationSource.lon.toFixed(5)}` : scenario.location} <span>·</span> {frames.length} recorded steps <span>·</span> playhead{' '}
+              {locationSource ? `${locationSource.lat.toFixed(5)}, ${locationSource.lon.toFixed(5)}` : osmStudy ? 'OpenStreetMap data (ODbL)' : scenario.location} <span>·</span> {frames.length} recorded steps <span>·</span> playhead{' '}
               {formatClock(playhead / 1000)}
             </p>
           </div>
