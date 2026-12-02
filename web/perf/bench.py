@@ -209,6 +209,11 @@ def orbit_action(page):
 def slider_action(page):
     page.locator("button.scenario-button", has_text="Experiment").click()
     page.get_by_role("tab", name=re.compile("Geometry|Cross-section")).first.click()
+    # A multi-edge scenario (an OpenStreetMap junction) lists one <details> per
+    # approach; open the first so its lane-width slider exists.
+    approach = page.locator("details.approach")
+    if approach.count():
+        approach.first.locator("summary").click()
     slider = page.locator('label:has-text("lane width") input[type=range]').first
     slider.wait_for(timeout=5000)
     if slider.is_disabled():
@@ -242,10 +247,23 @@ def run_viewport(pw_browser, url, cfg, seconds, soak_s, vehicles):
     if vehicles:
         install_synthetic_bridge(page, vehicles)
     page.goto(url)
-    page.locator(".scene-canvas canvas").wait_for(timeout=15000)
-    # Wait for at least 2 s of recording, so playback actually moves.
+    page.locator(".scene-canvas canvas").wait_for(timeout=30000)
+    # The app records frames only while a run streams. If the bridge's run is
+    # finished (or was never started), ask it to restart on its active scenario
+    # so playback has a timeline to move along.
+    page.wait_for_timeout(1500)
+    span = page.evaluate("""() => { const t = document.querySelector('input[aria-label="Playback timeline"]');
+        return t ? Number(t.max) - Number(t.min) : 0; }""")
+    if span < 2000:
+        page.evaluate("""async () => {
+            const active = await (await fetch('http://127.0.0.1:8080/scenario')).json();
+            await fetch('http://127.0.0.1:8080/run', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ scenario: active.scenario }),
+            });
+        }""")
     page.wait_for_function("() => { const t = document.querySelector('input[aria-label=\"Playback timeline\"]');"
-                           " return t && !t.disabled && Number(t.max) - Number(t.min) >= 2000; }", timeout=60000)
+                           " return t && !t.disabled && Number(t.max) - Number(t.min) >= 2000; }", timeout=90000)
     gpu = page.evaluate("""() => { const gl = document.querySelector('.scene-canvas canvas').getContext('webgl2');
         const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
         return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : (gl ? gl.getParameter(gl.RENDERER) : 'none'); }""")

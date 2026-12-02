@@ -303,22 +303,21 @@ export function useBridge(url: string = BRIDGE_URL): BridgeState {
     setSceneError(null);
     setFrames([]);
     setRun(null);
-    // A fast run streams many steps per animation frame; one state update per
-    // frame keeps React out of nested update depth without dropping a step.
+    // A fast run streams many steps per second. Publish them in 200 ms batches:
+    // one React render and one results pass per batch, not per animation frame,
+    // and no step is dropped from the recording.
     const pending: Snapshot[] = [];
-    let queued = false;
+    let timer: number | null = null;
     let alive = true;
     const flush = () => {
-      queued = false;
+      timer = null;
       if (!alive || pending.length === 0) return;
       const batch = pending.splice(0, pending.length);
       setFrames((current) => appendSnapshots(current, batch));
     };
     const queue = (snapshot: Snapshot) => {
       pending.push(snapshot);
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(flush);
+      if (timer === null) timer = window.setTimeout(flush, 200);
     };
     const stop = connectBridge(url, {
       onStatus: setStatus,
@@ -342,6 +341,7 @@ export function useBridge(url: string = BRIDGE_URL): BridgeState {
     });
     return () => {
       alive = false;
+      if (timer !== null) window.clearTimeout(timer);
       stop();
     };
   }, [url, attempt]);

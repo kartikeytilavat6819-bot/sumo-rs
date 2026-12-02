@@ -46,9 +46,20 @@ Likely causes (since 17df8e240; only two commits touch the scene):
 
 ## Where a fixer should look first
 
-1. Drop the per-frame `clientWidth/clientHeight` read in `animate()` (or do it only when a run
-   starts / on a timer), then rerun the slider scenario.
+1. The per-frame `clientWidth/clientHeight` read in `animate()` (commit `785dbbda1`) was removed
+   on 2026-12-02: it forced a layout inside rAF after every React update. Re-measure the slider
+   scenario on a machine with a display to confirm the interaction latency recovers.
 2. Profile the new camera framing: check which meshes the 2 extra draws are, and whether they
    can merge or skip off-junction geometry.
+
+## Re-measure attempt (2026-12-02, after the fixes)
+
+The headed benchmark could not run twice in a row in that session: Chromium never created a WebGL
+context (`.scene-canvas canvas` never appeared), while a manual headless load of the same app did
+render. Headless numbers during a **live** 8x stream were 36-53 FPS with 3.7 s of long tasks per
+8 s, and a still bridge (no streaming) gave the numbers above; neither is comparable to the headed
+table, which remains the reference. `web/perf/bench.py` now opens the first approach's sliders on
+multi-edge (OSM) scenarios and restarts a finished bridge run, so a retry is reproducible; the next
+measurement must be headed on an idle machine with a display attached.
 
 Not measured: soak/memory over time (`--soak`), the NVIDIA GPU, a fixed 60/144 Hz display, a quiet machine.
