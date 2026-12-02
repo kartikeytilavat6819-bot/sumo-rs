@@ -225,44 +225,6 @@ fn vissim_read_i32(from: &mut std::io::Cursor<Vec<u8>>) -> i32 {
     vissim_read_number(from, false).parse::<i32>().unwrap_or(0)
 }
 
-/// Convert a VISSIM unit label to its metre (or m/s) factor.
-pub fn vissim_unit_to_meters(unit: &str) -> f64 {
-    match unit.trim().to_uppercase().as_str() {
-        "FEET" | "FOOT" | "FT" => 0.3048,
-        "INCHES" | "INCH" | "IN" => 0.0254,
-        "MILESPERHOUR" | "MPH" => 0.44704,
-        _ => 1.0,
-    }
-}
-
-/// Extract a named attribute from the .inpx <netPara> element.
-pub fn extract_netpara_attr_bytes(bytes: &[u8], attr: &str) -> String {
-    let text = String::from_utf8_lossy(bytes);
-    let lower = text.to_lowercase();
-    let np = match lower.find("<netpara") {
-        Some(i) => i,
-        None => return String::new(),
-    };
-    let gt = match text[np..].find('>') {
-        Some(i) => np + i,
-        None => return String::new(),
-    };
-    let tag = &text[np..=gt];
-    let tag_lower = tag.to_lowercase();
-    let needle = format!("{}=\"", attr.to_lowercase());
-    let idx = match tag_lower.find(&needle) {
-        Some(i) => i,
-        None => return String::new(),
-    };
-    let val_start = idx + needle.len();
-    let rest = &tag[val_start..];
-    let endq = match rest.find('"') {
-        Some(i) => i,
-        None => return String::new(),
-    };
-    rest[..endq].to_string()
-}
-
 #[cfg(test)]
 mod vissim_read_number_tests {
     use super::*;
@@ -668,8 +630,6 @@ impl NIImporter_Vissim {
                 return;
             }
         };
-        let unit_len_short = extract_netpara_attr_bytes(&bytes, "unitLenShort");
-        let length_factor = vissim_unit_to_meters(&unit_len_short);
         let mut strm = std::io::Cursor::new(bytes);
         let token = vissim_read_token(&mut strm);
         if ends_with(&file, ".inpx") || ends_with(&token, "<?xml") || ends_with(&token, "<network")
@@ -677,7 +637,6 @@ impl NIImporter_Vissim {
             // Create NIVissimXMLHandlers
             let mut XMLHandler_Streckendefinition =
                 NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition::new(&mut self.elementData);
-            XMLHandler_Streckendefinition.length_factor = length_factor;
             let mut XMLHandler_Zuflussdefinition =
                 NIImporter_Vissim_NIVissimXMLHandler_Zuflussdefinition::new();
             //NIVissimXMLHandler_Parkplatzdefinition XMLHandler_Parkplatzdefinition;
@@ -2589,8 +2548,6 @@ pub struct NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
     pub isConnector: bool,
     /// ID of the currently parsed node, for reporting mainly
     pub myLastNodeID: i32,
-    /// Length unit conversion factor (metres per source unit)
-    pub length_factor: f64,
 }
 
 impl std::ops::Deref for NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
@@ -2627,7 +2584,6 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
             myHierarchyLevel: 0,
             isConnector: false,
             myLastNodeID: 0,
-            length_factor: 1.0,
         }
     }
 
@@ -2826,11 +2782,7 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                 &mut ok,
                 true,
             );
-            elem_push(
-                &self.myElemData,
-                "from_pos",
-                (vissim_parse(to_double(&from_pos)) * self.length_factor).to_string(),
-            );
+            elem_push(&self.myElemData, "from_pos", from_pos);
             elem_push(&self.myElemData, "from_id", from[0].clone());
             elem_push(&self.myElemData, "from_lane", from[1].clone());
         }
@@ -2863,11 +2815,7 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                 &mut ok,
                 true,
             );
-            elem_push(
-                &self.myElemData,
-                "to_pos",
-                (vissim_parse(to_double(&to_pos)) * self.length_factor).to_string(),
-            );
+            elem_push(&self.myElemData, "to_pos", to_pos);
             elem_push(&self.myElemData, "to_id", to[0].clone());
             elem_push(&self.myElemData, "to_lane", to[1].clone());
         }
@@ -3026,8 +2974,6 @@ impl NIImporter_Vissim_NIVissimXMLHandler_Streckendefinition {
                         pos_v[i] = v;
                     }
                 }
-                pos_v[0] *= self.length_factor;
-                pos_v[1] *= self.length_factor;
                 geom.push_back_no_double_pos(&Position::new3(pos_v[0], pos_v[1], pos_v[2]));
             }
             // FIXME: a length = 0 PosVec seems fatal -> segfault
@@ -3936,47 +3882,5 @@ impl NIImporter_Vissim_VissimSingleTypeParser {
         arg0: &NIImporter_Vissim_VissimSingleTypeParser,
     ) -> &mut NIImporter_Vissim_VissimSingleTypeParser {
         panic!("VissimSingleTypeParser assignment operator is private and invalidated in C++")
-    }
-}
-
-#[cfg(test)]
-mod vissim_unit_conversion_tests {
-    use super::*;
-
-    #[test]
-    fn feet_to_metres() {
-        assert!((vissim_unit_to_meters("FEET") - 0.3048).abs() < 1e-12);
-        assert!((vissim_unit_to_meters("feet") - 0.3048).abs() < 1e-12);
-    }
-
-    #[test]
-    fn inches_to_metres() {
-        assert!((vissim_unit_to_meters("INCHES") - 0.0254).abs() < 1e-12);
-    }
-
-    #[test]
-    fn mph_to_mps() {
-        assert!((vissim_unit_to_meters("MILESPERHOUR") - 0.44704).abs() < 1e-12);
-    }
-
-    #[test]
-    fn metric_and_absent_are_identity() {
-        assert_eq!(vissim_unit_to_meters("METRIC"), 1.0);
-        assert_eq!(vissim_unit_to_meters(""), 1.0);
-        assert_eq!(vissim_unit_to_meters("METERS"), 1.0);
-    }
-
-    #[test]
-    fn convert_value() {
-        assert!((10.0 * vissim_unit_to_meters("FEET") - 3.048).abs() < 1e-12);
-        assert!((10.0 * vissim_unit_to_meters("METRIC") - 10.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn imperial_branch_converts_coords() {
-        let imperial_x = 100.0 * vissim_unit_to_meters("FEET");
-        let metric_x = 100.0 * vissim_unit_to_meters("METRIC");
-        assert!((imperial_x - 30.48).abs() < 1e-9);
-        assert!((metric_x - 100.0).abs() < 1e-9);
     }
 }

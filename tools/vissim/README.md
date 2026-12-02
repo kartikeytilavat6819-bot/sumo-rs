@@ -4,17 +4,10 @@ Project1 is in imperial units. Import geometry correctly and use a lane-speed
 cap matching its 48–58 km/h desired-speed distributions.
 
 ```powershell
-# 1. Import the network (feet -> metres happens in the importer)
-netconvert --vissim-file D:\PROJECT1VISSIM\Project1.inpx `
-  --output-file C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo\Project1.net.xml `
-  --ignore-errors --vissim.default-speed 58
-
-# 2. Generate SUMO routes/flows (cars, PT buses with their stops) with the VISSIM W74 mode enabled
-python tools\vissim\build_scenario.py
-
-# 2b. All VISSIM conflict areas are PASSIVE (nobody yields): make the merge/crossing junctions unregulated
-cd C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo
-netconvert -s Project1.net.xml -n Project1_passive.nod.xml -o Project1.net.xml
+# 1-2. Import the network, generate SUMO routes/flows (cars, PT buses with their stops, VISSIM W74 mode on)
+#      and make the PASSIVE-conflict merge/crossing junctions unregulated (nobody yields).
+#      .inpx geometry is metres (unitLenShort="FEET" is only VISSIM's display unit), as netconvert reads it.
+python tools\vissim\build_scenario.py --netconvert C:\Users\karti\sumo-rs-target\debug\netconvert.exe
 
 # 3. Run the Rust SUMO engine
 sumo -c C:\Users\karti\AppData\Local\Temp\opencode\project1_sumo\Project1.sumocfg `

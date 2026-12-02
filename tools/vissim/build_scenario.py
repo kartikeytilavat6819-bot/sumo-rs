@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate SUMO demand/config from VISSIM Project1."""
 import argparse
-import math
 import os
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -47,10 +47,6 @@ def pt_lines(root, net_root, edges, succ, end):
                 for d in root.iter("model2D3DDistribution")}
     tmean = {td.get("no"): float(td.get("mean")) for td in root.iter("timeDistribution")}
     stops = {ps.get("no"): ps for ps in root.iter("ptStop")}
-    link_len = {}
-    for ln in root.iter("link"):
-        pts = [(float(p.get("x")), float(p.get("y"))) for p in ln.iter("linkPolyPoint")]
-        link_len[ln.get("no")] = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
     lane_len = {}
     for ln in net_root.iter("lane"):
         lane_len.setdefault(ln.get("id").rsplit("_", 1)[0], float(ln.get("length")))
@@ -83,14 +79,7 @@ def pt_lines(root, net_root, edges, succ, end):
                 if pls.get("active") != "true" or int(sl) not in seq:
                     continue
                 pos, stop_len = float(ps.get("pos")), float(ps.get("length"))
-                # the SUMO net is ~0.3048x the VISSIM geometry, so SUMO buses reach stops ~3x too early.
-                # Time the stop at VISSIM scale and drop it if it falls after the simulated window.
-                # shortcut: drops line 1's stop on link 11 (VISSIM arrival ~64 s); remove once the net is imported at true scale
-                path = [pl.get("entryLink")] + (keys[:keys.index(sl)] if sl in keys else keys)
-                if dep + (sum(link_len[k] for k in path) + pos + stop_len) / vmax >= end:
-                    continue
-                # keep the stop in VISSIM metres so the 12 m bus fits on the edge (scaling it to the shrunken
-                # SUMO lane left the bus body on node 1 and gridlocked it); clip to the lane
+                # .inpx stop positions are metres like the net; clip to the lane (netconvert trims edges at junctions)
                 ln_len = lane_len[sl]
                 # dwellTmDef=CALCULATION with dwellTmIsAdd: clearance time + alighting (+ boarding) times
                 # shortcut: boarding and door delays ignored (50 pax/h -> <1 boarder in 60 s), add them for longer runs
@@ -102,6 +91,13 @@ def pt_lines(root, net_root, edges, succ, end):
                          % (pl.get("no"), dt.get("dep"), pl.get("no"), dep, " ".join(map(str, seq)),
                             "".join(s + "\n" for s in stop_lines))))
     return types, [v for _, v in sorted(vehs)]
+
+
+def import_net(netconvert):
+    """Import INPX into NET (.inpx geometry is metres; unitLenShort is only VISSIM's display unit)."""
+    os.makedirs(OUTDIR, exist_ok=True)
+    subprocess.run([netconvert, "--vissim-file", INPX, "--output-file", NET, "--ignore-errors",
+                    "--vissim.default-speed", "58"], check=True)
 
 
 def passive_nodes(root, net_root):
@@ -117,7 +113,10 @@ def passive_nodes(root, net_root):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--netconvert", help="netconvert exe: re-import NET from INPX first, then apply passive nodes")
     args = parser.parse_args()
+    if args.netconvert:
+        import_net(args.netconvert)
 
     # edges present in SUMO net
     net_tree = ET.parse(NET)
@@ -232,9 +231,12 @@ def main():
             f.write("    </output>\n")
             f.write("</configuration>\n")
 
-        # applied by `netconvert -s Project1.net.xml -n Project1_passive.nod.xml` (see README)
-        with open(os.path.join(OUTDIR, "Project1_passive.nod.xml"), "w", encoding="utf-8") as f:
+        # applied by `netconvert -s Project1.net.xml -n Project1_passive.nod.xml` (see README, or --netconvert)
+        nod_path = os.path.join(OUTDIR, "Project1_passive.nod.xml")
+        with open(nod_path, "w", encoding="utf-8") as f:
             f.write("<nodes>\n%s</nodes>\n" % "".join('    <node id="%s" type="unregulated"/>\n' % n for n in passive))
+        if args.netconvert:
+            subprocess.run([args.netconvert, "-s", NET, "-n", nod_path, "-o", NET], check=True)
 
     print("inputs: %d" % len(inputs))
     print("routes emitted: %d" % routes_emitted)
