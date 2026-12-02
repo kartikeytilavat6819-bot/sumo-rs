@@ -22,10 +22,17 @@ function Invoke-Step([string]$name, [scriptblock]$body) {
 }
 
 Invoke-Step 'py_compile tools/**/*.py' {
-    # File names go through stdin ("-") to stay under the Windows command-line limit.
-    Get-ChildItem -Path tools -Recurse -Filter *.py -File |
-        ForEach-Object { $_.FullName } |
-        python -m py_compile -
+    # Batches of 100 keep each call under the Windows command-line limit.
+    # (Piping names to "py_compile -" breaks: PowerShell 5.1 prefixes stdin with a BOM.)
+    $files = @(Get-ChildItem -Path tools -Recurse -Filter *.py -File | ForEach-Object { $_.FullName })
+    $rc = 0
+    for ($i = 0; $i -lt $files.Count; $i += 100) {
+        $last = [Math]::Min($i + 99, $files.Count - 1)
+        python -m py_compile $files[$i..$last]
+        if ($LASTEXITCODE -ne 0) { $rc = $LASTEXITCODE }
+    }
+    Write-Host "$($files.Count) files checked"
+    $global:LASTEXITCODE = $rc
 }
 
 Invoke-Step 'unittest tools/sumo_bridge/tests' {

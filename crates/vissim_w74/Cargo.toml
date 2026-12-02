@@ -7,3 +7,7 @@ description = "Readable Rust translation of VISSIM's Wiedemann 74 interaction-mo
 publish = false
 
 [dependencies]
+
+[[bin]]
+name = "vissim-engine"
+path = "src/bin/vissim-engine.rs"

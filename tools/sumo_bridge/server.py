@@ -27,6 +27,7 @@ import tornado.websocket
 
 import standards
 import osm
+import engine_bin
 from scenario import (CompileError, compile_scenario, load_scenario, scenario_hash,
                       validate_scenario)
 from session import CommandError, SNAPSHOT_SCHEMA_VERSION, Session
@@ -475,9 +476,9 @@ def parse_args(argv):
     parser.add_argument("--standards-bin", default=standards.find_binary(),
                         help="standards-eval binary for /standards "
                              "(default: $STANDARDS_EVAL_BIN)")
-    parser.add_argument("--engine-bin", default=os.environ.get("VISSIM_ENGINE_BIN"),
+    parser.add_argument("--engine-bin", default=engine_bin.find(),
                         help="engine binary for /vap, /rbc and /pedestrians "
-                             "(default: $VISSIM_ENGINE_BIN)")
+                             "(default: $VISSIM_ENGINE_BIN, else searched; see engine_bin.py)")
     parser.add_argument("--out-dir", help="where compiled files go (default: a temp dir)")
     parser.add_argument("--port", type=int, default=8765, help="HTTP/WebSocket port")
     parser.add_argument("--host", default="127.0.0.1")
