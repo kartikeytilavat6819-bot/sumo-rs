@@ -7,11 +7,12 @@ Endpoints
   /scenario   GET: the active scenario document
   /run        POST {"scenario": {...}}: validate, compile and start a new run
   /health     JSON status, for readiness probes
+  /vap /rbc /pedestrians  POST: VISSIM-port engine requests (engine_routes.py)
   /           plain-text pointer to the README
 
 Run: python tools/sumo_bridge/server.py --scenario <scenario.json> \\
          --sumo <sumo binary> --netconvert <netconvert binary> \\
-         --standards-bin <standards-eval binary>
+         --standards-bin <standards-eval binary> --engine-bin <engine binary>
 """
 import argparse
 import json
@@ -474,6 +475,9 @@ def parse_args(argv):
     parser.add_argument("--standards-bin", default=standards.find_binary(),
                         help="standards-eval binary for /standards "
                              "(default: $STANDARDS_EVAL_BIN)")
+    parser.add_argument("--engine-bin", default=os.environ.get("VISSIM_ENGINE_BIN"),
+                        help="engine binary for /vap, /rbc and /pedestrians "
+                             "(default: $VISSIM_ENGINE_BIN)")
     parser.add_argument("--out-dir", help="where compiled files go (default: a temp dir)")
     parser.add_argument("--port", type=int, default=8765, help="HTTP/WebSocket port")
     parser.add_argument("--host", default="127.0.0.1")
@@ -524,6 +528,8 @@ def main(argv=None):
                     scenario_hash=scenario_digest, netconvert_bin=args.netconvert,
                     out_root=args.out_dir or tempfile.mkdtemp(prefix="sumo-bridge-runs-"))
 
+    import engine_routes  # here, not at the top: engine_routes imports JsonHandler from server
+
     app = tornado.web.Application(
         [
             (r"/ws", SnapshotSocket, {"bridge": bridge}),
@@ -535,7 +541,7 @@ def main(argv=None):
             (r"/run", RunHandler, {"bridge": bridge}),
             (r"/health", HealthHandler, {"bridge": bridge}),
             (r"/", IndexHandler),
-        ],
+        ] + engine_routes.routes(args.engine_bin),
     )
     app.listen(args.port, address=args.host)
     bridge.session.start(free_port())

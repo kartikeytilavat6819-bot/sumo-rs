@@ -1,34 +1,6 @@
-﻿Cached lookup formulas   closed
-Exact object mapping     closed
-Full decision model      closed
-Lane gap acceptance      closed
-Live SUMO integration    closed
-Pedestrian population    closed
-Pedestrian social force  closed
-Pedestrian step          closed
-Priority rule core       closed
-RBC controller           closed
-RBC runtime              closed
-Signal controller        closed
-Signal state core        closed
-SUMO decision adapters   closed
-VAP parser core          closed
-VAP runtime              closed
-Vehicle insertion        closed
-W74 z sampler            closed
-Wire SUMO adapters       closed
-Agent dashboard          idle
-Conflict gap core        idle
-Conflict handlers        idle
-Engine API               idle
-Engine HTTP routes       idle
-Fix FullModel collision  idle
-Fix W74 dispatch         idle
-Lane change core         idle
-Pedestrian runtime       idle
-Pedestrian scenario      idle
-Post-fix calibration     idle
-Project1 calibration     idle
-Project1 calibration 2   idle
-Signal engine            idle
-Signal scenario          idle
+ACTIVE
+viswalk                        Kartikey  running
+conflict validation            Kartikey  running
+w74 params                     Kartikey  running
+
+QUEUED: 0   DONE: 19   ACCOUNT: Kartikey
