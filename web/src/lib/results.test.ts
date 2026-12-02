@@ -17,10 +17,11 @@ import type { Snapshot, SnapshotVehicle } from './timeline';
 
 const SCENE: NetworkScene = {
   lanes: [
-    { id: 'a_0', edgeId: 'a', widthM: 3.5, speedMps: 10, shape: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
-    { id: 'a_1', edgeId: 'a', widthM: 3.5, speedMps: 20, shape: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
+    { id: 'a_0', edgeId: 'a', widthM: 3.5, speedMps: 10, shape: [{ x: 0, y: 0 }, { x: 100, y: 0 }], index: 0, edgeFunction: '', allow: '' },
+    { id: 'a_1', edgeId: 'a', widthM: 3.5, speedMps: 20, shape: [{ x: 0, y: 0 }, { x: 100, y: 0 }], index: 1, edgeFunction: '', allow: '' },
   ],
   junctions: [],
+  signalLinks: [],
   bounds: { minX: 0, minY: 0, maxX: 100, maxY: 0 },
 };
 

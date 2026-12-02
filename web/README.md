@@ -145,6 +145,23 @@ npm run build
 
 `npm run build` typechecks the project and writes the production bundle to `web/dist/`.
 
+### 3D performance
+
+The viewport interpolates vehicles every animation frame into typed arrays (no React state, no
+per-frame allocation) and draws them as pooled `InstancedMesh`es. The streetscape (curbs, planting
+buffers, sidewalks, trees, lights, shelters, crosswalks, buildings) is generated deterministically
+from `net.xml` and merged or instanced into chunks of roughly 250 m, so frustum culling still works. Quality drops
+automatically (pixel ratio, then shadows, then small furniture) when the frame rate stays under 50 fps.
+Add `?perf` to the URL for an FPS / draw-call readout.
+
+```sh
+python scripts/fps_harness.py --headed            # needs Python playwright + websockets
+```
+
+The harness serves a synthetic signalised grid through a replay bridge, opens the production build,
+and fails when the median FPS is below `--min-fps` (default 50) or the 320 px layout scrolls
+sideways. Headless Chromium usually falls back to a software GPU, so use `--headed` for real numbers.
+
 ## Boundaries
 
 - No run request or scenario compiler is reached from the browser yet, so cross-section and demand
