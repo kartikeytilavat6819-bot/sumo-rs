@@ -36,6 +36,7 @@ import { EnginePanel, type PedestrianScene, type RbcSetup, type VapSetup } from 
 import { LocationPanel, ScenarioSourceLine } from './components/LocationPanel';
 import { Icon, type IconName } from './components/Icon';
 import { MetricsPanel } from './components/MetricsPanel';
+import { ResultsStrip } from './components/ResultsStrip';
 import { StandardsPanel } from './components/StandardsPanel';
 import { ThreeScene, type CameraView } from './components/ThreeScene';
 
@@ -528,6 +529,16 @@ export function App() {
             </span>
           </div>
         </div>
+
+        {shownResults !== null && (
+          <ResultsStrip
+            results={shownResults}
+            baseline={baseline}
+            isBaselineView={isBaseline}
+            stale={stale}
+            sameDemand={sameDemand}
+          />
+        )}
 
         <div className="run-state">
           <p id="run-state" className="fine-print" role="status" aria-live="polite">
