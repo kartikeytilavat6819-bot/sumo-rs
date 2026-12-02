@@ -13,10 +13,10 @@ so a non-numeric value warns and falls back to the default (`crates/utils/src/co
 
 | Key | Meaning | Default | Unit | Read at | Where it acts | Proven active? |
 |---|---|---|---|---|---|---|
-| `vissimW74` | Master switch. When true, builds `vissim_w74::FollowingBehavior` and enables the other W74 paths | `false` | bool | 234–245 | `get_secure_gap` (546), `vissim_sumo_input` (432, returns `None` without it) | **Yes.** Switches `get_secure_gap` from 50.x to 53.0 m at 10 m/s (test `plain_wiedemann_secure_gap_ignores_w74_params`), and Project1 runs differ from plain Wiedemann |
+| `vissimW74` | Master switch. When true, builds `vissim_w74::FollowingBehavior` and enables the other W74 paths | `false` | bool | 234–245 | `get_secure_gap` (546), `vissim_sumo_input` (432, returns `None` without it) | **Yes.** Switches `get_secure_gap` from the plain Wiedemann value (below 53.0 m) to 53.0 m at 10 m/s (test `plain_wiedemann_secure_gap_ignores_w74_params`), and Project1 runs differ from plain Wiedemann |
 | `vissimW74Full` | Hybrid mode: the decompiled step, with a fallback to the W74 controller when the predicted net gap is < 2 m | `false` | bool | 246–248 | `follow_speed` (329–385) | Flag parsing is tested (`vissim_full_flag_is_opt_in`). Not part of calibration 3. Calibration 1 measured 9.89 mph MAE with it |
 | `vissimW74FullModel` | Use `vissim_w74::full_model::decide` (via `sumo_adapters::decide_sumo_step`) for longitudinal acceleration, capped by `full_model::gap_guard` | `false` | bool | 249–251 | `follow_speed` (312–327), only when `pred` is non-null | **Yes.** It changes Project1 results (see below). Also needs `vissimW74`, otherwise it falls back to plain Wiedemann (test `vissim_full_model_falls_back_without_w74_params`) |
-| `w74ax` | W74 standstill distance `ax` → `FollowingBehavior.ax` | `2.0` | m | 239 | (a) secure gap: `min = 2·v + (ax − 1) + length` (`crates/vissim_w74/src/lib.rs:178`). (b) FullModel: `vehicle_params.0` → `fill_six_double_state` (`state_fill.rs`) and `state[2]`. (c) `vissimW74Full` controller `ax` (362) | **Reaches the code, inert on Project1.** Dispatched secure gap 53 → 56 m for `ax` 2 → 5 (test `w74_params_change_dispatched_secure_gap`). Project1 results bit-identical in calibration 3 |
+| `w74ax` | W74 standstill distance `ax` → `FollowingBehavior.ax` | `2.0` | m | 239 | (a) secure gap: `min = 2·v + (ax − 1) + length` (`crates/vissim_w74/src/lib.rs:178`). (b) FullModel: `vehicle_params.0` → `fill_six_double_state` (`state_fill.rs`) and `state[2]`. (c) `vissimW74Full` controller `ax` (363) | **Reaches the code, inert on Project1.** Dispatched secure gap 53 → 56 m for `ax` 2 → 5 (test `w74_params_change_dispatched_secure_gap`). Project1 results bit-identical in calibration 3 |
 | `w74bxAdd` | Additive part of the W74 safety distance → `FollowingBehavior.const_term` | `2.0` | m (secure-gap form) | 241 | (a) secure gap: `comfort = √vfactor · (bxMult·v + bxAdd) · scale` (`lib.rs:186`). (b) FullModel: `vehicle_params.1` → `fill_six_double_state` and `state[2]`. (c) `vissimW74Full` controller `bx_add` (364) | **Reaches the code, inert on Project1.** 53 → 57 m for `bxAdd` 2 → 6 (same test) |
 | `w74bxMult` | Multiplicative part of the W74 safety distance → `FollowingBehavior.speed_coef` | `3.0` | s in the secure-gap form (it multiplies v in m/s) | 240 | (a) secure gap, see above. (b) FullModel: only indirectly, through `state[2]` = secure gap and `value_callback`. (c) `vissimW74Full` controller `bx_mult` (365) | **Reaches the code, inert on Project1.** 53 → 63 m for `bxMult` 3 → 4 (same test) |
 
@@ -39,10 +39,10 @@ These are not W74 keys, but the W74 code consumes them:
 
 | Input | Used for | Read at |
 |---|---|---|
-| `length` | `L` in the secure gap, and `state[0] = gap2pred + length` | 434–447, 566–579 |
-| `accel` | `SumoVehicle.accel` (FullModel), and `max_accel` in the `vissimW74Full` controller | 464, 367 |
+| `length` | `L` in the secure gap, and `state[0] = gap2pred + length` | 438–446, 566–579 |
+| `accel` | `SumoVehicle.accel` (FullModel), and `max_accel` in the `vissimW74Full` controller | 454, 367 |
 | `emergencyDecel` | `SumoVehicle.decel` and `emergency_decel` (W74 minimum acceleration), `gap_guard` floor, and `max_decel` in the controller | 452–454, 368 |
-| max speed (`maxSpeed` × `speedFactor`, via `veh.get_max_speed()`) | `speed_limit` in the step input and the controller's desired speed | 312–323, 474 |
+| max speed (`maxSpeed` × `speedFactor`, via `veh.get_max_speed()`) | `speed_limit` in the step input and the controller's desired speed | 312–323, 473 |
 | `security` (Wiedemann `cc`, default 0.5) | the plain-Wiedemann term that the W74 secure gap is `max`-ed with, and the `_v` fallback | 221, 548–552 |
 | `estimation` (default 0.5) | only the `_v` fallback | 222 |
 
@@ -54,7 +54,7 @@ These are not W74 keys, but the W74 code consumes them:
 | `z = 0.5`, `min_gap = 0.5` m | `vissimW74Full` controller (366, 369) | no per-driver W74 `z` sampling |
 | predicted net gap < 2.0 m | `vissimW74Full` (357) | switches the hybrid mode to the controller |
 | `behavior_flag = true`, `zs = 1.0`, `callback_context = 0`, `direction_flag = 0`, `recovery_flag = false` | `vissim_sumo_input` (463–471) | `true` makes `fill_six_double_state` read `(ax, bxAdd)` instead of `(0.5, 0.5)` |
-| `state[4] = 0.0` | `vissim_sumo_input` (444) | `fill_six_double_state` outputs 0 and 4 are always 0, so `ax`/`bxAdd` only reach outputs 1, 2, 3 and 5 |
+| `state[4] = 0.0` | `vissim_sumo_input` (443) | `fill_six_double_state` outputs 0 and 4 are always 0, so `ax`/`bxAdd` only reach outputs 1, 2, 3 and 5 |
 
 `vissim_w74::mapping::SumoW74Params` (`use_vehicle_z`, `standstill_fix`, `veh_class_ax`) is not read from any vType
 and is not used outside `mapping.rs`. It is a library-only mapping and does not count as a live parameter.

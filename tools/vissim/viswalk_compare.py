@@ -441,9 +441,18 @@ def find_viswalk_exports():
             for p in glob.glob(pattern):
                 name = os.path.basename(p).lower()
                 if os.path.isfile(p) and name.endswith(SEARCH_EXT) and \
-                        ("ped" in name or "walk" in name):
+                        ("ped" in name or "walk" in name) and not is_synthetic(p):
                     found.append(p)
     return sorted(set(found))
+
+
+def is_synthetic(path):
+    """Our generated baselines start with '* SYNTHETIC'; never mistake them for Viswalk data."""
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            return fh.readline().startswith("* SYNTHETIC")
+    except OSError:
+        return True
 
 
 # --------------------------------------------------------- metrics
