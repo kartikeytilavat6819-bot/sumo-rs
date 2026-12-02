@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-02T02:14:18+00:00",
+  "url": "http://127.0.0.1:5173",
+  "host": "Windows AMD64",
+  "browser": "153.0.8010.12",
+  "headed": true,
+  "seconds": 10,
+  "vehicles": 200,
+  "viewports": {
+    "desktop-1440": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "dpr": 1,
+      "cpu_throttle": 1,
+      "target_fps": 60,
+      "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "timeline_ms": 60000.0,
+      "scenarios": {
+        "playback": {
+          "fps": 128.9,
+          "frame_ms_p50": 7.8,
+          "frame_ms_p95": 8.3,
+          "frame_ms_max": 23.5,
+          "long_tasks": 0,
+          "long_task_ms_total": 0,
+          "draw_calls_per_frame": 24.0,
+          "slow_events": 0,
+          "event_ms_max": 0,
+          "pass": true,
+          "heap_mb_start": 99.66,
+          "heap_mb_end": 106.06
+        },
+        "camera_orbit": {
+          "fps": 129.1,
+          "frame_ms_p50": 7.7,
+          "frame_ms_p95": 8.2,
+          "frame_ms_max": 14.9,
+          "long_tasks": 0,
+          "long_task_ms_total": 0,
+          "draw_calls_per_frame": 24.0,
+          "slow_events": 361,
+          "event_ms_max": 32,
+          "pass": true,
+          "heap_mb_start": 108.61,
+          "heap_mb_end": 121.64
+        },
+        "cross_section_slider": {
+          "fps": 127.8,
+          "frame_ms_p50": 7.7,
+          "frame_ms_p95": 8.3,
+          "frame_ms_max": 23.2,
+          "long_tasks": 0,
+          "long_task_ms_total": 0,
+          "draw_calls_per_frame": 24.0,
+          "slow_events": 205,
+          "event_ms_max": 40,
+          "pass": true,
+          "heap_mb_start": 101.44,
+          "heap_mb_end": 123.15,
+          "interaction_ms_p50": 29.2,
+          "interaction_ms_p95": 39.3,
+          "interactions": 108
+        }
+      },
+      "hmr_updates": 0,
+      "page_errors": []
+    },
+    "mobile-390": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dpr": 3,
+      "cpu_throttle": 4,
+      "target_fps": 30,
+      "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "timeline_ms": 60000.0,
+      "scenarios": {
+        "playback": {
+          "fps": 9.0,
+          "frame_ms_p50": 123.0,
+          "frame_ms_p95": 227.4,
+          "frame_ms_max": 521.9,
+          "long_tasks": 49,
+          "long_task_ms_total": 8428,
+          "draw_calls_per_frame": 18.1,
+          "slow_events": 0,
+          "event_ms_max": 0,
+          "pass": false,
+          "heap_mb_start": 122.22,
+          "heap_mb_end": 98.07
+        },
+        "camera_orbit": {
+          "fps": 14.1,
+          "frame_ms_p50": 38.8,
+          "frame_ms_p95": 141.8,
+          "frame_ms_max": 168.2,
+          "long_tasks": 75,
+          "long_task_ms_total": 8159,
+          "draw_calls_per_frame": 16.0,
+          "slow_events": 227,
+          "event_ms_max": 400,
+          "pass": false,
+          "heap_mb_start": 113.98,
+          "heap_mb_end": 102.85
+        },
+        "cross_section_slider": {
+          "fps": 12.7,
+          "frame_ms_p50": 85.5,
+          "frame_ms_p95": 224.0,
+          "frame_ms_max": 336.8,
+          "long_tasks": 81,
+          "long_task_ms_total": 7778,
+          "draw_calls_per_frame": 16.0,
+          "slow_events": 32,
+          "event_ms_max": 336,
+          "pass": false,
+          "heap_mb_start": 108.39,
+          "heap_mb_end": 111.99,
+          "interaction_ms_p50": 327.7,
+          "interaction_ms_p95": 432.4,
+          "interactions": 16
+        }
+      },
+      "hmr_updates": 0,
+      "page_errors": []
+    }
+  },
+  "pass": false
+}
