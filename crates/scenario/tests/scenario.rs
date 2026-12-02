@@ -106,6 +106,7 @@ fn sample_scenario() -> Scenario {
             step_s: 0.1,
             random_seed: 42,
         },
+        context: None,
     }
 }
 
@@ -375,3 +376,42 @@ fn serialization_rejects_unsupported_schema_versions() {
     assert!(experiment_to_json(&experiment).is_err());
 }
 
+
+#[test]
+fn context_is_optional_round_trips_and_is_validated() {
+    let mut scenario = sample_scenario();
+    assert!(!scenario_to_json(&scenario).unwrap().contains("context"));
+    scenario.context = Some(ScenarioContext {
+        area_type: Some(AreaType::UrbanResidential),
+        urbanized: Some(true),
+        sidewalk_left: Some(true),
+        sidewalk_right_width_m: Some(1.8),
+        inferred: vec!["area_type".into(), "urbanized".into()],
+        ..ScenarioContext::default()
+    });
+    let json = scenario_to_json(&scenario).unwrap();
+    assert!(json.contains("\"area_type\":\"urban_residential\""));
+    assert!(!json.contains("place_class"), "missing values stay missing");
+    assert_eq!(scenario_from_json(&json).unwrap(), scenario);
+    validate_scenario(&scenario).unwrap();
+
+    let context = scenario.context.as_mut().unwrap();
+    context.sidewalk_left_width_m = Some(-1.0);
+    context.inferred.push("guesswork".into());
+    context.inferred.push("urbanized".into());
+    let paths: Vec<_> = validate_scenario(&scenario)
+        .unwrap_err()
+        .0
+        .into_iter()
+        .map(|issue| issue.path)
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "context.sidewalk_left_width_m",
+            "context.inferred[2]",
+            "context.inferred[3]"
+        ]
+    );
+    assert!(scenario_from_json(&json.replace("\"urbanized\"", "\"surveyed\"")).is_err());
+}

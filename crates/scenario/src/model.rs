@@ -20,6 +20,77 @@ pub struct Scenario {
     pub signals: SignalModel,
     pub transit: TransitModel,
     pub simulation: SimulationConfig,
+    /// Planning context around the study area; absent when nothing is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ScenarioContext>,
+}
+
+/// PDDG Chapter 3 area types, as the MassDOT design catalog names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AreaType {
+    RuralNatural,
+    RuralVillage,
+    RuralDeveloped,
+    SuburbanLowDensity,
+    SuburbanHighDensity,
+    SuburbanTownCenter,
+    UrbanPark,
+    UrbanResidential,
+    Cbd,
+}
+
+/// Land-use, pedestrian and transit context of the study area.
+///
+/// Every value is optional: a missing value is unknown, never "no". Fields
+/// named in `inferred` come from a documented heuristic, not mapped or surveyed
+/// data, and must be presented as estimates.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct ScenarioContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area_type: Option<AreaType>,
+    /// Inside a census urbanized area or urban cluster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub urbanized: Option<bool>,
+    /// The nearest OSM `place` class (city, town, suburb, village, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place_class: Option<String>,
+    /// Sidewalk sides are relative to the principal roadway's direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidewalk_left: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidewalk_right: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidewalk_left_width_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidewalk_right_width_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedestrians_legally_allowed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted_speed_mps: Option<f64>,
+    /// A fixed-route transit service uses the corridor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transit_service: Option<bool>,
+    /// Names of the fields above whose value is inferred rather than mapped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inferred: Vec<String>,
+}
+
+impl ScenarioContext {
+    /// Field names `inferred` may list.
+    pub const FIELDS: [&'static str; 10] = [
+        "area_type",
+        "urbanized",
+        "place_class",
+        "sidewalk_left",
+        "sidewalk_right",
+        "sidewalk_left_width_m",
+        "sidewalk_right_width_m",
+        "pedestrians_legally_allowed",
+        "posted_speed_mps",
+        "transit_service",
+    ];
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
