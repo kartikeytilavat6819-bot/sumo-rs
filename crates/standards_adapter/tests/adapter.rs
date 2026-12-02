@@ -262,3 +262,44 @@ fn mutcd_sample_cases_produce_the_expected_outcomes() {
         }
     }
 }
+
+fn rule_outcome(reports: &[standards_adapter::AdapterReport], rule_id: &str) -> RuleOutcome {
+    reports
+        .iter()
+        .flat_map(|report| &report.results)
+        .find(|result| result.rule_id == rule_id)
+        .unwrap_or_else(|| panic!("rule `{rule_id}` was not evaluated"))
+        .outcome
+}
+
+#[test]
+fn scenario_context_lets_area_and_sidewalk_rules_evaluate() {
+    let adapter = Adapter::load_massachusetts().unwrap();
+    let mut scenario = sample_scenario();
+    assert!(scenario.context.is_none());
+    let before = adapter.evaluate_scenario(&scenario);
+    assert_eq!(rule_outcome(&before, "MA-PED-001"), RuleOutcome::NotEvaluated);
+
+    scenario.context = Some(scenario::ScenarioContext {
+        area_type: Some(scenario::AreaType::UrbanResidential),
+        urbanized: Some(true),
+        sidewalk_left: Some(true),
+        sidewalk_right: Some(false),
+        pedestrians_legally_allowed: Some(true),
+        transit_service: Some(true),
+        inferred: vec!["area_type".into(), "urbanized".into()],
+        ..scenario::ScenarioContext::default()
+    });
+    scenario::validate_scenario(&scenario).unwrap();
+    let context = scenario_to_context(&scenario);
+    assert_eq!(context["area"]["type"], json!("urban_residential"));
+    assert_eq!(context["cross_section"]["sidewalk"]["present_right"], json!(false));
+    assert_eq!(context["transit"]["route_exists"], json!(true));
+    // A missing right sidewalk in an urbanized area is now a reported violation.
+    let after = adapter.evaluate_scenario(&scenario);
+    assert_eq!(rule_outcome(&after, "MA-PED-001"), RuleOutcome::Violation);
+
+    scenario.context.as_mut().unwrap().sidewalk_right = Some(true);
+    let after = adapter.evaluate_scenario(&scenario);
+    assert_eq!(rule_outcome(&after, "MA-PED-001"), RuleOutcome::Passed);
+}

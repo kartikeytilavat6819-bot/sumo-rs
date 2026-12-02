@@ -9,6 +9,26 @@ tags and traffic signals come from the OSM tags.
 This is a simplified study network derived from real data, not a survey: the
 approach geometry is the real centreline, the junction is rebuilt by netconvert
 from the scenario document.
+
+The scenario `context` (area type, sidewalks, pedestrian access, posted speed,
+transit) is read from the principal way's tags and the extract around the
+junction. Values that come from a heuristic are listed in `context.inferred`;
+values OSM does not say anything about are left out:
+
+- area type / urbanized: inferred from the nearest `place` node, the `landuse`
+  polygon holding the junction and the buildings within BUILDING_RADIUS_M
+  (see `_area`); the road class breaks the suburban tie;
+- sidewalks: `sidewalk`, `sidewalk:left|right|both` (+ `:width`) on the
+  principal way are mapped data; a separately drawn `footway=sidewalk` running
+  alongside is assigned to a side geometrically, so that side is inferred;
+- pedestrians legally allowed: `foot`, `access`, `motorroad` tags are mapped;
+  "allowed because a sidewalk exists" and "not on a motorway" are inferred;
+- transit service: a `route=bus` relation on an incident way or a bus stop near
+  the junction (mapped); absence of both says nothing, so the field stays out.
+
+Demand is one flow per turning movement. The split comes from `turn:lanes`
+on the approach where tagged, otherwise DEFAULT_SPLIT; approach volumes are
+estimated from the road class (CLASS_VOLUME), never counted.
 """
 import json
 import math
@@ -54,6 +74,28 @@ APPROACH_M = 140.0
 #: Two approaches closer than this bearing are the same leg (dual carriageways).
 SAME_LEG_DEG = 22.0
 MAX_APPROACHES = 6
+#: Share of an approach's traffic per movement when `turn:lanes` is not tagged.
+DEFAULT_SPLIT = {"left": 0.15, "through": 0.60, "right": 0.25}
+#: A movement deflecting less than this from straight ahead is "through".
+THROUGH_DEG = 45.0
+#: `turn:lanes` arrows -> movement; `reverse` (U-turn) and unknown arrows are ignored.
+TURN_ARROWS = {
+    "left": "left", "slight_left": "left", "sharp_left": "left",
+    "through": "through", "none": "through", "": "through",
+    "merge_to_left": "through", "merge_to_right": "through",
+    "right": "right", "slight_right": "right", "sharp_right": "right",
+}
+#: Buildings counted around the junction for the area-type heuristic.
+BUILDING_RADIUS_M = 150.0
+URBAN_BUILDINGS = 30
+SUBURBAN_BUILDINGS = 8
+URBAN_PLACES = {"city", "town", "suburb", "quarter", "neighbourhood", "city_block", "borough"}
+RURAL_PLACES = {"village", "hamlet", "isolated_dwelling", "farm"}
+URBAN_LANDUSE = {"residential", "commercial", "retail"}
+ARTERIAL = {"motorway", "trunk", "primary", "secondary"}
+#: Bus stops this close to the junction mean a bus service uses the corridor.
+BUS_STOP_M = 100.0
+FOOT_ALLOWED = ("yes", "designated", "permissive")
 MAX_CANDIDATES = 20
 #: Metres per degree of latitude (close enough over a study area).
 M_PER_DEG = 111_320.0
@@ -135,12 +177,16 @@ def search_places(query, get=_get):
 
 # -- parsing ----------------------------------------------------------------
 
-def parse_osm(xml_text):
-    """Minimal OSM XML reader: nodes with tags, drivable ways with their node ids."""
+def _root(xml_text):
     try:
-        root = ET.fromstring(xml_text)
+        return ET.fromstring(xml_text)
     except ET.ParseError as error:
         raise OsmError("bad_osm", "OpenStreetMap data is not valid XML: %s" % error)
+
+
+def parse_osm(xml_text):
+    """Minimal OSM XML reader: nodes with tags, drivable ways with their node ids."""
+    root = _root(xml_text)
     nodes = {}
     for node in root.findall("node"):
         try:
@@ -160,6 +206,35 @@ def parse_osm(xml_text):
         if len(refs) >= 2:
             ways.append({"id": way.get("id"), "nodes": refs, "tags": tags})
     return nodes, ways
+
+
+def parse_features(xml_text, nodes):
+    """The non-road context in the same extract: buildings, land use, sidewalks, bus routes.
+
+    `nodes` is parse_osm's node table; points are (lat, lon).
+    """
+    root = _root(xml_text)
+    features = {"buildings": [], "landuse": [], "sidewalks": [], "bus_ways": set()}
+    for way in root.findall("way"):
+        tags = _tags(way)
+        points = [(nodes[ref]["lat"], nodes[ref]["lon"])
+                  for ref in (nd.get("ref") for nd in way.findall("nd")) if ref in nodes]
+        if not points:
+            continue
+        if tags.get("building") not in (None, "no"):
+            features["buildings"].append((sum(p[0] for p in points) / len(points),
+                                          sum(p[1] for p in points) / len(points)))
+        # shortcut: landuse multipolygon relations are ignored, add them if junctions read as rural in town.
+        if tags.get("landuse") and len(points) >= 4 and points[0] == points[-1]:
+            features["landuse"].append((tags["landuse"], points))
+        if tags.get("highway") == "footway" and tags.get("footway") == "sidewalk":
+            features["sidewalks"].append({"points": points, "tags": tags})
+    for relation in root.findall("relation"):
+        tags = _tags(relation)
+        if tags.get("type") == "route" and tags.get("route") in ("bus", "trolleybus"):
+            features["bus_ways"].update(member.get("ref") for member in relation.findall("member")
+                                        if member.get("type") == "way")
+    return features
 
 
 def _tags(element):
@@ -260,6 +335,8 @@ def _approach_legs(nodes, incident, junction_id, origin_lat, origin_lon):
                     "lanes": _lane_count(tags, tags["highway"], one_way),
                     "inbound": inbound,
                     "outbound": outbound,
+                    "step": step,
+                    "one_way": one_way,
                 })
     found.sort(key=lambda approach: approach["bearing"])
     return found
@@ -331,16 +408,22 @@ def _is_signal(node, incident, nodes):
 
 # -- scenario ---------------------------------------------------------------
 
-def _parse_speed(tags, highway):
+def _maxspeed(tags):
+    """The tagged speed limit in m/s, or None when `maxspeed` is absent or unreadable."""
     raw = (tags.get("maxspeed") or "").strip().lower()
     match = re.match(r"^([0-9]+(?:\.[0-9]+)?)\s*(mph|km/h|kmh|kph)?$", raw)
-    if match:
-        value = float(match.group(1))
-        # A bare number in OSM is km/h by convention; US tags usually say "NN mph".
-        if match.group(2) == "mph":
-            return max(2.0, value * 0.44704)
-        return max(2.0, value / 3.6)
-    return CLASS_SPEED_MPS.get(highway, 11.2)
+    if not match:
+        return None
+    value = float(match.group(1))
+    # A bare number in OSM is km/h by convention; US tags usually say "NN mph".
+    if match.group(2) == "mph":
+        return max(2.0, value * 0.44704)
+    return max(2.0, value / 3.6)
+
+
+def _parse_speed(tags, highway):
+    speed = _maxspeed(tags)
+    return speed if speed is not None else CLASS_SPEED_MPS.get(highway, 11.2)
 
 
 def _lane_count(tags, highway, one_way):
@@ -408,8 +491,12 @@ def _clip(points, limit):
     return kept
 
 
-def build_scenario(nodes, ways, junction_id, origin_lat, origin_lon, label=""):
-    """A P10 scenario document for one OSM junction, or OsmError."""
+def build_scenario(nodes, ways, junction_id, origin_lat, origin_lon, label="", features=None):
+    """A P10 scenario document for one OSM junction, or OsmError.
+
+    `features` (from parse_features) adds buildings, land use, separate
+    sidewalks and bus routes to the context; without it those stay unknown.
+    """
     node = nodes.get(junction_id)
     if node is None:
         raise OsmError("unknown_junction", "junction %s is not in this extract" % junction_id)
@@ -469,32 +556,246 @@ def build_scenario(nodes, ways, junction_id, origin_lat, origin_lon, label=""):
                        % junction_id)
 
     name = label.strip() or _junction_name(junction_id, incident)
+    flows, split_source = _demand(inbound, outbound)
+    context = _context(nodes, node, junction_id, incident, features)
     document = {
         "schema_version": 1,
         "id": "osm-%s" % safe(junction_id),
         "revision": 1,
         "name": name,
         "road": {"nodes": node_list, "edges": edges},
-        "demand": {"flows": _demand(inbound, outbound)},
+        "demand": {"flows": flows},
         "signals": _signals(nodes, node, incident, junction_id, junction_node, movements),
         "transit": {"stops": [], "lines": []},
         "simulation": {"begin_s": 0.0, "end_s": 600.0, "step_s": 0.1, "random_seed": 42},
     }
-    return document, _source(junction_id, node, incident)
+    if context:
+        document["context"] = context
+    return document, _source(junction_id, node, incident, context, split_source)
 
 
-def _source(junction_id, node, incident):
+#: Context fields as the source note names them.
+CONTEXT_LABELS = {
+    "area_type": "area type", "urbanized": "urbanized status", "place_class": "place class",
+    "sidewalk_left": "left sidewalk", "sidewalk_right": "right sidewalk",
+    "sidewalk_left_width_m": "left sidewalk width", "sidewalk_right_width_m": "right sidewalk width",
+    "pedestrians_legally_allowed": "pedestrian access", "posted_speed_mps": "posted speed",
+    "transit_service": "transit service",
+}
+
+
+def _source(junction_id, node, incident, context, split_source):
     source = dict(ATTRIBUTION)
+    inferred = context.get("inferred", [])
+    mapped = "".join(", " + CONTEXT_LABELS[key] for key in CONTEXT_LABELS
+                     if key in context and key not in inferred)
+    guessed = "".join(", " + CONTEXT_LABELS[key] for key in inferred)
     source.update({
         "junctionId": junction_id,
         "lat": node["lat"],
         "lon": node["lon"],
         "wayIds": [way["id"] for way in incident],
-        "note": "Approach centrelines from OpenStreetMap, clipped to %d m and rebuilt by netconvert; "
-                "lane counts, speeds and access from OSM tags; demand from road class, not counts."
-                % int(APPROACH_M),
+        "note": "From OpenStreetMap: approach centrelines clipped to %d m and rebuilt by netconvert, "
+                "lane counts, speeds, access and signals%s; estimated: hourly volumes from road class "
+                "(not counts), turning splits %s%s."
+                % (int(APPROACH_M), mapped, split_source, guessed),
     })
     return source
+
+
+# -- context ----------------------------------------------------------------
+
+def _principal_way(incident):
+    """The highest-class incident way: the roadway the context describes."""
+    return max(incident, key=lambda way: CLASS_VOLUME.get(way["tags"]["highway"], 0))
+
+
+def _context(nodes, node, junction_id, incident, features):
+    """The scenario `context` section: only what OSM supports, heuristics listed in `inferred`."""
+    principal = _principal_way(incident)
+    tags = principal["tags"]
+    context, inferred = {}, []
+
+    def put(key, value, guessed):
+        if value is None:
+            return
+        context[key] = value
+        if guessed:
+            inferred.append(key)
+
+    place = _nearest_place(nodes, node)
+    area_type, urbanized = _area(node, place, features, tags["highway"])
+    put("area_type", area_type, True)
+    put("urbanized", urbanized, True)
+    put("place_class", place, False)
+
+    sides = _sidewalks(tags)
+    if features and (sides["left"][0] is None or sides["right"][0] is None):
+        alongside = _separate_sidewalks(nodes, principal, junction_id, features["sidewalks"])
+        for side, footway in alongside.items():
+            if sides[side][0] is None:
+                sides[side] = (True, _metres(footway.get("width")), True)
+    for side in ("left", "right"):
+        present, width, guessed = sides[side]
+        put("sidewalk_%s" % side, present, guessed)
+        put("sidewalk_%s_width_m" % side, width if present else None, False)
+
+    allowed, guessed = _pedestrians(tags, sides["left"][0] or sides["right"][0])
+    put("pedestrians_legally_allowed", allowed, guessed)
+    speed = _maxspeed(tags)
+    put("posted_speed_mps",
+        round(speed if speed is not None else CLASS_SPEED_MPS.get(tags["highway"], 11.2), 3),
+        speed is None)
+    put("transit_service", _transit(nodes, node, incident, features), False)
+    if inferred:
+        context["inferred"] = inferred
+    return context
+
+
+def _nearest_place(nodes, node):
+    """The `place` value of the nearest place node in the extract, or None."""
+    places = [(_distance_m(node, other), other["tags"]["place"])
+              for other in nodes.values() if other["tags"].get("place")]
+    return min(places)[1] if places else None
+
+
+def _area(node, place, features, highway):
+    """(PDDG area type, urbanized) from place, land use and buildings; (None, None) without evidence.
+
+    Heuristic: commercial/retail land use around the junction is a town centre,
+    or a CBD when dense; >= URBAN_BUILDINGS buildings within BUILDING_RADIUS_M
+    is urban residential; >= SUBURBAN_BUILDINGS, residential land use or an
+    urban place is suburban (high density on an arterial road class, low
+    otherwise); a village/hamlet place is a rural village; anything else with
+    some buildings is rural developed. With no buildings, land use or place in
+    the extract OSM is silent, so nothing is inferred.
+    """
+    buildings = 0
+    landuse = None
+    if features:
+        buildings = sum(1 for lat, lon in features["buildings"]
+                        if _distance_m(node, {"lat": lat, "lon": lon}) <= BUILDING_RADIUS_M)
+        landuse = next((value for value, ring in features["landuse"]
+                        if _inside(node["lat"], node["lon"], ring)), None)
+    if not buildings and landuse is None and place is None:
+        return None, None
+    urbanized = (buildings >= SUBURBAN_BUILDINGS or landuse in URBAN_LANDUSE
+                 or place in URBAN_PLACES)
+    if landuse in ("commercial", "retail"):
+        area = "cbd" if buildings >= URBAN_BUILDINGS else "suburban_town_center"
+    elif buildings >= URBAN_BUILDINGS:
+        area = "urban_residential"
+    elif buildings >= SUBURBAN_BUILDINGS or landuse == "residential" or place in URBAN_PLACES:
+        area = "suburban_high_density" if highway in ARTERIAL else "suburban_low_density"
+    elif place in RURAL_PLACES:
+        area = "rural_village"
+    else:
+        area = "rural_developed"
+    return area, urbanized
+
+
+def _inside(lat, lon, ring):
+    """Ray-casting point-in-polygon on (lat, lon) pairs; fine at study-area scale."""
+    inside = False
+    for (lat1, lon1), (lat2, lon2) in zip(ring, ring[1:] + ring[:1]):
+        if (lat1 > lat) != (lat2 > lat):
+            if lon < lon1 + (lat - lat1) * (lon2 - lon1) / (lat2 - lat1):
+                inside = not inside
+    return inside
+
+
+def _metres(raw):
+    match = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(m)?\s*$", raw or "")
+    if not match:
+        return None
+    value = float(match.group(1))
+    return round(value, 2) if 0.3 <= value <= 15.0 else None
+
+
+def _sidewalks(tags):
+    """{side: (present, width_m, inferred)} from the way's sidewalk tags; present None = untagged."""
+    present = {"left": None, "right": None}
+    guessed = False
+    value = tags.get("sidewalk")
+    if value in ("both", "separate"):
+        present = {"left": True, "right": True}
+    elif value in ("no", "none"):
+        present = {"left": False, "right": False}
+    elif value in ("left", "right"):
+        present = {value: True, ("right" if value == "left" else "left"): False}
+    elif value == "yes":
+        # "yes" does not say which side; both is the common meaning, so it is a guess.
+        present = {"left": True, "right": True}
+        guessed = True
+    sides = {}
+    for side in ("left", "right"):
+        side_value = tags.get("sidewalk:%s" % side, tags.get("sidewalk:both"))
+        side_guessed = guessed
+        if side_value in ("yes", "separate"):
+            present[side], side_guessed = True, False
+        elif side_value == "no":
+            present[side], side_guessed = False, False
+        width = _metres(tags.get("sidewalk:%s:width" % side) or tags.get("sidewalk:both:width")
+                        or tags.get("sidewalk:width"))
+        sides[side] = (present[side], width, side_guessed and present[side] is not None)
+    return sides
+
+
+def _separate_sidewalks(nodes, principal, junction_id, sidewalks):
+    """{side: footway tags} for `footway=sidewalk` ways running alongside the principal way.
+
+    Sides are relative to the way's node order. Points closer than 15 m to the
+    junction along the way are skipped so the cross street's sidewalks don't count.
+    """
+    refs = principal["nodes"]
+    index = refs.index(junction_id)
+    centre = nodes[junction_id]
+    before = nodes[refs[max(index - 1, 0)]]
+    after = nodes[refs[min(index + 1, len(refs) - 1)]]
+    ax, ay = project(before["lat"], before["lon"], centre["lat"], centre["lon"])
+    bx, by = project(after["lat"], after["lon"], centre["lat"], centre["lon"])
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy)
+    found = {}
+    if length == 0:
+        return found
+    for sidewalk in sidewalks:
+        for lat, lon in sidewalk["points"]:
+            x, y = project(lat, lon, centre["lat"], centre["lon"])
+            along = (x * dx + y * dy) / length
+            across = (dx * y - dy * x) / length  # positive: left of the way direction
+            if 15.0 <= abs(along) <= 60.0 and 2.0 <= abs(across) <= 20.0:
+                found.setdefault("left" if across > 0 else "right", sidewalk["tags"])
+    return found
+
+
+def _pedestrians(tags, sidewalk):
+    """(pedestrians legally allowed, inferred?) from access tags, then sidewalk presence."""
+    foot = tags.get("foot")
+    if foot == "no" or tags.get("motorroad") == "yes":
+        return False, False
+    if foot in FOOT_ALLOWED:
+        return True, False
+    if tags.get("access") in ("no", "private"):
+        return False, False
+    if tags["highway"] in ("motorway", "motorway_link"):
+        return False, True
+    if sidewalk:
+        return True, True
+    return None, False
+
+
+def _transit(nodes, node, incident, features):
+    """True when a bus route uses an incident way or a bus stop is near; None when OSM is silent."""
+    if features and any(way["id"] in features["bus_ways"] for way in incident):
+        return True
+    for other in nodes.values():
+        tags = other["tags"]
+        stop = tags.get("highway") == "bus_stop" or (
+            tags.get("public_transport") in ("platform", "stop_position") and tags.get("bus") == "yes")
+        if stop and _distance_m(node, other) <= BUS_STOP_M:
+            return True
+    return None
 
 
 def _signals(nodes, node, incident, junction_id, junction_node, movements):
@@ -516,47 +817,138 @@ def _signals(nodes, node, incident, junction_id, junction_node, movements):
     }]}
 
 
+def _turn(inbound_leg, outbound_leg):
+    """left / through / right for traffic entering on one leg and leaving on another."""
+    heading = (inbound_leg["bearing"] + 180.0) % 360.0
+    angle = (outbound_leg["bearing"] - heading + 540.0) % 360.0 - 180.0
+    if abs(angle) < THROUGH_DEG:
+        return "through"
+    return "left" if angle < 0 else "right"
+
+
+def _tagged_split(leg):
+    """Movement shares from `turn:lanes` (or `turn`) for traffic entering on this leg, or None."""
+    tags = leg["tags"]
+    if leg["one_way"]:
+        keys = ("turn:lanes", "turn")
+    else:
+        # Inbound traffic runs against the outward walk: walking +1 means arriving backward.
+        direction = "backward" if leg["step"] > 0 else "forward"
+        keys = ("turn:lanes:%s" % direction, "turn:%s" % direction)
+    raw = next((tags[key] for key in keys if key in tags), None)
+    if raw is None:
+        return None
+    shares = {}
+    for lane in raw.split("|"):
+        movements = [TURN_ARROWS[arrow.strip()] for arrow in lane.split(";")
+                     if arrow.strip() in TURN_ARROWS]
+        for movement in movements:
+            shares[movement] = shares.get(movement, 0.0) + 1.0 / len(movements)
+    return shares or None
+
+
+def _apportion(total, weights):
+    """Integer counts proportional to `weights` that sum to `total` (largest remainder)."""
+    scale = sum(weights)
+    raw = [total * weight / scale for weight in weights]
+    counts = [int(value) for value in raw]
+    order = sorted(range(len(raw)), key=lambda k: (-(raw[k] - counts[k]), k))
+    for k in order[:total - sum(counts)]:
+        counts[k] += 1
+    return counts
+
+
+def _movements(movement, outbound):
+    """([(turn, destination, weight)], split came from tags?) for one approach; no U-turns."""
+    leg = movement["leg"]
+    order = ("left", "through", "right")
+    targets = sorted(((_turn(leg, other["leg"]), other) for other in outbound if other["leg"] is not leg),
+                     key=lambda item: order.index(item[0]))
+    available = {turn for turn, _ in targets}
+    tagged = _tagged_split(leg) or {}
+    shares = {turn: share for turn, share in tagged.items() if turn in available}
+    from_tags = sum(shares.values()) > 0
+    if not from_tags:
+        shares = {turn: share for turn, share in DEFAULT_SPLIT.items() if turn in available}
+    per_turn = {turn: sum(1 for other, _ in targets if other == turn) for turn in available}
+    weighted = [(turn, other, shares.get(turn, 0.0) / per_turn[turn]) for turn, other in targets]
+    return [item for item in weighted if item[2] > 0], from_tags
+
+
 def _demand(inbound, outbound):
-    """Hourly volumes by road class; each inbound edge feeds another leg's outbound edge."""
+    """One flow per turning movement, plus a bus and a bicycle flow.
+
+    Returns (flows, how the turning split was chosen). Each approach's hourly
+    volume is estimated from its road class; its movement counts add up to that
+    volume over the 600 s run.
+    """
     flows = []
+    tagged_any = default_any = False
+    approaches = []
     for position, movement in enumerate(inbound):
-        leg = movement["leg"]
-        volume = CLASS_VOLUME.get(leg["highway"], 300)
-        # Turn through the junction onto the opposite leg where there is one.
-        destination = outbound[(position + 1) % len(outbound)]
-        if len(outbound) > 1:
-            destination = outbound[(position + (len(outbound) // 2)) % len(outbound)]
-        count = max(1, round(volume * 600.0 / 3600.0))
-        flows.append({
-            "id": "flow%d" % position,
-            "origin_edge": movement["inbound"],
-            "destination_edge": destination["outbound"],
-            "vehicle_type": "passenger",
-            "count": count,
-            "start_s": 0.0,
-            "interval_s": round(600.0 / count, 3),
-        })
-    if inbound:
-        flows.append({
-            "id": "bus",
-            "origin_edge": inbound[0]["inbound"],
-            "destination_edge": outbound[-1]["outbound"],
-            "vehicle_type": "bus",
-            "count": 5,
-            "start_s": 0.0,
-            "interval_s": 120.0,
-        })
-    if any(_has_cycleway(movement["leg"]["tags"]) for movement in inbound):
+        targets, from_tags = _movements(movement, outbound)
+        if not targets:
+            continue
+        tagged_any, default_any = tagged_any or from_tags, default_any or not from_tags
+        volume = CLASS_VOLUME.get(movement["leg"]["highway"], 300)
+        total = max(1, round(volume * 600.0 / 3600.0))
+        counts = _apportion(total, [weight for _, _, weight in targets])
+        seen = {}
+        for (turn, destination, _), count in zip(targets, counts):
+            seen[turn] = seen.get(turn, 0) + 1
+            if count == 0:
+                continue
+            repeats = sum(1 for other, _, _ in targets if other == turn) > 1
+            flows.append({
+                "id": "flow%d_%s%s" % (position, turn, seen[turn] if repeats else ""),
+                "origin_edge": movement["inbound"],
+                "destination_edge": destination["outbound"],
+                "vehicle_type": "passenger",
+                "count": count,
+                "start_s": 0.0,
+                "interval_s": round(600.0 / count, 3),
+            })
+        approaches.append((volume, movement, targets))
+    if not flows:
+        raise OsmError("unusable_junction", "no approach can reach another leg of the junction")
+
+    def straight_on(targets):
+        """The through destination, else the busiest other leg."""
+        for turn, destination, _ in targets:
+            if turn == "through":
+                return destination
+        return max(targets, key=lambda item: CLASS_VOLUME.get(item[1]["leg"]["highway"], 0))[1]
+
+    # Buses run straight along the busiest corridor (the first busiest approach on ties).
+    _, movement, targets = max(approaches, key=lambda item: item[0])
+    flows.append({
+        "id": "bus",
+        "origin_edge": movement["inbound"],
+        "destination_edge": straight_on(targets)["outbound"],
+        "vehicle_type": "bus",
+        "count": 5,
+        "start_s": 0.0,
+        "interval_s": 120.0,
+    })
+    cycled = [item for item in approaches if _has_cycleway(item[1]["leg"]["tags"])]
+    if cycled:
+        _, movement, targets = cycled[0]
         flows.append({
             "id": "bikes",
-            "origin_edge": inbound[-1]["inbound"],
-            "destination_edge": outbound[0]["outbound"],
+            "origin_edge": movement["inbound"],
+            "destination_edge": straight_on(targets)["outbound"],
             "vehicle_type": "bicycle",
             "count": 10,
             "start_s": 0.0,
             "interval_s": 60.0,
         })
-    return flows
+    default_text = "%d/%d/%d%% left/through/right by default" % tuple(
+        round(DEFAULT_SPLIT[turn] * 100) for turn in ("left", "through", "right"))
+    if tagged_any:
+        split = "from turn:lanes" + (" where tagged, otherwise " + default_text if default_any else "")
+    else:
+        split = default_text
+    return flows, split
 
 
 # -- surveys handed out to the browser --------------------------------------
@@ -571,11 +963,13 @@ def store_survey(document_text, lat, lon, radius_m):
     Returns (survey id, junction list, fetch timestamp).
     """
     nodes, ways = parse_osm(document_text)
+    features = parse_features(document_text, nodes)
     survey_id = uuid.uuid4().hex
     fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     SURVEYS[survey_id] = {
         "nodes": nodes,
         "ways": ways,
+        "features": features,
         "lat": lat,
         "lon": lon,
         "radius_m": radius_m,
@@ -592,7 +986,7 @@ def scenario_for(survey_id, junction_id, label=""):
         raise OsmError("unknown_survey", "this survey expired; search the area again")
     document, extra = build_scenario(
         record["nodes"], record["ways"], junction_id,
-        record["lat"], record["lon"], label,
+        record["lat"], record["lon"], label, record["features"],
     )
     extra["fetchedAt"] = record["fetchedAt"]
     return document, extra

@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use crate::model::{Experiment, RoadEdge, RoadNode, Scenario, ScenarioReference, SCHEMA_VERSION};
+use crate::model::{
+    Experiment, RoadEdge, RoadNode, Scenario, ScenarioContext, ScenarioReference, SCHEMA_VERSION,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidationIssue {
@@ -291,6 +293,29 @@ pub fn validate_scenario(scenario: &Scenario) -> Result<(), ValidationErrors> {
                 Some(_) => {}
                 None => v.error(format!("{visit_path}.stop_id"), "references an unknown stop"),
             }
+        }
+    }
+
+    if let Some(context) = &scenario.context {
+        for (value, path) in [
+            (context.sidewalk_left_width_m, "context.sidewalk_left_width_m"),
+            (context.sidewalk_right_width_m, "context.sidewalk_right_width_m"),
+            (context.posted_speed_mps, "context.posted_speed_mps"),
+        ] {
+            if let Some(value) = value {
+                v.positive(value, path);
+            }
+        }
+        if let Some(place) = &context.place_class {
+            v.text(place, "context.place_class");
+        }
+        let mut inferred = HashSet::new();
+        for (index, field) in context.inferred.iter().enumerate() {
+            let path = format!("context.inferred[{index}]");
+            if !ScenarioContext::FIELDS.contains(&field.as_str()) {
+                v.error(&path, "names an unknown context field");
+            }
+            v.unique(&mut inferred, field, &path);
         }
     }
 

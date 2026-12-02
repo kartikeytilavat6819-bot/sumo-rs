@@ -42,8 +42,11 @@ def way_xml(way_id, refs, tags):
     return '<way id="%s">%s</way>' % (way_id, body)
 
 
-def four_way_extract(oneway=None):
-    """A signalised cross: a 4-lane primary north-south and a 2-lane secondary east-west."""
+def four_way_extract(oneway=None, primary_tags=None, extra=""):
+    """A signalised cross: a 4-lane primary north-south and a 2-lane secondary east-west.
+
+    `primary_tags` are added to the primary's tags; `extra` is appended OSM XML.
+    """
     positions = {
         "south_far": offset(LAT, LON, -300, 0),
         "south": offset(LAT, LON, -100, 0),
@@ -71,11 +74,34 @@ def four_way_extract(oneway=None):
     secondary = {"highway": "secondary", "name": "Vassar Street", "lanes": "2", "maxspeed": "25 mph"}
     if oneway:
         primary["oneway"] = oneway
+    primary.update(primary_tags or {})
     ways = [
         way_xml("north_south", ["south_far", "south", "centre", "north", "north_far"], primary),
         way_xml("east_west", ["west_far", "west", "centre", "east", "east_far"], secondary),
     ]
-    return "<osm version=\"0.6\">%s%s</osm>" % ("".join(nodes), "".join(ways))
+    return "<osm version=\"0.6\">%s%s%s</osm>" % ("".join(nodes), "".join(ways), extra)
+
+
+def square_xml(prefix, north_m, east_m, size_m, tags):
+    """A closed square way (building, land use) centred at the offset, with its corner nodes."""
+    half = size_m / 2.0
+    corners = [(-half, -half), (-half, half), (half, half), (half, -half)]
+    xml = "".join(node_xml("%s_%d" % (prefix, index), *offset(LAT, LON, north_m + dn, east_m + de))
+                  for index, (dn, de) in enumerate(corners))
+    refs = ["%s_%d" % (prefix, index) for index in range(4)] + ["%s_0" % prefix]
+    return xml + way_xml(prefix, refs, tags)
+
+
+def built_up_extract(primary_tags=None):
+    """The cross inside residential land use, with 40 buildings, a bus stop and a suburb node."""
+    extra = square_xml("landuse", 0, 0, 600, {"landuse": "residential"})
+    for index in range(40):
+        north = 40 + (index // 8) * 15
+        east = -70 + (index % 8) * 20
+        extra += square_xml("b%d" % index, north, east, 8, {"building": "yes"})
+    extra += node_xml("stop", *offset(LAT, LON, 30, 12), {"highway": "bus_stop"})
+    extra += node_xml("place", *offset(LAT, LON, 200, 200), {"place": "suburb", "name": "Kendall"})
+    return four_way_extract(primary_tags=primary_tags, extra=extra)
 
 
 class SurveyTest(unittest.TestCase):
@@ -165,16 +191,47 @@ class ScenarioTest(unittest.TestCase):
     def test_demand_references_real_edges_and_the_tagged_modes(self):
         edges = {edge["id"] for edge in self.document["road"]["edges"]}
         flows = self.document["demand"]["flows"]
-        self.assertEqual(len(flows), 6)  # four approaches, one bus line, one bike flow
+        self.assertEqual(len(flows), 14)  # 4 approaches x 3 movements, one bus line, one bike flow
         for flow in flows:
             self.assertIn(flow["origin_edge"], edges)
             self.assertIn(flow["destination_edge"], edges)
-            self.assertNotEqual(flow["origin_edge"], flow["destination_edge"])
+            # No U-turns: the destination is always another leg.
+            self.assertNotEqual(flow["origin_edge"][2:], flow["destination_edge"][3:])
             self.assertGreater(flow["count"], 0)
-        self.assertEqual([flow["id"] for flow in flows], ["flow0", "flow1", "flow2", "flow3", "bus", "bikes"])
-        # A primary approach carries more than a residential default.
-        self.assertEqual(flows[0]["count"], 183)
-        self.assertEqual(flows[1]["count"], 142)
+        self.assertEqual([flow["id"] for flow in flows[:3]], ["flow0_left", "flow0_through", "flow0_right"])
+        self.assertEqual([flow["id"] for flow in flows[-2:]], ["bus", "bikes"])
+
+    def test_turning_movements_split_each_approach_volume_by_default(self):
+        flows = {flow["id"]: flow for flow in self.document["demand"]["flows"]}
+        # Southbound from the north leg: left is east (out1), through south (out2), right west (out3).
+        self.assertEqual([flows["flow0_%s" % turn]["destination_edge"] for turn in ("left", "through", "right")],
+                         ["out1", "out2", "out3"])
+        # Primary 1100 veh/h -> 183 in 600 s, split 15/60/25 by largest remainder.
+        self.assertEqual([flows["flow0_%s" % turn]["count"] for turn in ("left", "through", "right")],
+                         [27, 110, 46])
+        # Secondary 850 veh/h -> 142.
+        self.assertEqual(sum(flows["flow1_%s" % turn]["count"] for turn in ("left", "through", "right")), 142)
+        # Buses go straight along the busiest (primary) corridor; bikes start on the cycleway leg.
+        self.assertEqual((flows["bus"]["origin_edge"], flows["bus"]["destination_edge"]), ("in0", "out2"))
+        self.assertEqual(flows["bikes"]["origin_edge"], "in0")
+        self.assertIn("15/60/25% left/through/right by default", self.source["note"])
+        self.assertIn("hourly volumes from road class (not counts)", self.source["note"])
+
+    def test_turn_lanes_tag_sets_the_split(self):
+        # The north leg is walked in way order, so its inbound traffic is the way's backward direction.
+        nodes, ways = osm.parse_osm(four_way_extract(primary_tags={"turn:lanes:backward": "left|through"}))
+        document, source = osm.build_scenario(nodes, ways, "centre", LAT, LON)
+        flows = {flow["id"]: flow["count"] for flow in document["demand"]["flows"]}
+        self.assertEqual((flows["flow0_left"], flows["flow0_through"]), (92, 91))
+        self.assertNotIn("flow0_right", flows)
+        # The south leg has no forward tag and keeps the default split.
+        self.assertEqual(flows["flow2_right"], 46)
+        self.assertIn("from turn:lanes where tagged, otherwise 15/60/25%", source["note"])
+        self.assertEqual(validate_scenario(document), [])
+
+    def test_apportion_sums_to_the_total(self):
+        self.assertEqual(osm._apportion(10, [1, 2, 1]), [3, 5, 2])
+        self.assertEqual(sum(osm._apportion(7, [1, 1, 1])), 7)
 
     def test_signal_plan_targets_the_junction_node(self):
         plans = self.document["signals"]["plans"]
@@ -194,6 +251,67 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(self.source["license"], "ODbL-1.0")
         self.assertEqual(sorted(self.source["wayIds"]), ["east_west", "north_south"])
         self.assertIn("clipped to 140 m", self.source["note"])
+
+
+class ContextTest(unittest.TestCase):
+    def build(self, xml):
+        nodes, ways = osm.parse_osm(xml)
+        features = osm.parse_features(xml, nodes)
+        return osm.build_scenario(nodes, ways, "centre", LAT, LON, features=features)
+
+    def test_missing_stays_missing(self):
+        document, source = osm.build_scenario(*osm.parse_osm(four_way_extract()), "centre", LAT, LON)
+        # Only the tagged 30 mph limit is known; area, sidewalks and transit are left out.
+        self.assertEqual(document["context"], {"posted_speed_mps": 13.411})
+        self.assertNotIn("inferred", source["note"].split("estimated:")[0].lower())
+
+    def test_tagged_sidewalks_and_built_up_area(self):
+        document, source = self.build(built_up_extract(
+            {"sidewalk": "both", "sidewalk:left:width": "2.4", "sidewalk:right:width": "1.5 m"}))
+        context = document["context"]
+        self.assertEqual(context["area_type"], "urban_residential")  # 40 buildings within 150 m
+        self.assertTrue(context["urbanized"])
+        self.assertEqual(context["place_class"], "suburb")
+        self.assertEqual((context["sidewalk_left"], context["sidewalk_right"]), (True, True))
+        self.assertEqual((context["sidewalk_left_width_m"], context["sidewalk_right_width_m"]), (2.4, 1.5))
+        self.assertTrue(context["pedestrians_legally_allowed"])
+        self.assertTrue(context["transit_service"])
+        # Tagged sidewalks and stops are mapped data; the area and "allowed because a sidewalk exists" are not.
+        self.assertEqual(context["inferred"], ["area_type", "urbanized", "pedestrians_legally_allowed"])
+        self.assertEqual(validate_scenario(document), [])
+        note = source["note"]
+        self.assertIn("left sidewalk, right sidewalk", note.split("estimated:")[0])
+        self.assertIn("area type, urbanized status, pedestrian access", note.split("estimated:")[1])
+
+    def test_separately_mapped_sidewalk_is_assigned_to_its_side(self):
+        # The primary runs south -> north, so a footway 8 m east of it is on its right.
+        extra = ""
+        refs = []
+        for index, north in enumerate((20, 50, 80)):
+            extra += node_xml("sw%d" % index, *offset(LAT, LON, north, 8))
+            refs.append("sw%d" % index)
+        extra += way_xml("sidewalk", refs, {"highway": "footway", "footway": "sidewalk", "width": "1.8"})
+        document, _ = self.build(four_way_extract(extra=extra))
+        context = document["context"]
+        self.assertEqual((context["sidewalk_right"], context["sidewalk_right_width_m"]), (True, 1.8))
+        self.assertNotIn("sidewalk_left", context)
+        self.assertIn("sidewalk_right", context["inferred"])
+
+    def test_pedestrian_access_tags(self):
+        self.assertEqual(osm._pedestrians({"highway": "primary", "motorroad": "yes"}, True), (False, False))
+        self.assertEqual(osm._pedestrians({"highway": "primary", "foot": "yes"}, False), (True, False))
+        self.assertEqual(osm._pedestrians({"highway": "motorway"}, False), (False, True))
+        self.assertEqual(osm._pedestrians({"highway": "primary"}, False), (None, False))
+        sides = osm._sidewalks({"sidewalk": "right"})
+        self.assertEqual((sides["left"][0], sides["right"][0]), (False, True))
+
+    def test_rural_village_and_commercial_centre(self):
+        self.assertEqual(osm._area({"lat": LAT, "lon": LON}, "village", None, "primary"),
+                         ("rural_village", False))
+        ring = [offset(LAT, LON, n, e) for n, e in ((-50, -50), (-50, 50), (50, 50), (50, -50), (-50, -50))]
+        features = {"buildings": [], "landuse": [("retail", ring)]}
+        self.assertEqual(osm._area({"lat": LAT, "lon": LON}, None, features, "secondary"),
+                         ("suburban_town_center", True))
 
 
 class OnewayTest(unittest.TestCase):
@@ -223,12 +341,14 @@ class OnewayTest(unittest.TestCase):
 
 class SurveyStoreTest(unittest.TestCase):
     def test_scenario_for_a_stored_survey_and_unknown_ids(self):
-        survey_id, junctions, fetched_at = osm.store_survey(four_way_extract(), LAT, LON, 400)
+        survey_id, junctions, fetched_at = osm.store_survey(built_up_extract(), LAT, LON, 400)
         self.assertRegex(fetched_at, r"^\d{4}-\d{2}-\d{2}T")
         self.assertEqual(len(junctions), 1)
         document, source = osm.scenario_for(survey_id, junctions[0]["id"])
         self.assertEqual(source["junctionId"], "centre")
         self.assertEqual(validate_scenario(document), [])
+        # The stored survey keeps the non-road features for the context.
+        self.assertEqual(document["context"]["area_type"], "urban_residential")
         with self.assertRaises(osm.OsmError) as caught:
             osm.scenario_for("missing", "centre")
         self.assertEqual(caught.exception.code, "unknown_survey")

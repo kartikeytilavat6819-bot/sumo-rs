@@ -2,9 +2,11 @@
 //!
 //! The catalogs read a nested JSON context. Only values the scenario actually
 //! carries are derived; every other rule input stays absent so the engine
-//! reports `not_evaluated` instead of a pass.
+//! reports `not_evaluated` instead of a pass. The optional scenario `context`
+//! supplies area type, sidewalks, pedestrian access, posted speed and transit
+//! service; values it does not carry stay absent.
 
-use scenario::{LaneDirection, LaneUse, RoadEdge, Scenario, VehicleType};
+use scenario::{LaneDirection, LaneUse, RoadEdge, Scenario, ScenarioContext, VehicleType};
 use serde_json::{Map, Value, json};
 
 /// Metres per second in miles per hour.
@@ -23,18 +25,19 @@ pub fn scenario_to_context(scenario: &Scenario) -> Value {
         .find(|lane| matches!(lane.use_, LaneUse::Bicycle));
     let bus_stop = scenario.transit.stops.first();
     let signalized = !scenario.signals.plans.is_empty();
+    let known = scenario.context.clone().unwrap_or_default();
 
     let mut context = Map::new();
 
     if let Some(edge) = scenario.road.edges.first() {
-        let speed_mph = edge.speed_limit_mps * MPS_TO_MPH;
+        let speed_mph = known.posted_speed_mps.unwrap_or(edge.speed_limit_mps) * MPS_TO_MPH;
         let lanes = through_lanes(edge);
         context.insert(
             "roadway".to_owned(),
             json!({
-                // A scenario edge with general lanes and a bike lane is a surface
-                // street, so pedestrians are legally allowed (E-20-001 trigger).
-                "pedestrians_legally_allowed": true,
+                // Without a stated value: a scenario edge with general lanes is a
+                // surface street, so pedestrians are legally allowed (E-20-001 trigger).
+                "pedestrians_legally_allowed": known.pedestrians_legally_allowed.unwrap_or(true),
                 "posted_speed_mph": speed_mph,
                 "max_lanes_per_direction": lanes,
             }),
@@ -90,6 +93,8 @@ pub fn scenario_to_context(scenario: &Scenario) -> Value {
         );
     }
 
+    add_known_context(&mut context, &known);
+
     // The catalogs describe design intent, and the sample scenario sets out to
     // meet the recommended tier rather than the minimum.
     let mut design = Map::new();
@@ -112,12 +117,64 @@ pub fn scenario_to_context(scenario: &Scenario) -> Value {
         "bus".to_owned(),
         json!({"stop_present": bus_stop.is_some()}),
     );
-    context.insert(
-        "transit".to_owned(),
-        json!({"stop": {"exists": bus_stop.is_some()}}),
-    );
+    let mut transit = Map::new();
+    transit.insert("stop".to_owned(), json!({"exists": bus_stop.is_some()}));
+    if let Some(service) = known.transit_service {
+        transit.insert("route_exists".to_owned(), json!(service));
+    }
+    context.insert("transit".to_owned(), Value::Object(transit));
 
     Value::Object(context)
+}
+
+/// `area` and `cross_section.sidewalk` from the scenario context, only the
+/// values it carries.
+fn add_known_context(context: &mut Map<String, Value>, known: &ScenarioContext) {
+    let mut area = Map::new();
+    if let Some(area_type) = known.area_type {
+        area.insert("type".to_owned(), json!(area_type));
+    }
+    if let Some(urbanized) = known.urbanized {
+        area.insert("is_urbanized".to_owned(), json!(urbanized));
+    }
+    if !area.is_empty() {
+        context.insert("area".to_owned(), Value::Object(area));
+    }
+
+    let mut sidewalk = Map::new();
+    if let Some(present) = known.sidewalk_left {
+        sidewalk.insert("present_left".to_owned(), json!(present));
+    }
+    if let Some(present) = known.sidewalk_right {
+        sidewalk.insert("present_right".to_owned(), json!(present));
+    }
+    // The narrower mapped side governs; one unknown side leaves the width unknown
+    // unless the other side has no sidewalk at all.
+    let widths = [
+        (known.sidewalk_left, known.sidewalk_left_width_m),
+        (known.sidewalk_right, known.sidewalk_right_width_m),
+    ];
+    let mut narrowest: Option<f64> = None;
+    let mut complete = true;
+    for (present, width) in widths {
+        match (present, width) {
+            (Some(false), _) => {}
+            (_, Some(width)) => narrowest = Some(narrowest.map_or(width, |w| w.min(width))),
+            _ => complete = false,
+        }
+    }
+    if let (true, Some(width)) = (complete, narrowest) {
+        sidewalk.insert("clear_width_ft".to_owned(), json!(width * M_TO_FT));
+    }
+    if sidewalk.is_empty() {
+        return;
+    }
+    let cross_section = context
+        .entry("cross_section".to_owned())
+        .or_insert_with(|| json!({}));
+    if let Value::Object(cross_section) = cross_section {
+        cross_section.insert("sidewalk".to_owned(), Value::Object(sidewalk));
+    }
 }
 
 /// Through travel lanes in the edge direction.
