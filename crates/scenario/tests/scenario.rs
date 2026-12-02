@@ -55,8 +55,11 @@ fn sample_scenario() -> Scenario {
                     use_: LaneUse::General,
                     direction: LaneDirection::Forward,
                     width_m: 3.5,
+                    facility: None,
+                    buffer_width_m: None,
                 }],
             }],
+            cross_section: None,
         },
         demand: DemandModel {
             flows: vec![DemandFlow {
@@ -274,6 +277,8 @@ fn with_outbound_edge(mut scenario: Scenario) -> Scenario {
             use_: LaneUse::General,
             direction: LaneDirection::Forward,
             width_m: 3.5,
+            facility: None,
+            buffer_width_m: None,
         }],
     });
     scenario
@@ -414,4 +419,96 @@ fn context_is_optional_round_trips_and_is_validated() {
         ]
     );
     assert!(scenario_from_json(&json.replace("\"urbanized\"", "\"surveyed\"")).is_err());
+}
+
+#[test]
+fn bike_facility_and_buffer_round_trip_and_are_validated() {
+    let mut scenario = sample_scenario();
+    let bike = Lane {
+        id: "bike".into(),
+        use_: LaneUse::Bicycle,
+        direction: LaneDirection::Forward,
+        width_m: 1.8,
+        facility: Some(BikeFacility::Buffered),
+        buffer_width_m: Some(0.6),
+    };
+    scenario.road.edges[0].lanes.push(bike);
+    let json = scenario_to_json(&scenario).unwrap();
+    assert!(json.contains("\"facility\":\"buffered\""));
+    assert_eq!(scenario_from_json(&json).unwrap(), scenario);
+
+    // Only a bicycle lane carries a facility and a buffer.
+    scenario.road.edges[0].lanes[0].buffer_width_m = Some(0.6);
+    scenario.road.edges[0].lanes[0].facility = Some(BikeFacility::Painted);
+    let errors = validate_scenario(&scenario).unwrap_err().to_string();
+    assert!(errors.contains("road.edges[0].lanes[0].facility: is only set on a bicycle lane"), "{errors}");
+    assert!(errors.contains("road.edges[0].lanes[0].buffer_width_m: is only set on a bicycle lane"), "{errors}");
+
+    // A buffer wider than the lane it buffers, or a buffered lane without one, is a data error.
+    scenario.road.edges[0].lanes[0].buffer_width_m = None;
+    scenario.road.edges[0].lanes[0].facility = None;
+    scenario.road.edges[0].lanes[1].buffer_width_m = Some(2.0);
+    let errors = validate_scenario(&scenario).unwrap_err().to_string();
+    assert!(errors.contains("road.edges[0].lanes[1].buffer_width_m: must not be wider than the lane it buffers"), "{errors}");
+    scenario.road.edges[0].lanes[1].buffer_width_m = None;
+    let errors = validate_scenario(&scenario).unwrap_err().to_string();
+    assert!(errors.contains("road.edges[0].lanes[1].buffer_width_m: is required by a buffered bike lane"), "{errors}");
+
+    // Unknown facility values are rejected.
+    let json = scenario_to_json(&sample_scenario()).unwrap();
+    assert!(scenario_from_json(&json.replace("\"width_m\":3.5", "\"facility\":\"sharrows\",\"width_m\":3.5")).is_err());
+}
+
+#[test]
+fn cross_section_round_trips_and_is_validated() {
+    let mut scenario = sample_scenario();
+    scenario.road.cross_section = Some(CrossSection {
+        median: Some(Median {
+            type_: MedianType::Raised,
+            width_m: 1.5,
+        }),
+        sidewalk: Some(Sidewalk {
+            left_present: true,
+            left_width_m: Some(1.5),
+            right_present: false,
+            right_width_m: None,
+        }),
+        curb: Some(Curb {
+            present: true,
+            height_m: Some(0.15),
+        }),
+    });
+    let json = scenario_to_json(&scenario).unwrap();
+    assert!(json.contains("\"median\":{\"type\":\"raised\",\"width_m\":1.5}"));
+    assert_eq!(scenario_from_json(&json).unwrap(), scenario);
+
+    let cross_section = scenario.road.cross_section.as_mut().unwrap();
+    // The single 3.5 m lane leaves a 1.75 m half carriageway.
+    cross_section.median = Some(Median {
+        type_: MedianType::Painted,
+        width_m: 2.0,
+    });
+    cross_section.sidewalk = Some(Sidewalk {
+        left_present: false,
+        left_width_m: Some(1.5),
+        right_present: true,
+        right_width_m: Some(0.0),
+    });
+    cross_section.curb = Some(Curb {
+        present: false,
+        height_m: Some(0.15),
+    });
+    let errors = validate_scenario(&scenario).unwrap_err().to_string();
+    for fragment in [
+        "road.cross_section.median.width_m: must not exceed half the carriageway width",
+        "road.cross_section.sidewalk.left_width_m: must not be set when the sidewalk is not present",
+        "road.cross_section.sidewalk.right_width_m: must be greater than zero",
+        "road.cross_section.curb.height_m: must not be set when the curb is not present",
+    ] {
+        assert!(errors.contains(fragment), "missing {fragment} in {errors}");
+    }
+
+    // An unknown median type is not a median the model understands.
+    let json = scenario_to_json(&sample_scenario()).unwrap();
+    assert!(scenario_from_json(&json.replace("\"edges\"", "\"cross_section\":{\"median\":{\"type\":\"trees\",\"width_m\":1}},\"edges\"")).is_err());
 }

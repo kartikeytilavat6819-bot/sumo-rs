@@ -14,9 +14,16 @@ export const baselineScenario: ScenarioPreset = {
   crossSection: {
     lanesPerDirection: 2,
     laneWidthM: 3.5,
+    sidewalkPresent: true,
     sidewalkWidthM: 2,
     busLane: false,
     bikeLane: false,
+    bikeFacility: 'painted',
+    bikeBufferM: 0,
+    medianType: 'none',
+    medianWidthM: 0,
+    curbPresent: true,
+    curbHeightM: 0.15,
   },
   demand: {
     passengerVehiclesPerHour: 900,
@@ -33,9 +40,16 @@ export const experimentScenario: ScenarioPreset = {
   crossSection: {
     lanesPerDirection: 2,
     laneWidthM: 3.4,
+    sidewalkPresent: true,
     sidewalkWidthM: 2.4,
     busLane: true,
     bikeLane: true,
+    bikeFacility: 'buffered',
+    bikeBufferM: 0.6,
+    medianType: 'none',
+    medianWidthM: 0,
+    curbPresent: true,
+    curbHeightM: 0.15,
   },
   demand: {
     passengerVehiclesPerHour: 1040,

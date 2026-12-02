@@ -3,12 +3,28 @@ export type ScenarioKind = 'baseline' | 'experiment';
 /** Results metrics derived from the recorded bridge stream (`lib/results.ts`). */
 export type MetricKey = 'queue' | 'delay' | 'throughput' | 'travelTime' | 'busDelay';
 
+/** Bike facility class of a bicycle lane (MVP gap G1). */
+export type BikeFacility = 'painted' | 'buffered' | 'separated';
+
+/** Median kinds the cross-section model names; `none` is no median. */
+export type MedianType = 'none' | 'painted' | 'raised';
+
 export interface CrossSection {
   lanesPerDirection: number;
   laneWidthM: number;
+  /** Sidewalk on both sides; the side controls are not split in the panel. */
+  sidewalkPresent: boolean;
   sidewalkWidthM: number;
   busLane: boolean;
   bikeLane: boolean;
+  /** Only meaningful when `bikeLane` is on. */
+  bikeFacility: BikeFacility;
+  /** Painted buffer beside the bike lane, metres; 0 when there is none. */
+  bikeBufferM: number;
+  medianType: MedianType;
+  medianWidthM: number;
+  curbPresent: boolean;
+  curbHeightM: number;
 }
 
 export interface DemandSettings {

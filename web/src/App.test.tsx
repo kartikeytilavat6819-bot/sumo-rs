@@ -33,7 +33,20 @@ describe('component semantics', () => {
     const markup = renderToStaticMarkup(
       <>
         <CrossSectionPanel
-          value={{ lanesPerDirection: 1, laneWidthM: 3.4, sidewalkWidthM: 2, busLane: true, bikeLane: false }}
+          value={{
+            lanesPerDirection: 1,
+            laneWidthM: 3.4,
+            sidewalkPresent: true,
+            sidewalkWidthM: 2,
+            busLane: true,
+            bikeLane: false,
+            bikeFacility: 'painted',
+            bikeBufferM: 0,
+            medianType: 'none',
+            medianWidthM: 0,
+            curbPresent: false,
+            curbHeightM: 0.15,
+          }}
           disabled={false}
           onChange={noop}
         />
@@ -47,7 +60,7 @@ describe('component semantics', () => {
     expect(markup).toContain('aria-valuetext="1,200 vehicles per hour"');
     expect(markup.match(/class="field-scale" aria-hidden="true"/g)).toHaveLength(5);
     expect(markup).toContain('Edits apply on the next run');
-    expect(markup).toContain('Sidewalk width is not in the scenario model yet');
+    expect(markup).toContain('Median, sidewalk and curb are design data');
     expect(markup).not.toContain('P11');
   });
 

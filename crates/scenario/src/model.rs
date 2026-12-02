@@ -125,6 +125,63 @@ pub struct SimulationConfig {
 pub struct RoadNetwork {
     pub nodes: Vec<RoadNode>,
     pub edges: Vec<RoadEdge>,
+    /// What the corridor looks like beside and between the lanes (MVP gap G2).
+    /// Design data: the SUMO compiler maps lanes only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cross_section: Option<CrossSection>,
+}
+
+/// Median, sidewalks and curb of the corridor, beyond the lane list.
+///
+/// Every part is optional: a missing part is unknown, never "none".
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct CrossSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median: Option<Median>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidewalk: Option<Sidewalk>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curb: Option<Curb>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MedianType {
+    /// A painted flush median, no physical barrier.
+    Painted,
+    /// A raised median island.
+    Raised,
+}
+
+/// A central median: type and its width in metres.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct Median {
+    #[serde(rename = "type")]
+    pub type_: MedianType,
+    pub width_m: f64,
+}
+
+/// Sidewalk presence and clear width per side; sides are relative to the edge direction.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct Sidewalk {
+    pub left_present: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_width_m: Option<f64>,
+    pub right_present: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_width_m: Option<f64>,
+}
+
+/// Curb presence and height above the roadway.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct Curb {
+    pub present: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_m: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -183,6 +240,18 @@ pub enum LaneDirection {
     Both,
 }
 
+/// How a bicycle lane is separated from motor traffic (MVP gap G1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BikeFacility {
+    /// Bike lane marked on the carriageway with paint only.
+    Painted,
+    /// Bike lane with a painted buffer strip beside the travel lane.
+    Buffered,
+    /// Bike lane physically separated from traffic (kerb, parking or landscape).
+    Separated,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct Lane {
@@ -191,6 +260,13 @@ pub struct Lane {
     pub use_: LaneUse,
     pub direction: LaneDirection,
     pub width_m: f64,
+    /// Bike facility class; only meaningful when `use` is `bicycle`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facility: Option<BikeFacility>,
+    /// Width of the painted buffer beside the bike lane; added to the lane width
+    /// by the SUMO compiler. Only meaningful when `use` is `bicycle`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffer_width_m: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

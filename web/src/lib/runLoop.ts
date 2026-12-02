@@ -8,15 +8,19 @@
  * The UI never edits SUMO XML; the bridge validates and rejects with P10
  * `path: message` issues.
  */
-import type { CrossSection, DemandSettings } from '../types';
+import type { BikeFacility, CrossSection, DemandSettings, MedianType } from '../types';
 import type { BridgeRunStatus } from './bridge';
-import { BIKE_LANE_WIDTH_M, BUS_LANE_WIDTH_M } from './crossSection';
+import { BIKE_BUFFER_M, BIKE_LANE_WIDTH_M, BUS_LANE_WIDTH_M, CURB_HEIGHT_M, bikeBufferM } from './crossSection';
 
 export interface ScenarioLane {
   id: string;
   use: string;
   direction: string;
   width_m: number;
+  /** Bike facility class; only on a bicycle lane (MVP gap G1). */
+  facility?: BikeFacility;
+  /** Painted buffer beside the bike lane, metres. */
+  buffer_width_m?: number;
   [key: string]: unknown;
 }
 
@@ -24,6 +28,13 @@ export interface ScenarioEdge {
   id: string;
   lanes: ScenarioLane[];
   [key: string]: unknown;
+}
+
+/** `road.cross_section`: median, sidewalk and curb of the corridor (MVP gap G2). */
+export interface CrossSectionDocument {
+  median?: { type: Exclude<MedianType, 'none'>; width_m: number };
+  sidewalk?: { left_present: boolean; left_width_m?: number; right_present: boolean; right_width_m?: number };
+  curb?: { present: boolean; height_m?: number };
 }
 
 export interface ScenarioFlow {
@@ -41,13 +52,18 @@ export interface ScenarioDocument {
   id: string;
   revision: number;
   name: string;
-  road: { nodes: unknown[]; edges: ScenarioEdge[]; [key: string]: unknown };
+  road: {
+    nodes: unknown[];
+    edges: ScenarioEdge[];
+    cross_section?: CrossSectionDocument;
+    [key: string]: unknown;
+  };
   demand: { flows: ScenarioFlow[]; [key: string]: unknown };
   simulation: { begin_s: number; end_s: number; step_s: number; random_seed: number };
   [key: string]: unknown;
 }
 
-/** Per-edge cross-sections that differ from the default, by edge id. Their sidewalk width is ignored. */
+/** Per-edge cross-sections that differ from the default, by edge id. Median, sidewalk and curb are the default's. */
 export type ApproachOverrides = Record<string, CrossSection>;
 
 export interface Design {
@@ -125,11 +141,13 @@ export function hourlyVolume(flows: ScenarioFlow[], vehicleType: string): number
 }
 
 /**
- * The panel design a scenario document expresses. The sidewalk is not in the
- * P10 model (MVP gap G2), so its width is carried from the caller.
+ * The panel design a scenario document expresses. The sidewalk, median and
+ * curb are road-wide: they come from `road.cross_section`, else from the
+ * caller's sidewalk width with nothing claimed about the rest.
  */
 export function designFromScenario(doc: ScenarioDocument, sidewalkWidthM: number): Design {
-  const sections = doc.road.edges.map((edge) => edgeSection(edge, sidewalkWidthM));
+  const road = roadSection(doc.road.cross_section, sidewalkWidthM);
+  const sections = doc.road.edges.map((edge) => ({ ...edgeSection(edge), ...road }));
   // The most common general lane count is the default; ties go to the earlier edge.
   const counts = new Map<number, number>();
   for (const section of sections) counts.set(section.lanesPerDirection, (counts.get(section.lanesPerDirection) ?? 0) + 1);
@@ -137,7 +155,7 @@ export function designFromScenario(doc: ScenarioDocument, sidewalkWidthM: number
     (best, section) => (best === undefined || counts.get(section.lanesPerDirection)! > counts.get(best.lanesPerDirection)! ? section : best),
     undefined,
   );
-  const crossSection = modal ?? edgeSection({ id: '', lanes: [] }, sidewalkWidthM);
+  const crossSection = modal ?? { ...edgeSection({ id: '', lanes: [] }), ...road };
   const approaches: ApproachOverrides = {};
   doc.road.edges.forEach((edge, index) => {
     if (!sameRoad(sections[index], crossSection)) approaches[edge.id] = sections[index];
@@ -152,22 +170,76 @@ export function designFromScenario(doc: ScenarioDocument, sidewalkWidthM: number
   };
 }
 
-/** The cross-section one edge has today. */
-function edgeSection(edge: ScenarioEdge, sidewalkWidthM: number): CrossSection {
+/** The lane-level cross-section one edge has today; road-wide parts come from `roadSection`. */
+function edgeSection(edge: ScenarioEdge): CrossSection {
   const general = edge.lanes.filter(isGeneral);
+  const bike = edge.lanes.find((lane) => lane.use === 'bicycle');
   return {
     lanesPerDirection: general.length,
     laneWidthM: general[0]?.width_m ?? 3.5,
-    sidewalkWidthM,
+    sidewalkPresent: false,
+    sidewalkWidthM: 0,
     busLane: edge.lanes.some((lane) => lane.use === 'bus'),
-    bikeLane: edge.lanes.some((lane) => lane.use === 'bicycle'),
+    bikeLane: bike !== undefined,
+    bikeFacility: isBikeFacility(bike?.facility) ? bike.facility : 'painted',
+    bikeBufferM: bike?.buffer_width_m ?? 0,
+    medianType: 'none',
+    medianWidthM: 0,
+    curbPresent: false,
+    curbHeightM: CURB_HEIGHT_M,
   };
+}
+
+/** The road-wide part of the cross-section: `road.cross_section` first, then the caller's sidewalk. */
+function roadSection(doc: CrossSectionDocument | undefined, sidewalkWidthM: number): Pick<
+  CrossSection,
+  'sidewalkPresent' | 'sidewalkWidthM' | 'medianType' | 'medianWidthM' | 'curbPresent' | 'curbHeightM'
+> {
+  const sidewalk = doc?.sidewalk;
+  const present = sidewalk ? sidewalk.left_present || sidewalk.right_present : true;
+  const width = sidewalk?.left_width_m ?? sidewalk?.right_width_m ?? sidewalkWidthM;
+  return {
+    sidewalkPresent: present,
+    sidewalkWidthM: present ? width : sidewalkWidthM,
+    medianType: doc?.median?.type ?? 'none',
+    medianWidthM: doc?.median?.width_m ?? 0,
+    curbPresent: doc?.curb?.present ?? false,
+    curbHeightM: doc?.curb?.height_m ?? CURB_HEIGHT_M,
+  };
+}
+
+function isBikeFacility(value: unknown): value is BikeFacility {
+  return value === 'painted' || value === 'buffered' || value === 'separated';
+}
+
+/** The `road.cross_section` document `section` expresses. */
+export function crossSectionDocument(section: CrossSection): CrossSectionDocument {
+  const document: CrossSectionDocument = {};
+  if (section.medianType !== 'none' && section.medianWidthM > 0) {
+    document.median = { type: section.medianType, width_m: section.medianWidthM };
+  }
+  document.sidewalk = section.sidewalkPresent && section.sidewalkWidthM > 0
+    ? { left_present: true, left_width_m: section.sidewalkWidthM, right_present: true, right_width_m: section.sidewalkWidthM }
+    : { left_present: false, right_present: false };
+  document.curb = section.curbPresent ? { present: true, height_m: section.curbHeightM } : { present: false };
+  return document;
 }
 
 /** The cross-section `design` gives one edge: its override, else the default. */
 export function approachSection(design: Pick<Design, 'crossSection' | 'approaches'>, edgeId: string): CrossSection {
   const override = design.approaches?.[edgeId];
-  return override ? { ...override, sidewalkWidthM: design.crossSection.sidewalkWidthM } : design.crossSection;
+  const road = design.crossSection;
+  return override
+    ? {
+        ...override,
+        sidewalkPresent: road.sidewalkPresent,
+        sidewalkWidthM: road.sidewalkWidthM,
+        medianType: road.medianType,
+        medianWidthM: road.medianWidthM,
+        curbPresent: road.curbPresent,
+        curbHeightM: road.curbHeightM,
+      }
+    : road;
 }
 
 /** `overrides` with edge `edgeId` set to `section`; a section equal to the default drops the override. */
@@ -187,25 +259,45 @@ export function approachLabel(edge: ScenarioEdge, index: number): string {
 }
 
 /**
- * Same simulated design. The sidewalk is not in the scenario model (G2), so it never makes results stale.
- * Overrides compare by the section each edge ends up with, so one equal to the default is no change.
+ * Same simulated design. Overrides compare by the section each edge ends up
+ * with, so one equal to the default is no change.
  */
 export function sameDesign(left: Design, right: Design): boolean {
   const edgeIds = new Set([...Object.keys(left.approaches ?? {}), ...Object.keys(right.approaches ?? {})]);
   return (
-    sameRoad(left.crossSection, right.crossSection) &&
+    sameCrossSection(left.crossSection, right.crossSection) &&
     [...edgeIds].every((id) => sameRoad(approachSection(left, id), approachSection(right, id))) &&
     left.demand.passengerVehiclesPerHour === right.demand.passengerVehiclesPerHour &&
     left.demand.busesPerHour === right.demand.busesPerHour
   );
 }
 
+/** The lane-level fields of a section: what a per-approach override states. */
 export function sameRoad(left: CrossSection, right: CrossSection): boolean {
   return (
     left.lanesPerDirection === right.lanesPerDirection &&
     left.laneWidthM === right.laneWidthM &&
     left.busLane === right.busLane &&
-    left.bikeLane === right.bikeLane
+    left.bikeLane === right.bikeLane &&
+    left.bikeFacility === right.bikeFacility &&
+    bikeBufferM(left) === bikeBufferM(right)
+  );
+}
+
+/**
+ * Every field of the default cross-section, which the document carries. A value
+ * the document cannot state while it is off (width of a sidewalk that is not
+ * there) does not make a design differ.
+ */
+function sameCrossSection(left: CrossSection, right: CrossSection): boolean {
+  return (
+    sameRoad(left, right) &&
+    left.sidewalkPresent === right.sidewalkPresent &&
+    (!left.sidewalkPresent || left.sidewalkWidthM === right.sidewalkWidthM) &&
+    left.medianType === right.medianType &&
+    (left.medianType === 'none' || left.medianWidthM === right.medianWidthM) &&
+    left.curbPresent === right.curbPresent &&
+    (!left.curbPresent || left.curbHeightM === right.curbHeightM)
   );
 }
 
@@ -215,8 +307,20 @@ function designLanes(edge: ScenarioEdge, crossSection: CrossSection): ScenarioLa
   const existing = (use: string) => edge.lanes.find((lane) => lane.use === use);
   const lanes: ScenarioLane[] = [];
   if (crossSection.bikeLane) {
-    const bike = existing('bicycle');
-    lanes.push({ ...template, ...bike, use: 'bicycle', width_m: bike?.width_m ?? BIKE_LANE_WIDTH_M });
+    const lane: ScenarioLane = {
+      ...template,
+      ...existing('bicycle'),
+      use: 'bicycle',
+      width_m: existing('bicycle')?.width_m ?? BIKE_LANE_WIDTH_M,
+      facility: crossSection.bikeFacility,
+    };
+    // Only a buffered or separated lane occupies buffer space; a painted one has none.
+    if (crossSection.bikeFacility !== 'painted' && crossSection.bikeBufferM > 0) {
+      lane.buffer_width_m = crossSection.bikeBufferM;
+    } else {
+      delete lane.buffer_width_m;
+    }
+    lanes.push(lane);
   }
   if (crossSection.busLane) {
     const bus = existing('bus');
@@ -272,6 +376,8 @@ export function buildScenario(base: ScenarioDocument, design: Design, revision: 
     const section = approachSection(design, edge.id);
     return sameRoad(section, approachSection(baseDesign, edge.id)) ? edge : { ...edge, lanes: designLanes(edge, section) };
   });
+  // The default section is the whole corridor's: median, sidewalk and curb are road-wide.
+  document.road.cross_section = crossSectionDocument(design.crossSection);
   let flows = document.demand.flows;
   flows = scaleFlows(flows, 'passenger', design.demand.passengerVehiclesPerHour, notes);
   flows = scaleFlows(flows, 'bus', design.demand.busesPerHour, notes);

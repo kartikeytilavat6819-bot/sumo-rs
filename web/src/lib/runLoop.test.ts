@@ -49,6 +49,22 @@ function sample(): ScenarioDocument {
   };
 }
 
+/** The panel's default section for `sample()` at a 2 m sidewalk. */
+const PLAIN = {
+  lanesPerDirection: 2,
+  laneWidthM: 3.5,
+  sidewalkPresent: true,
+  sidewalkWidthM: 2,
+  busLane: false,
+  bikeLane: false,
+  bikeFacility: 'painted',
+  bikeBufferM: 0,
+  medianType: 'none',
+  medianWidthM: 0,
+  curbPresent: false,
+  curbHeightM: 0.15,
+} as const;
+
 const STATUS: BridgeRunStatus = {
   state: 'running',
   finished: false,
@@ -65,18 +81,24 @@ const STATUS: BridgeRunStatus = {
 describe('scenario design mapping', () => {
   it('reads the panel design from the document', () => {
     const design = designFromScenario(sample(), 2);
-    expect(design.crossSection).toEqual({ lanesPerDirection: 2, laneWidthM: 3.5, sidewalkWidthM: 2, busLane: false, bikeLane: false });
+    expect(design.crossSection).toEqual(PLAIN);
     // 3600 / 4 s per passenger flow, two flows; one bus every 50 s.
     expect(design.demand).toEqual({ passengerVehiclesPerHour: 1800, busesPerHour: 72 });
     expect(hourlyVolume(sample().demand.flows, 'truck')).toBe(144);
   });
 
-  it('an unchanged design copies the document and bumps only the revision', () => {
+  it('an unchanged design copies the document, states the cross-section and bumps the revision', () => {
     const base = sample();
     const { document, notes } = buildScenario(base, designFromScenario(base, 2), 2);
     expect(notes).toEqual([]);
-    expect({ ...document, revision: 1 }).toEqual(base);
+    const { cross_section, ...road } = document.road;
+    expect({ ...document, revision: 1, road }).toEqual(base);
     expect(document.revision).toBe(2);
+    // The default section now has a home in the document (MVP gap G2).
+    expect(cross_section).toEqual({
+      sidewalk: { left_present: true, left_width_m: 2, right_present: true, right_width_m: 2 },
+      curb: { present: false },
+    });
   });
 
   it('adds bus and bike lanes at the curb and renumbers lane ids; the base is not mutated', () => {
@@ -87,7 +109,7 @@ describe('scenario design mapping', () => {
     const { document } = buildScenario(base, design, 5);
     expect(JSON.stringify(base)).toBe(before);
     expect(document.road.edges[0].lanes).toEqual([
-      { id: 'west_in_0', use: 'bicycle', direction: 'forward', width_m: 1.8 },
+      { id: 'west_in_0', use: 'bicycle', direction: 'forward', width_m: 1.8, facility: 'painted' },
       { id: 'west_in_1', use: 'bus', direction: 'forward', width_m: 3.3 },
       { id: 'west_in_2', use: 'general', direction: 'forward', width_m: 3.2 },
     ]);
@@ -126,10 +148,51 @@ describe('scenario design mapping', () => {
     expect(notes[0]).toContain('No bus flow');
   });
 
-  it('the sidewalk never makes a design differ (not in the scenario model)', () => {
-    const design = designFromScenario(sample(), 2);
-    expect(sameDesign(design, { ...design, crossSection: { ...design.crossSection, sidewalkWidthM: 4 } })).toBe(true);
+  it('the whole cross-section is design data now, including the bike facility', () => {
+    const base = sample();
+    const design = designFromScenario(base, 2);
+    expect(sameDesign(design, { ...design, crossSection: { ...design.crossSection, sidewalkWidthM: 4 } })).toBe(false);
+    expect(sameDesign(design, { ...design, crossSection: { ...design.crossSection, medianType: 'raised', medianWidthM: 1.5 } })).toBe(false);
     expect(sameDesign(design, { ...design, crossSection: { ...design.crossSection, laneWidthM: 3.4 } })).toBe(false);
+  });
+
+  it('writes the bike facility, buffer, median, sidewalk and curb into the document', () => {
+    const base = sample();
+    const design = designFromScenario(base, 2);
+    design.crossSection = {
+      ...design.crossSection,
+      bikeLane: true,
+      bikeFacility: 'buffered',
+      bikeBufferM: 0.6,
+      medianType: 'raised',
+      medianWidthM: 1.2,
+      sidewalkWidthM: 1.8,
+      curbPresent: true,
+      curbHeightM: 0.2,
+    };
+    const { document } = buildScenario(base, design, 2);
+    expect(document.road.edges[0].lanes[0]).toMatchObject({
+      use: 'bicycle',
+      width_m: 1.8,
+      facility: 'buffered',
+      buffer_width_m: 0.6,
+    });
+    expect(document.road.cross_section).toEqual({
+      median: { type: 'raised', width_m: 1.2 },
+      sidewalk: { left_present: true, left_width_m: 1.8, right_present: true, right_width_m: 1.8 },
+      curb: { present: true, height_m: 0.2 },
+    });
+    // A painted lane carries no buffer, even after switching back from buffered.
+    design.crossSection = { ...design.crossSection, bikeFacility: 'painted', sidewalkPresent: false, curbPresent: false };
+    const painted = buildScenario(base, design, 3).document;
+    expect(painted.road.edges[0].lanes[0].buffer_width_m).toBeUndefined();
+    expect(painted.road.cross_section).toEqual({
+      median: { type: 'raised', width_m: 1.2 },
+      sidewalk: { left_present: false, right_present: false },
+      curb: { present: false },
+    });
+    // Round trip: the built document expresses the design it was built from.
+    expect(sameDesign(designFromScenario(painted, 2), design)).toBe(true);
   });
 });
 
@@ -147,7 +210,7 @@ function junction(): ScenarioDocument {
 }
 
 describe('per-approach cross-sections', () => {
-  const plain = { lanesPerDirection: 2, laneWidthM: 3.5, sidewalkWidthM: 2, busLane: false, bikeLane: false };
+  const plain = PLAIN;
 
   it('takes the most common lane count as the default and keeps every other approach as it is', () => {
     const design = designFromScenario(junction(), 2);
@@ -159,9 +222,9 @@ describe('per-approach cross-sections', () => {
     expect(designFromScenario(sample(), 2).approaches).toEqual({});
   });
 
-  it('an unchanged junction copies verbatim; an override rebuilds only its own edge', () => {
+  it('an unchanged junction copies its edges verbatim; an override rebuilds only its own edge', () => {
     const base = junction();
-    expect({ ...buildScenario(base, designFromScenario(base, 2), 2).document, revision: 1 }).toEqual(base);
+    expect(buildScenario(base, designFromScenario(base, 2), 2).document.road.edges).toEqual(base.road.edges);
     const design = designFromScenario(base, 2);
     design.approaches = { ...design.approaches, in3: { ...plain, lanesPerDirection: 1 } };
     const edges = buildScenario(base, design, 2).document.road.edges;

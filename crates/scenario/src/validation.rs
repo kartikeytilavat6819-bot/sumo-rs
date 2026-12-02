@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::model::{
-    Experiment, RoadEdge, RoadNode, Scenario, ScenarioContext, ScenarioReference, SCHEMA_VERSION,
+    CrossSection, Experiment, LaneUse, RoadEdge, RoadNode, Scenario, ScenarioContext,
+    ScenarioReference, SCHEMA_VERSION,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,8 +147,21 @@ pub fn validate_scenario(scenario: &Scenario) -> Result<(), ValidationErrors> {
             v.unique(&mut lane_ids, &lane.id, &lane_path);
             v.text(&lane.id, &format!("{lane_path}.id"));
             v.positive(lane.width_m, &format!("{lane_path}.width_m"));
+            v.bike_facility(lane, &lane_path);
         }
         edges.insert(edge.id.as_str(), edge);
+    }
+
+    if let Some(cross_section) = &scenario.road.cross_section {
+        // The median sits between the two directions: it cannot be wider than
+        // the widest approach's whole carriageway split in half.
+        let carriageway: f64 = scenario
+            .road
+            .edges
+            .iter()
+            .map(|edge| edge.lanes.iter().map(|lane| lane.width_m).sum::<f64>())
+            .fold(0.0, f64::max);
+        v.cross_section(cross_section, carriageway);
     }
 
     let mut flow_ids = HashSet::new();
@@ -426,6 +440,73 @@ impl Validator {
         self.text(&reference.scenario_id, &format!("{path}.scenario_id"));
         if reference.revision == 0 {
             self.error(format!("{path}.revision"), "must be greater than zero");
+        }
+    }
+
+    /// Bike facility and buffer, which only a bicycle lane may carry.
+    fn bike_facility(&mut self, lane: &crate::model::Lane, path: &str) {
+        let facility_path = format!("{path}.facility");
+        let buffer_path = format!("{path}.buffer_width_m");
+        if !matches!(lane.use_, LaneUse::Bicycle) {
+            if lane.facility.is_some() {
+                self.error(&facility_path, "is only set on a bicycle lane");
+            }
+            if lane.buffer_width_m.is_some() {
+                self.error(&buffer_path, "is only set on a bicycle lane");
+            }
+            return;
+        }
+        if let Some(buffer) = lane.buffer_width_m {
+            self.positive(buffer, &buffer_path);
+            if buffer > lane.width_m {
+                self.error(&buffer_path, "must not be wider than the lane it buffers");
+            }
+        }
+        match lane.facility {
+            Some(crate::model::BikeFacility::Buffered) if lane.buffer_width_m.is_none() => {
+                self.error(&buffer_path, "is required by a buffered bike lane");
+            }
+            Some(crate::model::BikeFacility::Painted) if lane.buffer_width_m.is_some() => {
+                self.error(&buffer_path, "is not used by a painted bike lane");
+            }
+            _ => {}
+        }
+    }
+
+    /// Median, sidewalk and curb of the road cross-section.
+    fn cross_section(&mut self, cross_section: &CrossSection, carriageway_m: f64) {
+        if let Some(median) = &cross_section.median {
+            let path = "road.cross_section.median.width_m";
+            self.positive(median.width_m, path);
+            if median.width_m > carriageway_m / 2.0 {
+                self.error(path, "must not exceed half the carriageway width");
+            }
+        }
+        if let Some(sidewalk) = &cross_section.sidewalk {
+            self.sidewalk_side("left", sidewalk.left_present, sidewalk.left_width_m);
+            self.sidewalk_side("right", sidewalk.right_present, sidewalk.right_width_m);
+        }
+        if let Some(curb) = &cross_section.curb {
+            let path = "road.cross_section.curb.height_m";
+            match (curb.present, curb.height_m) {
+                (true, Some(height)) => self.positive(height, path),
+                (false, Some(_)) => {
+                    self.error(path, "must not be set when the curb is not present");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// One side of the sidewalk: a width is only meaningful where it is present.
+    fn sidewalk_side(&mut self, side: &str, present: bool, width: Option<f64>) {
+        let path = format!("road.cross_section.sidewalk.{side}_width_m");
+        match (present, width) {
+            (true, Some(width)) => self.positive(width, &path),
+            (false, Some(_)) => {
+                self.error(&path, "must not be set when the sidewalk is not present");
+            }
+            _ => {}
         }
     }
 }

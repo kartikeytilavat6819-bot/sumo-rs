@@ -64,6 +64,51 @@ class ValidateScenarioTest(unittest.TestCase):
         self.assertEqual(paths(scenario.validate_scenario(document)),
                          ["revision", "simulation.end_s", "simulation.step_s"])
 
+    def test_bike_facility_and_buffer_are_validated(self):
+        document = sample()
+        bike = document["road"]["edges"][0]["lanes"][0]
+        bike.update(use="bicycle", width_m=1.8, facility="buffered", buffer_width_m=0.6)
+        self.assertEqual(scenario.validate_scenario(document), [])
+        # A buffer wider than the lane it buffers.
+        bike["buffer_width_m"] = 2.0
+        self.assertEqual(paths(scenario.validate_scenario(document)),
+                         ["road.edges[0].lanes[0].buffer_width_m"])
+        # A buffered lane needs a buffer; a painted lane does not use one.
+        bike["buffer_width_m"] = None
+        self.assertEqual(paths(scenario.validate_scenario(document)),
+                         ["road.edges[0].lanes[0].buffer_width_m"])
+        bike.update(facility="painted", buffer_width_m=0.6)
+        self.assertEqual(paths(scenario.validate_scenario(document)),
+                         ["road.edges[0].lanes[0].buffer_width_m"])
+        # Only a bicycle lane carries a facility at all.
+        bike.update(use="general", facility="separated", buffer_width_m=None)
+        self.assertEqual(paths(scenario.validate_scenario(document)),
+                         ["road.edges[0].lanes[0].facility"])
+        bike["facility"] = "sharrows"
+        bike["use"] = "bicycle"
+        self.assertEqual(paths(scenario.validate_scenario(document)),
+                         ["road.edges[0].lanes[0].facility"])
+
+    def test_cross_section_fields_follow_the_model(self):
+        document = sample()
+        document["road"]["cross_section"] = {
+            "median": {"type": "raised", "width_m": 1.5},
+            "sidewalk": {"left_present": True, "left_width_m": 1.5, "right_present": False},
+            "curb": {"present": True, "height_m": 0.15},
+        }
+        self.assertEqual(scenario.validate_scenario(document), [])
+        document["road"]["cross_section"] = {
+            "median": {"type": "trees", "width_m": 99.0},
+            "sidewalk": {"left_present": False, "left_width_m": 1.5, "right_present": True},
+            "curb": {"present": False, "height_m": 0.15},
+        }
+        self.assertEqual(paths(scenario.validate_scenario(document)), [
+            "road.cross_section.median.type",
+            "road.cross_section.median.width_m",
+            "road.cross_section.sidewalk.left_width_m",
+            "road.cross_section.curb.height_m",
+        ])
+
 
 class LaneUseTest(unittest.TestCase):
     def test_bus_and_bicycle_lanes_compile_to_allow(self):
@@ -75,6 +120,18 @@ class LaneUseTest(unittest.TestCase):
         self.assertIn('<lane index="0" width="3.5" allow="bicycle"/>', xml)
         self.assertIn('<lane index="1" width="3.5" allow="bus"/>', xml)
         self.assertNotIn("allow", xml.split("</edge>")[1])
+
+    def test_a_buffered_bike_lane_carries_its_buffer_in_the_width(self):
+        document = sample()
+        bike = document["road"]["edges"][0]["lanes"][0]
+        bike.update(use="bicycle", width_m=1.8, facility="buffered", buffer_width_m=0.6)
+        xml = scenario.edges_xml(document)
+        self.assertIn('<lane index="0" width="2.4" allow="bicycle"/>', xml)
+        # A separated bike lane takes its buffer the same way; painted keeps its width.
+        bike["facility"] = "separated"
+        self.assertIn('<lane index="0" width="2.4" allow="bicycle"/>', scenario.edges_xml(document))
+        bike.update(facility="painted", buffer_width_m=None)
+        self.assertIn('<lane index="0" width="1.8" allow="bicycle"/>', scenario.edges_xml(document))
 
 
 class FlowOrderTest(unittest.TestCase):
