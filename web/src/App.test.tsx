@@ -46,7 +46,8 @@ describe('component semantics', () => {
     expect(markup).toContain('aria-valuetext="3.4 metres"');
     expect(markup).toContain('aria-valuetext="1,200 vehicles per hour"');
     expect(markup.match(/class="field-scale" aria-hidden="true"/g)).toHaveLength(5);
-    expect(markup).toContain('not simulated in this build');
+    expect(markup).toContain('Edits apply on the next run');
+    expect(markup).toContain('Sidewalk width is not in the scenario model yet');
     expect(markup).not.toContain('P11');
   });
 

@@ -51,7 +51,7 @@ describe('metric formatting', () => {
     expect(formatMetric('throughput', 947.4)).toBe('947');
     expect(formatMetric('travelTime', 92.6)).toBe('93');
     expect(formatMetric('delay', 31.64)).toBe('31.6');
-    expect(formatMetric('delay', null)).toBe('n/a');
+    expect(formatMetric('delay', null)).toBe('Not measured');
     expect(formatDelta('delay', -2.5)).toBe('−2.5');
     expect(formatDelta('queue', 3)).toBe('+3.0');
     expect(formatDelta('delay', null)).toBe('not available');

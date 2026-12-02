@@ -31,7 +31,7 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
       <label className="field">
         <span className="field-heading">
           <span>Passenger vehicles</span>
-          <output>{value.passengerVehiclesPerHour.toLocaleString('en-US')} veh/h</output>
+          <output aria-hidden="true">{value.passengerVehiclesPerHour.toLocaleString('en-US')} veh/h</output>
         </span>
         <input
           type="range"
@@ -39,16 +39,17 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
           max="4000"
           step="20"
           value={value.passengerVehiclesPerHour}
+          aria-valuetext={`${value.passengerVehiclesPerHour.toLocaleString('en-US')} vehicles per hour`}
           disabled={disabled}
           onChange={(event) => update('passengerVehiclesPerHour', Number(event.target.value))}
         />
-        <span className="field-scale"><span>0</span><span>4,000</span></span>
+        <span className="field-scale" aria-hidden="true"><span>0</span><span>4,000</span></span>
       </label>
 
       <label className="field">
         <span className="field-heading">
           <span>Bus trips</span>
-          <output>{value.busesPerHour} buses/h</output>
+          <output aria-hidden="true">{value.busesPerHour} buses/h</output>
         </span>
         <input
           type="range"
@@ -56,10 +57,11 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
           max="120"
           step="1"
           value={value.busesPerHour}
+          aria-valuetext={`${value.busesPerHour} buses per hour`}
           disabled={disabled}
           onChange={(event) => update('busesPerHour', Number(event.target.value))}
         />
-        <span className="field-scale"><span>0</span><span>120</span></span>
+        <span className="field-scale" aria-hidden="true"><span>0</span><span>120</span></span>
       </label>
 
       <div className="derived-value">

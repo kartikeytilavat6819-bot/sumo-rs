@@ -31,7 +31,7 @@ export function CrossSectionPanel({ value, disabled, onChange }: CrossSectionPan
       <label className="field">
         <span className="field-heading">
           <span>Lanes per direction</span>
-          <output>{value.lanesPerDirection}</output>
+          <output aria-hidden="true">{value.lanesPerDirection}</output>
         </span>
         <input
           type="range"
@@ -39,16 +39,17 @@ export function CrossSectionPanel({ value, disabled, onChange }: CrossSectionPan
           max="3"
           step="1"
           value={value.lanesPerDirection}
+          aria-valuetext={`${value.lanesPerDirection} ${value.lanesPerDirection === 1 ? 'lane' : 'lanes'}`}
           disabled={disabled}
           onChange={(event) => update('lanesPerDirection', Number(event.target.value))}
         />
-        <span className="field-scale"><span>1</span><span>3</span></span>
+        <span className="field-scale" aria-hidden="true"><span>1</span><span>3</span></span>
       </label>
 
       <label className="field">
         <span className="field-heading">
           <span>General lane width</span>
-          <output>{value.laneWidthM.toFixed(1)} m</output>
+          <output aria-hidden="true">{value.laneWidthM.toFixed(1)} m</output>
         </span>
         <input
           type="range"
@@ -56,16 +57,17 @@ export function CrossSectionPanel({ value, disabled, onChange }: CrossSectionPan
           max="4.2"
           step="0.1"
           value={value.laneWidthM}
+          aria-valuetext={`${value.laneWidthM.toFixed(1)} metres`}
           disabled={disabled}
           onChange={(event) => update('laneWidthM', Number(event.target.value))}
         />
-        <span className="field-scale"><span>2.7 m</span><span>4.2 m</span></span>
+        <span className="field-scale" aria-hidden="true"><span>2.7 m</span><span>4.2 m</span></span>
       </label>
 
       <label className="field">
         <span className="field-heading">
           <span>Sidewalk width</span>
-          <output>{value.sidewalkWidthM.toFixed(1)} m</output>
+          <output aria-hidden="true">{value.sidewalkWidthM.toFixed(1)} m</output>
         </span>
         <input
           type="range"
@@ -73,10 +75,11 @@ export function CrossSectionPanel({ value, disabled, onChange }: CrossSectionPan
           max="4"
           step="0.1"
           value={value.sidewalkWidthM}
+          aria-valuetext={`${value.sidewalkWidthM.toFixed(1)} metres`}
           disabled={disabled}
           onChange={(event) => update('sidewalkWidthM', Number(event.target.value))}
         />
-        <span className="field-scale"><span>1.2 m</span><span>4.0 m</span></span>
+        <span className="field-scale" aria-hidden="true"><span>1.2 m</span><span>4.0 m</span></span>
       </label>
 
       <label className="toggle-field" htmlFor="bus-lane">

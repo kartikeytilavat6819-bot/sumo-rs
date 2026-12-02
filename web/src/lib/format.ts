@@ -16,7 +16,7 @@ export function formatClock(seconds: number): string {
 
 /** A missing value is shown as "not available", never as zero. */
 export function formatMetric(metric: MetricKey, value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return 'n/a';
+  if (value === null || !Number.isFinite(value)) return 'Not measured';
   if (metric === 'throughput') return `${Math.round(value).toLocaleString('en-US')}`;
   if (metric === 'travelTime') return `${Math.round(value)}`;
   return value.toFixed(1);

@@ -10,6 +10,7 @@ import {
   formatPercent,
   percentChange,
   type ResultsDocument,
+  type MetricRow,
 } from '../lib/results';
 import { Icon } from './Icon';
 
@@ -57,6 +58,12 @@ function revisionLabel(revision: number | null | undefined): string {
   return revision === null || revision === undefined ? 'rev ?' : `rev ${revision}`;
 }
 
+/** A row with no samples is "Not measured", never a zero that reads as a measurement. */
+function measuredValue(row: MetricRow | undefined): number | null {
+  if (!row || row.sampleSize === 0) return null;
+  return row.value;
+}
+
 /** "Results · rev 3 vs baseline rev 1 · same seed 42 · 10:00 simulated". */
 function headerLabel(
   results: ResultsDocument,
@@ -101,8 +108,10 @@ export function MetricsPanel({
       .join(' ');
   const baselinePoints = baseline ? chartPoints(baseline.bins, selectedMetric, CHART_WIDTH, CHART_HEIGHT, domain, timeDomain) : [];
   const resultsPoints = results ? chartPoints(results.bins, selectedMetric, CHART_WIDTH, CHART_HEIGHT, domain, timeDomain) : [];
+  // A handful of bins is not a curve: points, and no shaded area that implies coverage.
+  const sparse = resultsPoints.length > 0 && resultsPoints.length < 10;
   const areaPath =
-    resultsPoints.length > 0
+    resultsPoints.length > 0 && !sparse
       ? `${toPath(resultsPoints)} L${CHART_WIDTH},${CHART_HEIGHT} L0,${CHART_HEIGHT} Z`
       : '';
 
@@ -215,8 +224,10 @@ export function MetricsPanel({
                         {METRIC_LABELS[metric]} ({metricUnit(metric)}){selectedMetric === metric ? ' ▸ chart' : ''}
                       </button>
                     </th>
-                    {!isBaselineView && <td>{baseline ? formatMetric(metric, baseRow?.value ?? null) : '—'}</td>}
-                    <td>{formatMetric(metric, row?.value ?? null)}</td>
+                    {!isBaselineView && (
+                      <td>{baseline ? formatMetric(metric, measuredValue(baseRow)) : '-'}</td>
+                    )}
+                    <td>{formatMetric(metric, measuredValue(row))}</td>
                     {!isBaselineView && <td>{changeText}</td>}
                     <td>
                       {isBaselineView
@@ -275,7 +286,19 @@ export function MetricsPanel({
               })}
               {areaPath !== '' && <path d={areaPath} fill="url(#chart-fill)" />}
               {baselinePoints.length > 0 && <path d={toPath(baselinePoints)} className="chart-line-baseline" />}
-              {resultsPoints.length > 0 && <path d={toPath(resultsPoints)} className="chart-line-scenario" />}
+              {resultsPoints.length > 0 && !sparse && (
+                <path d={toPath(resultsPoints)} className="chart-line-scenario" />
+              )}
+              {sparse &&
+                resultsPoints.map((point) => (
+                  <circle
+                    key={`${point.x},${point.y}`}
+                    cx={point.x}
+                    cy={point.y}
+                    r="3.5"
+                    className="chart-point"
+                  />
+                ))}
               {[0, 1 / 3, 2 / 3, 1].map((fraction) => (
                 <text
                   key={fraction}
