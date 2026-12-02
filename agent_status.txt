@@ -1,9 +1,6 @@
 ﻿Cached lookup formulas   closed
-Conflict gap core        closed
-Conflict handlers        closed
 Exact object mapping     closed
 Full decision model      closed
-Lane change core         closed
 Lane gap acceptance      closed
 Live SUMO integration    closed
 Pedestrian population    closed
@@ -20,8 +17,14 @@ VAP runtime              closed
 Vehicle insertion        closed
 W74 z sampler            closed
 Wire SUMO adapters       closed
+Agent dashboard          idle
+Conflict gap core        idle
+Conflict handlers        idle
 Engine API               idle
 Engine HTTP routes       idle
+Fix FullModel collision  idle
+Fix W74 dispatch         idle
+Lane change core         idle
 Pedestrian runtime       idle
 Project1 calibration     idle
 Project1 calibration 2   idle
