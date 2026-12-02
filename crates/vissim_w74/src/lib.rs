@@ -44,6 +44,7 @@ pub mod state_real;
 pub mod step;
 pub mod sumo_adapters;
 pub mod thresholds;
+pub mod vap;
 pub mod z_sample;
 
 /// Model ids stored in `CDrivingBehavior + 0x30`.
