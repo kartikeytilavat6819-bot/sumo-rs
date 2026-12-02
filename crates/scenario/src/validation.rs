@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::model::{
-    Experiment, RoadEdge, RoadNode, Scenario, ScenarioContext, ScenarioReference, SCHEMA_VERSION,
+    Experiment, RoadEdge, RoadNode, Scenario, ScenarioContext, ScenarioReference,
+    SignalIndication, SignalMovement, SignalPlan, Turn, SCHEMA_VERSION,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,11 +224,22 @@ pub fn validate_scenario(scenario: &Scenario) -> Result<(), ValidationErrors> {
                 }
             }
         }
+        for issue in signal_plan_issues(plan, &path, &edges) {
+            v.errors.push(issue);
+        }
         let cycle = plan.cycle_length_s();
         if !cycle.is_finite() {
             v.error(format!("{path}.phases"), "cycle length must be finite");
-        } else if plan.offset_s >= cycle {
-            v.error(format!("{path}.offset_s"), "must be less than the cycle length");
+        } else {
+            if cycle > MAX_CYCLE_S {
+                v.error(
+                    format!("{path}.phases"),
+                    format!("cycle length must not exceed {MAX_CYCLE_S} s"),
+                );
+            }
+            if plan.offset_s >= cycle {
+                v.error(format!("{path}.offset_s"), "must be less than the cycle length");
+            }
         }
     }
 
@@ -333,6 +345,204 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), ValidationErro
         v.error("candidate", "must differ from the baseline scenario revision");
     }
     v.finish()
+}
+
+/// Longest cycle a fixed-time plan may declare (MVP spec section 5).
+const MAX_CYCLE_S: f64 = 240.0;
+
+/// Headings within this angle are the same travel direction (a straight-through
+/// movement); headings within `180 - this` of each other face each other (opposing
+/// approaches).
+const HEADING_TOLERANCE_DEG: f64 = 30.0;
+
+/// Signal-plan semantics from MVP spec section 5: duplicate greens, green movements that
+/// conflict in one phase, movements the plan never covers, and phase sanity.
+fn signal_plan_issues(
+    plan: &SignalPlan,
+    path: &str,
+    edges: &HashMap<&str, &RoadEdge>,
+) -> Vec<ValidationIssue> {
+    let mut issues = Vec::new();
+    let declares_movements = plan.phases.iter().any(|phase| !phase.movements.is_empty());
+    let mut first_green: HashMap<(&str, &str, Turn), usize> = HashMap::new();
+    let mut green_pairs: HashSet<(&str, &str)> = HashSet::new();
+
+    for (phase_index, phase) in plan.phases.iter().enumerate() {
+        let phase_path = format!("{path}.phases[{phase_index}]");
+        // The model has no phase-level indication, so a phase is "green" only by name: a
+        // movement-less phase whose name says green controls nothing it announces.
+        if declares_movements
+            && phase.movements.is_empty()
+            && phase.name.to_lowercase().contains("green")
+        {
+            issues.push(ValidationIssue {
+                path: format!("{phase_path}.movements"),
+                message: "a green phase must list the movements it controls".into(),
+            });
+        }
+        let greens: Vec<(usize, &SignalMovement)> = phase
+            .movements
+            .iter()
+            .enumerate()
+            .filter(|(_, movement)| movement.indication == SignalIndication::Green)
+            .collect();
+        for (movement_index, movement) in &greens {
+            let key = (
+                movement.from_edge.as_str(),
+                movement.to_edge.as_str(),
+                movement.turn,
+            );
+            match first_green.get(&key) {
+                Some(&earlier) if earlier != phase_index => issues.push(ValidationIssue {
+                    path: format!("{phase_path}.movements[{movement_index}]"),
+                    message: format!("is already green in phases[{earlier}] of this plan"),
+                }),
+                Some(_) => {}
+                None => {
+                    first_green.insert(key, phase_index);
+                }
+            }
+            green_pairs.insert((movement.from_edge.as_str(), movement.to_edge.as_str()));
+        }
+        for (position, (_, movement)) in greens.iter().enumerate() {
+            for (other_index, other) in &greens[position + 1..] {
+                if let Some(message) = green_conflict(edges, movement, other) {
+                    issues.push(ValidationIssue {
+                        path: format!("{phase_path}.movements[{other_index}]"),
+                        message: message.into(),
+                    });
+                }
+            }
+        }
+    }
+
+    // A plan that lists no movements gets its programs from the compiler (the OSM import
+    // emits empty green/clearance phases), so its coverage cannot be judged here.
+    if declares_movements
+        && let Some(pairs) = through_pairs(plan, edges)
+    {
+        let uncovered: Vec<String> = pairs
+            .iter()
+            .filter(|(from, to)| !green_pairs.contains(&(from.as_str(), to.as_str())))
+            .map(|(from, to)| format!("'{from}' -> '{to}'"))
+            .collect();
+        if !uncovered.is_empty() {
+            issues.push(ValidationIssue {
+                path: format!("{path}.phases"),
+                message: format!(
+                    "no phase gives a green indication to the through movement {}",
+                    uncovered.join(", ")
+                ),
+            });
+        }
+    }
+    issues
+}
+
+/// The conservative conflict rule for two movements that are green in one phase.
+///
+/// Only which edges meet the plan's node is known, not lane-level turn permissions, so
+/// anything that shares an approach or an exit is treated as a physical conflict:
+/// - two movements leaving the same approach towards different exits;
+/// - two movements entering the same exit from different approaches;
+/// - two opposing left turns (their approaches face each other).
+///
+/// Straight-through movements on different approaches, and a movement against its
+/// reverse, do not conflict.
+fn green_conflict(
+    edges: &HashMap<&str, &RoadEdge>,
+    movement: &SignalMovement,
+    other: &SignalMovement,
+) -> Option<&'static str> {
+    if movement.from_edge == other.from_edge && movement.to_edge != other.to_edge {
+        return Some("conflicts with another green movement leaving the same approach");
+    }
+    if movement.to_edge == other.to_edge && movement.from_edge != other.from_edge {
+        return Some("conflicts with another green movement entering the same exit");
+    }
+    if movement.turn == Turn::Left && other.turn == Turn::Left {
+        let approach = approach_heading(edges, &movement.from_edge)?;
+        let opposing = approach_heading(edges, &other.from_edge)?;
+        if heading_gap(approach, opposing) >= 180.0 - HEADING_TOLERANCE_DEG {
+            return Some("conflicts with an opposing left turn that is also green");
+        }
+    }
+    None
+}
+
+/// Straight-through movements the network around the plan's node implies: an inbound edge
+/// paired with an outbound edge whose travel headings differ by at most
+/// `HEADING_TOLERANCE_DEG`, without the U-turn back along the approach.
+///
+/// Left and right turns are not inferred: the scenario carries no lane-level turn
+/// permissions, so treating every pair of edges meeting at the node as a movement would
+/// reject normal plans. Returns `None` when the geometry cannot be derived (the node has
+/// no inbound or no outbound edge), so coverage is skipped instead of guessed.
+fn through_pairs(
+    plan: &SignalPlan,
+    edges: &HashMap<&str, &RoadEdge>,
+) -> Option<Vec<(String, String)>> {
+    let mut inbound = Vec::new();
+    let mut outbound = Vec::new();
+    for edge in edges.values() {
+        if edge.to_node == plan.node_id {
+            inbound.push(*edge);
+        }
+        if edge.from_node == plan.node_id {
+            outbound.push(*edge);
+        }
+    }
+    // determinism: HashMap iteration order is not stable, so the reported movements and
+    // their order are fixed by sorting the edges by id.
+    inbound.sort_by(|a, b| a.id.cmp(&b.id));
+    outbound.sort_by(|a, b| a.id.cmp(&b.id));
+    if inbound.is_empty() || outbound.is_empty() {
+        return None;
+    }
+    let mut pairs = Vec::new();
+    for from in &inbound {
+        let Some(approach) = edge_heading(from, true) else {
+            continue;
+        };
+        for to in &outbound {
+            if to.id == from.id || to.to_node == from.from_node {
+                continue;
+            }
+            let Some(exit) = edge_heading(to, false) else {
+                continue;
+            };
+            if heading_gap(approach, exit) <= HEADING_TOLERANCE_DEG {
+                pairs.push((from.id.clone(), to.id.clone()));
+            }
+        }
+    }
+    Some(pairs)
+}
+
+/// Travel heading of the approach into the plan's node, in degrees.
+fn approach_heading(edges: &HashMap<&str, &RoadEdge>, edge_id: &str) -> Option<f64> {
+    edge_heading(edges.get(edge_id)?, true)
+}
+
+/// Travel heading of the edge at its end (the last segment) or its start (the first).
+fn edge_heading(edge: &RoadEdge, at_end: bool) -> Option<f64> {
+    let (from, to) = if at_end {
+        let last = edge.geometry.len().checked_sub(1)?;
+        (edge.geometry.get(last.checked_sub(1)?)?, edge.geometry.get(last)?)
+    } else {
+        (edge.geometry.first()?, edge.geometry.get(1)?)
+    };
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
+        return None;
+    }
+    Some(dy.atan2(dx).to_degrees())
+}
+
+/// Angle between two headings in degrees, in `[0, 180]`.
+fn heading_gap(first: f64, second: f64) -> f64 {
+    let gap = (first - second).abs() % 360.0;
+    if gap > 180.0 { 360.0 - gap } else { gap }
 }
 
 #[derive(Default)]
