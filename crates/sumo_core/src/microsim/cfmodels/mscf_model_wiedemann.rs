@@ -143,8 +143,8 @@ pub struct MSCFModel_Wiedemann {
     pub vissimFullModel: bool,
 }
 
-/// `full_model::Network` adapter: the unported network path (slot-13 codes 0-2)
-/// falls back to SUMO's Wiedemann acceleration.
+/// `sumo_adapters::SumoEnv` adapter: the unported network path (slot-13 codes 0-2)
+/// falls back to SUMO's Wiedemann acceleration. Only longitudinal inputs are sent.
 struct WiedemannNetwork<G: FnMut() -> f64> {
     fallback: G,
 }
@@ -159,7 +159,29 @@ impl<G: FnMut() -> f64> vissim_w74::full_model::Network for WiedemannNetwork<G> 
         _: u64,
         _: u64,
     ) -> vissim_w74::priority_real::GapEval {
-        unreachable!("only Request::Longitudinal is sent through WiedemannNetwork")
+        unreachable!("no priority input is sent through WiedemannNetwork")
+    }
+}
+
+impl<G: FnMut() -> f64> vissim_w74::sumo_adapters::SumoEnv for WiedemannNetwork<G> {
+    fn merging_has_right_of_way(&mut self) -> bool {
+        unreachable!("no conflict input is sent through WiedemannNetwork")
+    }
+    fn merging_yield(&mut self) -> bool {
+        unreachable!("no conflict input is sent through WiedemannNetwork")
+    }
+    fn crossing_state5_case0(&mut self) -> vissim_w74::conflict_handlers::ConflictResult {
+        unreachable!("no conflict input is sent through WiedemannNetwork")
+    }
+    fn crossing_state5_dc90(&mut self) -> bool {
+        unreachable!("no conflict input is sent through WiedemannNetwork")
+    }
+    fn gap_accept_input(
+        &mut self,
+        _: vissim_w74::lane_change::Direction,
+    ) -> Option<vissim_w74::lane_change_gap::GapAcceptInput> {
+        // No lane-change input is sent; `None` skips the gap check anyway.
+        None
     }
 }
 
@@ -305,7 +327,19 @@ impl MSCFModel_Wiedemann {
             }
         }
         if self.vissimFull && !pred.is_null() {
-            if let Some(accel) = self.vissim_full_acceleration(veh, pred, gap2pred, predSpeed) {
+            let fallback = || {
+                let vnext = self.v(veh, predSpeed, gap2pred, pred.get_acceleration());
+                (vnext - veh.get_speed()) / ts()
+            };
+            if let Some(accel) = self.vissim_full_model_acceleration(
+                veh.get_speed(),
+                veh.get_max_speed(),
+                veh.get_position_on_lane(),
+                pred.get_position_on_lane(),
+                gap2pred,
+                predSpeed,
+                fallback,
+            ) {
                 let sumo_speed = self.v(
                     veh,
                     predSpeed,
@@ -359,33 +393,9 @@ impl MSCFModel_Wiedemann {
         )
     }
 
-    /// Run the translated VISSIM W74 step and fall back to SUMO's Wiedemann
-    /// decision for state codes that need the unported network object graph.
-    fn vissim_full_acceleration(
-        &self,
-        veh: Ptr<MSVehicle>,
-        pred: Ptr<MSVehicle>,
-        gap2pred: f64,
-        predSpeed: f64,
-    ) -> Option<f64> {
-        let inputs = self.vissim_step_inputs(
-            veh.get_speed(),
-            veh.get_max_speed(),
-            veh.get_position_on_lane(),
-            pred.get_position_on_lane(),
-            gap2pred,
-            predSpeed,
-        )?;
-        let dt = ts();
-        let fallback = || {
-            let vnext = self.v(veh, predSpeed, gap2pred, pred.get_acceleration());
-            (vnext - veh.get_speed()) / dt
-        };
-        Some(vissim_w74::step::step(inputs, fallback).acceleration)
-    }
-
-    /// Longitudinal acceleration through `vissim_w74::full_model::decide`;
-    /// `None` (caller uses SUMO Wiedemann) when vissimW74 params are missing.
+    /// Longitudinal acceleration through `vissim_w74::sumo_adapters::decide_sumo_step`
+    /// (which dispatches via `full_model::decide`); `None` (caller uses SUMO Wiedemann)
+    /// when vissimW74 params are missing. Unsupported slot-13 codes call `fallback`.
     #[allow(clippy::too_many_arguments)]
     fn vissim_full_model_acceleration(
         &self,
@@ -397,17 +407,18 @@ impl MSCFModel_Wiedemann {
         predSpeed: f64,
         fallback: impl FnMut() -> f64,
     ) -> Option<f64> {
-        use vissim_w74::full_model::{Decision, Request, decide};
-        let inputs =
-            self.vissim_step_inputs(speed, max_speed, pos, pred_pos, gap2pred, predSpeed)?;
-        match decide(Request::Longitudinal(inputs), &mut WiedemannNetwork { fallback }) {
-            Decision::Longitudinal(out) => Some(out.acceleration),
-            _ => None,
-        }
+        let input =
+            self.vissim_sumo_input(speed, max_speed, pos, pred_pos, gap2pred, predSpeed)?;
+        let out = vissim_w74::sumo_adapters::decide_sumo_step(
+            input,
+            &mut WiedemannNetwork { fallback },
+        );
+        Some(out.longitudinal.acceleration)
     }
 
-    /// Map SUMO follower/leader values onto the W74 step inputs.
-    fn vissim_step_inputs(
+    /// Map SUMO follower/leader values onto the adapter input (longitudinal only:
+    /// SUMO's Wiedemann has no lane-change/priority/conflict/signal inputs here).
+    fn vissim_sumo_input(
         &self,
         speed: f64,
         max_speed: f64,
@@ -415,7 +426,9 @@ impl MSCFModel_Wiedemann {
         pred_pos: f64,
         gap2pred: f64,
         predSpeed: f64,
-    ) -> Option<vissim_w74::step::StepInputs<impl Fn(f64) -> f64 + use<>>> {
+    ) -> Option<vissim_w74::sumo_adapters::SumoStepInput<'static, impl Fn(f64) -> f64 + use<>>>
+    {
+        use vissim_w74::sumo_adapters::{SumoLeader, SumoStepInput, SumoVehicle, W74Driver};
         let behavior = self.vissimBehavior.as_ref()?;
         let dt = ts();
         let safe_gap = self.vissim_secure_gap(speed);
@@ -432,27 +445,37 @@ impl MSCFModel_Wiedemann {
             gap2pred,
         ];
 
-        Some(vissim_w74::step::StepInputs {
-            behavior_flag: true,
-            vehicle_params: (behavior.ax, behavior.const_term),
-            state,
-            value_callback: move |_| safe_gap,
-            callback_context: 0.0,
-            subject: vissim_w74::acceleration_builder::SubjectVehicle {
-                route_coord: pos,
-                min_acceleration: -self.myEmergencyDecel,
-                direction_flag: 0,
+        Some(SumoStepInput {
+            vehicle: SumoVehicle {
+                pos,
+                // W74 min_acceleration = -emergency decel (kept from the direct path).
+                decel: self.myEmergencyDecel,
+                emergency_decel: self.myEmergencyDecel,
+                accel: self.myAccel,
+                // only read by lane-change inputs, which are not sent
+                lane_index: 0,
             },
-            other: vissim_w74::acceleration_builder::OtherVehicle {
-                vehicle_type: 1,
-                route_coord: pred_pos,
+            leader: SumoLeader {
+                pos: pred_pos,
                 speed: predSpeed,
+                vehicle_type: 1,
+            },
+            driver: W74Driver {
+                behavior_flag: true,
+                vehicle_params: (behavior.ax, behavior.const_term),
+                state,
+                value_callback: move |_| safe_gap,
+                callback_context: 0.0,
+                direction_flag: 0,
+                zs: 1.0,
+                recovery_flag: false,
             },
             speed_limit: max_speed,
-            zs: 1.0,
-            recovery_flag: false,
-            emergency_decel: self.myEmergencyDecel,
-            max_accel: self.myAccel,
+            lane_change: None,
+            priority: None,
+            conflict: None,
+            signal: None,
+            sim_time: 0.0,
         })
     }
 
@@ -1000,12 +1023,52 @@ mod vissim_w74_tests {
     fn vissim_full_model_matches_step() {
         let m = full_model_vtype(true, true);
         let (s, ms, p, pp, g, ps) = (10.0, 13.9, 50.0, 80.0, 25.0, 8.0);
-        let direct =
-            vissim_w74::step::step(m.vissim_step_inputs(s, ms, p, pp, g, ps).unwrap(), || -1.25);
+        let i = m.vissim_sumo_input(s, ms, p, pp, g, ps).unwrap();
+        let direct = vissim_w74::step::step(
+            vissim_w74::sumo_adapters::step_inputs(&i.vehicle, &i.leader, i.driver, i.speed_limit),
+            || -1.25,
+        );
         let got = m
             .vissim_full_model_acceleration(s, ms, p, pp, g, ps, || -1.25)
             .unwrap();
         assert_eq!(got, direct.acceleration);
+    }
+
+    #[test]
+    fn vissim_full_model_matches_full_model_decide() {
+        use vissim_w74::full_model::{Decision, Request, decide};
+        let m = full_model_vtype(true, true);
+        let (s, ms, p, pp, g, ps) = (10.0, 13.9, 50.0, 80.0, 25.0, 8.0);
+        let i = m.vissim_sumo_input(s, ms, p, pp, g, ps).unwrap();
+        let inputs =
+            vissim_w74::sumo_adapters::step_inputs(&i.vehicle, &i.leader, i.driver, i.speed_limit);
+        let Decision::Longitudinal(out) = decide(
+            Request::Longitudinal(inputs),
+            &mut WiedemannNetwork { fallback: || -1.25 },
+        ) else {
+            panic!("expected longitudinal decision")
+        };
+        assert_eq!(
+            m.vissim_full_model_acceleration(s, ms, p, pp, g, ps, || -1.25),
+            Some(out.acceleration)
+        );
+    }
+
+    #[test]
+    fn vissim_sumo_input_keeps_direct_step_mapping() {
+        let m = full_model_vtype(true, true);
+        let i = m.vissim_sumo_input(10.0, 13.9, 50.0, 80.0, 25.0, 8.0).unwrap();
+        let si = vissim_w74::sumo_adapters::step_inputs(&i.vehicle, &i.leader, i.driver, i.speed_limit);
+        // Same W74 fields the removed direct path built.
+        assert_eq!(si.subject.min_acceleration, -m.myEmergencyDecel);
+        assert_eq!((si.subject.route_coord, si.other.route_coord), (50.0, 80.0));
+        assert_eq!((si.other.speed, si.other.vehicle_type), (8.0, 1));
+        assert_eq!((si.speed_limit, si.max_accel), (13.9, m.myAccel));
+        assert_eq!(si.state[6], 25.0);
+        assert_eq!((si.state[1], si.state[5]), (2.0, 8.0));
+        assert!(si.behavior_flag && !si.recovery_flag);
+        assert!(i.lane_change.is_none() && i.priority.is_none());
+        assert!(i.conflict.is_none() && i.signal.is_none());
     }
 
     #[test]
