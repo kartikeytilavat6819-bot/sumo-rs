@@ -160,11 +160,7 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      lastWidth = width;
-      lastHeight = height;
     };
-    let lastWidth = 0;
-    let lastHeight = 0;
     const applyQuality = () => {
       const level = governor.current;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, level.maxPixelRatio));
@@ -209,8 +205,6 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
     let animationFrame = 0;
     const animate = (now: number) => {
       animationFrame = requestAnimationFrame(animate);
-      // Self-heal a missed ResizeObserver event (the card changes height when a run starts).
-      if (mount.clientWidth !== lastWidth || mount.clientHeight !== lastHeight) resize();
       const frameMs = now - lastTime;
       lastTime = now;
       if (governor.sample(frameMs)) applyQuality();

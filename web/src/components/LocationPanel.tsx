@@ -249,12 +249,25 @@ export function LocationPanel({ bridgeUrl, onLoad, fetchImpl = fetch }: Location
 
 /** "<scenario name> · OpenStreetMap (ODbL)" plus the bridge's note, shown under the run status. */
 export function ScenarioSourceLine({ name, source }: { name: string; source: ScenarioSource }) {
+  const clauses = (source.note ?? '')
+    .split(/;\s*/)
+    .map((clause) => clause.replace(/\.$/, '').trim())
+    .filter(Boolean);
   return (
     <>
       <p className="fine-print">
         {name} · <a href={source.url} target="_blank" rel="noreferrer">OpenStreetMap (ODbL)</a>
+        {clauses.length > 0 && (
+          <details className="source-note">
+            <summary>Source and assumptions</summary>
+            <ul>
+              {clauses.map((clause) => (
+                <li key={clause}>{clause}</li>
+              ))}
+            </ul>
+          </details>
+        )}
       </p>
-      {source.note && <p className="fine-print">{source.note}</p>}
     </>
   );
 }

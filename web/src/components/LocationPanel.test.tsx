@@ -110,6 +110,7 @@ describe('location in the workspace', () => {
     );
     expect(markup).toContain('Beacon St · <a href="https://www.openstreetmap.org/node/1"');
     expect(markup).toContain('OpenStreetMap (ODbL)');
-    expect(markup).toContain('Lane counts from OSM lanes tags.');
+    expect(markup).toContain('Source and assumptions');
+    expect(markup).toContain('Lane counts from OSM lanes tags');
   });
 });
