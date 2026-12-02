@@ -6,5 +6,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    // App.test.tsx reads styles.css?raw to check the contrast and type floor.
+    css: { include: [/styles.css/] },
   },
 });
