@@ -138,6 +138,29 @@ pub struct MSCFModel_Wiedemann {
     pub vissimBehavior: Option<vissim_w74::FollowingBehavior>,
     /// Use the translated VISSIM acceleration step (experimental).
     pub vissimFull: bool,
+    /// Use the composed `vissim_w74::full_model::decide` path for longitudinal
+    /// acceleration (experimental, needs vissimW74).
+    pub vissimFullModel: bool,
+}
+
+/// `full_model::Network` adapter: the unported network path (slot-13 codes 0-2)
+/// falls back to SUMO's Wiedemann acceleration.
+struct WiedemannNetwork<G: FnMut() -> f64> {
+    fallback: G,
+}
+
+impl<G: FnMut() -> f64> vissim_w74::full_model::Network for WiedemannNetwork<G> {
+    fn longitudinal_fallback(&mut self) -> f64 {
+        (self.fallback)()
+    }
+    fn evaluate_gap(
+        &mut self,
+        _: &vissim_w74::priority_real::ConflictMarker,
+        _: u64,
+        _: u64,
+    ) -> vissim_w74::priority_real::GapEval {
+        unreachable!("only Request::Longitudinal is sent through WiedemannNetwork")
+    }
 }
 
 /// Virtual table of MSCFModel_Wiedemann: its overrides on top of the MSCFModel table
@@ -201,6 +224,9 @@ impl MSCFModel_Wiedemann {
         let vissimFull =
             utils::common::string_utils::to_bool(&p.get_parameter("vissimW74Full", "false"))
                 .unwrap_or_else(|e| panic!("{}", e));
+        let vissimFullModel =
+            utils::common::string_utils::to_bool(&p.get_parameter("vissimW74FullModel", "false"))
+                .unwrap_or_else(|e| panic!("{}", e));
         let mut this = MSCFModel_Wiedemann {
             base,
             mySecurity,
@@ -211,6 +237,7 @@ impl MSCFModel_Wiedemann {
             myMaxApproachingDecel,
             vissimBehavior,
             vissimFull,
+            vissimFullModel,
         };
         this.base.vt = &WIEDEMANN_VT;
         this
@@ -260,6 +287,23 @@ impl MSCFModel_Wiedemann {
         pred: Ptr<MSVehicle>,
         usage: MSCFModel_CalcReason,
     ) -> f64 {
+        if self.vissimFullModel && !pred.is_null() {
+            let fallback = || {
+                let vnext = self.v(veh, predSpeed, gap2pred, pred.get_acceleration());
+                (vnext - veh.get_speed()) / ts()
+            };
+            if let Some(accel) = self.vissim_full_model_acceleration(
+                veh.get_speed(),
+                veh.get_max_speed(),
+                veh.get_position_on_lane(),
+                pred.get_position_on_lane(),
+                gap2pred,
+                predSpeed,
+                fallback,
+            ) {
+                return max2(0., veh.get_speed() + accel * ts());
+            }
+        }
         if self.vissimFull && !pred.is_null() {
             if let Some(accel) = self.vissim_full_acceleration(veh, pred, gap2pred, predSpeed) {
                 let sumo_speed = self.v(
@@ -324,15 +368,63 @@ impl MSCFModel_Wiedemann {
         gap2pred: f64,
         predSpeed: f64,
     ) -> Option<f64> {
+        let inputs = self.vissim_step_inputs(
+            veh.get_speed(),
+            veh.get_max_speed(),
+            veh.get_position_on_lane(),
+            pred.get_position_on_lane(),
+            gap2pred,
+            predSpeed,
+        )?;
+        let dt = ts();
+        let fallback = || {
+            let vnext = self.v(veh, predSpeed, gap2pred, pred.get_acceleration());
+            (vnext - veh.get_speed()) / dt
+        };
+        Some(vissim_w74::step::step(inputs, fallback).acceleration)
+    }
+
+    /// Longitudinal acceleration through `vissim_w74::full_model::decide`;
+    /// `None` (caller uses SUMO Wiedemann) when vissimW74 params are missing.
+    #[allow(clippy::too_many_arguments)]
+    fn vissim_full_model_acceleration(
+        &self,
+        speed: f64,
+        max_speed: f64,
+        pos: f64,
+        pred_pos: f64,
+        gap2pred: f64,
+        predSpeed: f64,
+        fallback: impl FnMut() -> f64,
+    ) -> Option<f64> {
+        use vissim_w74::full_model::{Decision, Request, decide};
+        let inputs =
+            self.vissim_step_inputs(speed, max_speed, pos, pred_pos, gap2pred, predSpeed)?;
+        match decide(Request::Longitudinal(inputs), &mut WiedemannNetwork { fallback }) {
+            Decision::Longitudinal(out) => Some(out.acceleration),
+            _ => None,
+        }
+    }
+
+    /// Map SUMO follower/leader values onto the W74 step inputs.
+    fn vissim_step_inputs(
+        &self,
+        speed: f64,
+        max_speed: f64,
+        pos: f64,
+        pred_pos: f64,
+        gap2pred: f64,
+        predSpeed: f64,
+    ) -> Option<vissim_w74::step::StepInputs<impl Fn(f64) -> f64 + use<>>> {
         let behavior = self.vissimBehavior.as_ref()?;
         let dt = ts();
-        let safe_gap = self.vissim_secure_gap(veh.get_speed());
+        let safe_gap = self.vissim_secure_gap(speed);
 
         // shortcut: SUMO-to-VISSIM state mapping is approximate; the exact
         // VISSIM state iterator and edge objects are not ported yet.
         let state = [
             gap2pred + self.myType.get_length(),
-            veh.get_speed() - predSpeed,
+            speed - predSpeed,
             safe_gap,
             if dt > 0. { dt } else { 1.0 },
             0.0,
@@ -340,34 +432,28 @@ impl MSCFModel_Wiedemann {
             gap2pred,
         ];
 
-        let inputs = vissim_w74::step::StepInputs {
+        Some(vissim_w74::step::StepInputs {
             behavior_flag: true,
             vehicle_params: (behavior.ax, behavior.const_term),
             state,
-            value_callback: |_| safe_gap,
+            value_callback: move |_| safe_gap,
             callback_context: 0.0,
             subject: vissim_w74::acceleration_builder::SubjectVehicle {
-                route_coord: veh.get_position_on_lane(),
+                route_coord: pos,
                 min_acceleration: -self.myEmergencyDecel,
                 direction_flag: 0,
             },
             other: vissim_w74::acceleration_builder::OtherVehicle {
                 vehicle_type: 1,
-                route_coord: pred.get_position_on_lane(),
+                route_coord: pred_pos,
                 speed: predSpeed,
             },
-            speed_limit: veh.get_max_speed(),
+            speed_limit: max_speed,
             zs: 1.0,
             recovery_flag: false,
             emergency_decel: self.myEmergencyDecel,
             max_accel: self.myAccel,
-        };
-
-        let fallback = || {
-            let vnext = self.v(veh, predSpeed, gap2pred, pred.get_acceleration());
-            (vnext - veh.get_speed()) / dt
-        };
-        Some(vissim_w74::step::step(inputs, fallback).acceleration)
+        })
     }
 
     /// C++: `double MSCFModel_Wiedemann::stopSpeed(const MSVehicle *const, const double, double, double, const CalcReason) const` [const, virtual]
@@ -885,6 +971,65 @@ mod vissim_w74_tests {
         );
         let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
         assert!(!MSCFModel_Wiedemann::new(vtype).vissimFull);
+    }
+
+    fn full_model_vtype(full_model: bool, w74: bool) -> MSCFModel_Wiedemann {
+        let mut vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        if w74 {
+            vtp.set_parameter("vissimW74", "true");
+        }
+        if full_model {
+            vtp.set_parameter("vissimW74FullModel", "true");
+        }
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        MSCFModel_Wiedemann::new(vtype)
+    }
+
+    #[test]
+    fn vissim_full_model_flag_is_opt_in() {
+        let m = full_model_vtype(true, true);
+        assert!(m.vissimFullModel);
+        assert!(!m.vissimFull);
+        assert!(!full_model_vtype(false, true).vissimFullModel);
+    }
+
+    #[test]
+    fn vissim_full_model_matches_step() {
+        let m = full_model_vtype(true, true);
+        let (s, ms, p, pp, g, ps) = (10.0, 13.9, 50.0, 80.0, 25.0, 8.0);
+        let direct =
+            vissim_w74::step::step(m.vissim_step_inputs(s, ms, p, pp, g, ps).unwrap(), || -1.25);
+        let got = m
+            .vissim_full_model_acceleration(s, ms, p, pp, g, ps, || -1.25)
+            .unwrap();
+        assert_eq!(got, direct.acceleration);
+    }
+
+    #[test]
+    fn vissim_full_model_falls_back_without_w74_params() {
+        // vissimW74FullModel without vissimW74: no behavior params, caller uses SUMO Wiedemann.
+        let m = full_model_vtype(true, false);
+        assert!(m.vissimBehavior.is_none());
+        assert_eq!(
+            m.vissim_full_model_acceleration(10.0, 13.9, 50.0, 80.0, 25.0, 8.0, || 0.0),
+            None
+        );
+    }
+
+    #[test]
+    fn vissim_full_model_unsupported_uses_sumo_fallback() {
+        // speed_limit 1.0 selects slot-13's unsupported path (see step.rs tests).
+        let m = full_model_vtype(true, true);
+        let mut calls = 0;
+        let got = m.vissim_full_model_acceleration(10.0, 1.0, 50.0, 80.0, 25.0, 8.0, || {
+            calls += 1;
+            -0.5
+        });
+        assert_eq!(got, Some(-0.5));
+        assert_eq!(calls, 1);
     }
 
     #[test]

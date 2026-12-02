@@ -26,6 +26,8 @@ pub mod full_model;
 pub mod gap_real;
 pub mod lane_change;
 pub mod lane_change_gap;
+pub mod pedestrian;
+pub mod pedestrian_population;
 pub mod platoon;
 pub mod priority_real;
 pub mod rng;
