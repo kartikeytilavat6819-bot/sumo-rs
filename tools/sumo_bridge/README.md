@@ -7,7 +7,9 @@ browser-controllable simulation:
 2. starts `sumo` (Rust port binary) with a TraCI server,
 3. streams one Snapshot v1 message per simulation step over WebSocket,
 4. accepts validated `play` / `pause` / `step` / `signal` commands,
-5. serves source-linked standards results for the active scenario at `/standards`.
+5. serves source-linked standards results for the active scenario at `/standards`,
+6. rebuilds and restarts on an edited scenario (`POST /run`) so the browser can
+   edit, rerun and compare without restarting the sidecar.
 
 `sumo_core` is untouched: everything happens through the existing TraCI server
 (`--remote-port`) and the existing netconvert/sumo executables.
@@ -53,8 +55,8 @@ Options:
 | `--speed` | simulated seconds per wall-clock second while playing (default 1.0) |
 | `--host`, `--port` | listener (default `127.0.0.1:8765`) |
 
-One process owns one run. Several browsers may connect; they share the run and
-its state, so `pause` from one affects all of them.
+One process owns one run at a time; `POST /run` replaces it. Several browsers may
+connect; they share the run and its state, so `pause` from one affects all of them.
 
 ## Protocol
 
@@ -90,6 +92,28 @@ visible in the following snapshot.
 `finished`, `error`), `simTimeMs`, the run window, `speed`, a terminal `error` string,
 and the run identity a results view needs: `seed` and `scenarioHash` (the SHA-256 of
 the canonical scenario JSON, `null` when `--net-file` was used instead of `--scenario`).
+
+## Run/edit loop endpoints
+
+```bash
+GET  /scenario   # {"scenario": {...}, "scenarioHash": "..."}: the active document, for editing
+POST /run        # body: {"scenario": {...}} or a bare scenario document
+```
+
+`POST /run` validates the document, compiles it into
+`<out-dir>/rev-<revision>-<hash12>/` (one directory per revision and content, so runs
+never overwrite each other), and only then swaps runs: every connected browser gets
+the new `scene` frame and a `loading` status carrying the new `scenarioHash`, the old
+sumo is stopped, and the new one starts playing. Output a replaced run still
+publishes while shutting down is dropped. If validation or the compile fails, the
+old run keeps going untouched. The reply is `{"scenarioHash", "revision", "status"}`.
+
+Failures: `bad_json` (400), `invalid_scenario` (400, with `issues: [{path, message}]`
+in P10 `ValidationIssue` form: non-positive widths, speeds, counts or intervals,
+unknown node/edge references, ids that are not `[A-Za-z0-9_.:-]+`, a bad run window
+or seed), `run_in_progress` (409, a rebuild is already running), `compile_failed`
+(422, netconvert's message), `compile_unavailable` (503, no `--netconvert`),
+`run_failed` (500).
 
 ## Standards endpoint
 
@@ -133,9 +157,12 @@ read it.
 runs netconvert. Compiled:
 
 - nodes and their positions (`x`, `y`, optional `z`);
-- edges: from/to, lane count, per-lane width, speed limit;
+- edges: from/to, lane count, per-lane width, speed limit; lane `use` `bus` and
+  `bicycle` become `allow="bus"` / `allow="bicycle"`;
 - demand flows as `<flow from to number begin end>` with one `vType` per
-  `vehicle_type`; sumo routes them at insertion (`VEHPARS_FORCE_REROUTE`);
+  `vehicle_type`, written in departure order (sumo drops an entry that departs
+  before the previous one, which silently removed the sample's bus flow); sumo
+  routes them at insertion (`VEHPARS_FORCE_REROUTE`);
 - a node named by a signal plan becomes `type="traffic_light"`, so netconvert
   builds a program for it.
 
@@ -145,8 +172,8 @@ Not compiled, and why:
   to SUMO link indices is the unbuilt scenario→SUMO compiler (MVP spec G5).
   netconvert's generated program is the baseline; runtime control uses
   `setRedYellowGreenState`.
-- **lane `use` and `direction`** — needs `allow`/`disallow` and bidirectional
-  edge modelling, which changes lane topology beyond the MVP.
+- **lane `direction`** and `parking` use — needs bidirectional edge modelling,
+  which changes lane topology beyond the MVP.
 - **transit stops/lines, median, sidewalk, curb** — no SUMO counterpart yet.
 
 ## Tests
@@ -155,11 +182,12 @@ Not compiled, and why:
 python -m unittest discover -s tools/sumo_bridge/tests
 ```
 
-46 tests, stdlib `unittest` only. They cover the generated XML, the canonical
+65 tests, stdlib `unittest` (+ tornado's test case) only. They cover the generated XML, the canonical
 scenario hash, the TraCI wire framing and value decoding, the snapshot contract,
 the status payload (including `seed` and `scenarioHash`), every command
-rejection, and the `/standards` endpoint (report passthrough, failure codes,
-HTTP contract).
+rejection, the `/standards` endpoint (report passthrough, failure codes,
+HTTP contract), scenario validation, and `/scenario` + `/run` (rebuild, session
+swap, dropped output of the replaced run, every failure code).
 
 The end-to-end test (compile the sample, run sumo, step, assert vehicles and a
 signal state) is skipped unless binaries are provided:
@@ -174,7 +202,9 @@ state and 35 vehicles per step from the bundled sample.
 
 ## Limits
 
-- One run per process; a new run means a new process.
+- One run at a time; `POST /run` stops the current one. There is no cancel yet.
+- A rebuilt run starts playing at once at `--speed`; the bridge's own first run
+  (from `--scenario`) waits paused until a client plays it or POSTs `/run`.
 - `--speed` pacing uses wall-clock sleeps; a slow machine simply steps slower.
 - Newly departed vehicles appear from the step after they are first seen
   (discovery is a per-step id-list query, not a full-net context subscription).

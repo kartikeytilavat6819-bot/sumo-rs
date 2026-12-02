@@ -1,17 +1,18 @@
 """Compile a P10 scenario document into netconvert/sumo input files.
 
-Compiled today: nodes, edges (lane count, per-lane width, speed limit), demand
-flows and the traffic-light nodes named by a signal plan (so netconvert builds a
-program for them).
+Compiled today: nodes, edges (lane count, per-lane width, speed limit, bus and
+bicycle lanes as `allow`), demand flows and the traffic-light nodes named by a
+signal plan (so netconvert builds a program for them).
 
 Not compiled (documented in README.md): signal phase timings and movements, lane
-`use`/`direction`, transit stops and lines.  Signals are controlled at runtime
+`direction`, transit stops and lines.  Signals are controlled at runtime
 over TraCI; the rest has no SUMO counterpart until the scenario->SUMO compiler
 maps it (MVP spec gap G5).
 """
 import hashlib
 import json
 import os
+import re
 import subprocess
 
 VTYPES = {
@@ -22,6 +23,10 @@ VTYPES = {
 }
 
 
+#: Lane `use` -> SUMO lane `allow`; general/parking lanes keep netconvert's default.
+LANE_ALLOW = {"bus": "bus", "bicycle": "bicycle"}
+
+
 class CompileError(RuntimeError):
     """The scenario cannot be compiled or a tool exited with an error."""
 
@@ -30,6 +35,138 @@ def num(value):
     """Stable, short number text for SUMO XML (no trailing `.0`, no exponent)."""
     text = ("%.6f" % float(value)).rstrip("0").rstrip(".")
     return text if text not in ("", "-0") else "0"
+
+
+#: Ids are written into XML attributes unescaped, so a browser-supplied id must be plain.
+ID_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]+$")
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def validate_scenario(document):
+    """Return P10-style issues (`{"path", "message"}`) that stop a compile; [] when it is usable.
+
+    This guards the browser->bridge boundary: anything that would produce bad
+    XML, a netconvert failure or a run with no defined window is rejected here.
+    """
+    issues = []
+
+    def issue(path, message):
+        issues.append({"path": path, "message": message})
+
+    def check_id(path, value):
+        if not isinstance(value, str) or not ID_PATTERN.match(value):
+            issue(path, "must be a non-empty id of letters, digits, '_', '.', ':' or '-'")
+            return False
+        return True
+
+    def positive(path, value):
+        if not _is_number(value) or value <= 0:
+            issue(path, "must be a positive number")
+
+    if not isinstance(document, dict):
+        return [{"path": "", "message": "scenario must be a JSON object"}]
+    if document.get("schema_version") != 1:
+        issue("schema_version", "must be 1")
+    revision = document.get("revision")
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+        issue("revision", "must be an integer >= 1")
+
+    road = document.get("road")
+    nodes = road.get("nodes") if isinstance(road, dict) else None
+    edges = road.get("edges") if isinstance(road, dict) else None
+    node_ids = set()
+    if not isinstance(nodes, list) or not nodes:
+        issue("road.nodes", "must be a non-empty list")
+        nodes = []
+    for index, node in enumerate(nodes):
+        path = "road.nodes[%d]" % index
+        if not isinstance(node, dict):
+            issue(path, "must be an object")
+            continue
+        if check_id(path + ".id", node.get("id")):
+            node_ids.add(node["id"])
+        position = node.get("position")
+        if not isinstance(position, dict) or not all(
+                _is_number(position.get(axis)) for axis in ("x", "y")):
+            issue(path + ".position", "needs numeric x and y")
+        elif "z" in position and position["z"] is not None and not _is_number(position["z"]):
+            issue(path + ".position.z", "must be a number")
+    edge_ids = set()
+    if not isinstance(edges, list) or not edges:
+        issue("road.edges", "must be a non-empty list")
+        edges = []
+    for index, edge in enumerate(edges):
+        path = "road.edges[%d]" % index
+        if not isinstance(edge, dict):
+            issue(path, "must be an object")
+            continue
+        if check_id(path + ".id", edge.get("id")):
+            edge_ids.add(edge["id"])
+        for end in ("from_node", "to_node"):
+            if edge.get(end) not in node_ids:
+                issue(path + "." + end, "must name a node in road.nodes")
+        positive(path + ".speed_limit_mps", edge.get("speed_limit_mps"))
+        lanes = edge.get("lanes")
+        if not isinstance(lanes, list) or not lanes:
+            issue(path + ".lanes", "must be a non-empty list")
+            continue
+        for lane_index, lane in enumerate(lanes):
+            lane_path = "%s.lanes[%d]" % (path, lane_index)
+            if not isinstance(lane, dict):
+                issue(lane_path, "must be an object")
+                continue
+            positive(lane_path + ".width_m", lane.get("width_m"))
+
+    demand = document.get("demand")
+    flows = demand.get("flows") if isinstance(demand, dict) else None
+    if not isinstance(flows, list):
+        issue("demand.flows", "must be a list")
+        flows = []
+    for index, flow in enumerate(flows):
+        path = "demand.flows[%d]" % index
+        if not isinstance(flow, dict):
+            issue(path, "must be an object")
+            continue
+        check_id(path + ".id", flow.get("id"))
+        for end in ("origin_edge", "destination_edge"):
+            if flow.get(end) not in edge_ids:
+                issue(path + "." + end, "must name an edge in road.edges")
+        if flow.get("vehicle_type") not in VTYPES:
+            issue(path + ".vehicle_type", "must be one of %s" % ", ".join(sorted(VTYPES)))
+        count = flow.get("count")
+        if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+            issue(path + ".count", "must be a positive integer")
+        positive(path + ".interval_s", flow.get("interval_s"))
+        start = flow.get("start_s")
+        if not _is_number(start) or start < 0:
+            issue(path + ".start_s", "must be a number >= 0")
+
+    signals = document.get("signals")
+    plans = signals.get("plans") if isinstance(signals, dict) else None
+    if not isinstance(plans, list):
+        issue("signals.plans", "must be a list")
+        plans = []
+    for index, plan in enumerate(plans):
+        if not isinstance(plan, dict) or plan.get("node_id") not in node_ids:
+            issue("signals.plans[%d].node_id" % index, "must name a node in road.nodes")
+
+    simulation = document.get("simulation")
+    if not isinstance(simulation, dict):
+        issue("simulation", "must be an object")
+    else:
+        begin, end = simulation.get("begin_s"), simulation.get("end_s")
+        if not _is_number(begin) or begin < 0:
+            issue("simulation.begin_s", "must be a number >= 0")
+        elif not _is_number(end) or end <= begin:
+            issue("simulation.end_s", "must be a number after begin_s")
+        positive("simulation.step_s", simulation.get("step_s"))
+        seed = simulation.get("random_seed")
+        if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
+            issue("simulation.random_seed", "must be an integer >= 0")
+    return issues
 
 
 def load_scenario(path):
@@ -85,7 +222,9 @@ def edges_xml(scenario):
                num(edge["speed_limit_mps"]))
         )
         for index, lane in enumerate(lanes):
-            lines.append('    <lane index="%d" width="%s"/>' % (index, num(lane["width_m"])))
+            allow = LANE_ALLOW.get(lane.get("use"))
+            lines.append('    <lane index="%d" width="%s"%s/>'
+                         % (index, num(lane["width_m"]), ' allow="%s"' % allow if allow else ""))
         lines.append("  </edge>")
     lines.append("</edges>")
     return "\n".join(lines) + "\n"
@@ -95,7 +234,10 @@ def routes_xml(scenario):
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<routes>"]
     for name, extra in VTYPES.items():
         lines.append('  <vType id="%s" vClass="%s"%s/>' % (name, name, extra))
-    for flow in scenario["demand"]["flows"]:
+    # sumo ignores a route-file entry that departs before the previous one
+    # ("Route file should be sorted by departure time"), so emit by start time.
+    # determinism: sorted() is stable, so equal start times keep authored order.
+    for flow in sorted(scenario["demand"]["flows"], key=lambda flow: float(flow["start_s"])):
         count = int(flow["count"])
         if count <= 0:
             continue

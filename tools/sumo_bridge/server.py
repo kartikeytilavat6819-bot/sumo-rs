@@ -4,6 +4,8 @@ Endpoints
   /ws         WebSocket: Snapshot v1 messages plus validated commands
   /standards  GET: standards report for the active scenario
               POST {"scenario": {...}} or a bare scenario: evaluate that one
+  /scenario   GET: the active scenario document
+  /run        POST {"scenario": {...}}: validate, compile and start a new run
   /health     JSON status, for readiness probes
   /           plain-text pointer to the README
 
@@ -23,30 +25,102 @@ import tornado.web
 import tornado.websocket
 
 import standards
-from scenario import CompileError, compile_scenario, load_scenario, scenario_hash
+from scenario import (CompileError, compile_scenario, load_scenario, scenario_hash,
+                      validate_scenario)
 from session import CommandError, SNAPSHOT_SCHEMA_VERSION, Session
+
+
+class RunError(Exception):
+    """A rejected run request; `issues` carries P10 `path`/`message` pairs."""
+
+    def __init__(self, code, message, issues=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.issues = issues or []
 
 
 class Bridge:
     """The session plus its connected browsers."""
 
     def __init__(self, loop, net_file, route_file, sumo_bin, begin, end, step, seed, speed,
-                 scenario=None, standards_bin=None, scenario_hash=None):
+                 scenario=None, standards_bin=None, scenario_hash=None, netconvert_bin=None,
+                 out_root=None):
         self.loop = loop
         self.sockets = set()
         self.scenario = scenario
         self.standards_bin = standards_bin
+        self.sumo_bin = sumo_bin
+        self.speed = speed
+        self.netconvert_bin = netconvert_bin
+        self.out_root = out_root
         self.net_file = net_file
-        self.session = Session(net_file, route_file, sumo_bin, begin, end, step, seed,
-                               on_snapshot=self.on_snapshot, on_status=self.on_status,
-                               speed=speed, host="127.0.0.1", scenario_hash=scenario_hash)
+        self.generation = 0
+        self.rebuilding = False
+        self.session = self._new_session(net_file, route_file, begin, end, step, seed,
+                                         scenario_hash)
+
+    def _new_session(self, net_file, route_file, begin, end, step, seed, digest):
+        generation = self.generation
+        return Session(net_file, route_file, self.sumo_bin, begin, end, step, seed,
+                       on_snapshot=lambda payload: self.emit(generation, payload),
+                       on_status=lambda payload: self.emit(generation, payload),
+                       speed=self.speed, host="127.0.0.1", scenario_hash=digest)
 
     # Called from the session thread; hop onto the IOLoop before touching sockets.
-    def on_snapshot(self, snapshot):
-        self.loop.add_callback(self.broadcast, snapshot)
+    # A replaced session may still publish while it shuts down: drop its output.
+    def emit(self, generation, payload):
+        self.loop.add_callback(self._broadcast_if_current, generation, payload)
 
-    def on_status(self, status):
-        self.loop.add_callback(self.broadcast, status)
+    def _broadcast_if_current(self, generation, payload):
+        if generation == self.generation:
+            self.broadcast(payload)
+
+    def scene_message(self):
+        with open(self.net_file, "r", encoding="utf-8") as handle:
+            return {"type": "scene", "schemaVersion": 1, "netXml": handle.read()}
+
+    def compile_run(self, document):
+        """Validate and compile a run request. Thread-safe: touches no session state."""
+        issues = validate_scenario(document)
+        if issues:
+            raise RunError("invalid_scenario", "the scenario has %d problem(s)" % len(issues),
+                           issues)
+        if not self.netconvert_bin:
+            raise RunError("compile_unavailable",
+                           "the bridge has no netconvert binary (--netconvert)")
+        digest = scenario_hash(document)
+        if self.out_root is None:
+            self.out_root = tempfile.mkdtemp(prefix="sumo-bridge-runs-")
+        # Versioned: one directory per (revision, content), so runs never overwrite each other.
+        out_dir = os.path.join(self.out_root,"rev-%d-%s" % (document["revision"], digest[:12]))
+        try:
+            files = compile_scenario(document, self.netconvert_bin, out_dir)
+        except (CompileError, OSError) as error:
+            raise RunError("compile_failed", str(error))
+        return files, digest
+
+    def swap_session(self, document, files, digest):
+        """On the IOLoop: make the compiled run current and tell every browser.
+
+        Returns the replaced session; the caller stops it off the loop thread.
+        """
+        simulation = document["simulation"]
+        old = self.session
+        self.generation += 1
+        self.session = self._new_session(
+            files["net"], files["routes"], simulation["begin_s"], simulation["end_s"],
+            simulation["step_s"], simulation["random_seed"], digest)
+        self.scenario = document
+        self.net_file = files["net"]
+        self.broadcast(self.scene_message())
+        self.broadcast(self.session.status())
+        return old
+
+    def start_current(self):
+        self.session.start(free_port())
+        # A requested run streams at once: the browser asked for it.
+        self.session.play()
 
     def broadcast(self, payload):
         for socket_handler in list(self.sockets):
@@ -111,12 +185,7 @@ class SnapshotSocket(tornado.websocket.WebSocketHandler):
     def open(self):
         self.bridge.sockets.add(self)
         try:
-            with open(self.bridge.net_file, "r", encoding="utf-8") as handle:
-                self.write_message(json.dumps({
-                    "type": "scene",
-                    "schemaVersion": 1,
-                    "netXml": handle.read(),
-                }))
+            self.write_message(json.dumps(self.bridge.scene_message()))
             self.write_message(json.dumps(self.bridge.session.status()))
             snapshot = self.bridge.session.snapshot()
             if snapshot is not None:
@@ -152,7 +221,94 @@ class HealthHandler(tornado.web.RequestHandler):
         self.write(json.dumps(self.bridge.session.status()))
 
 
-class StandardsHandler(tornado.web.RequestHandler):
+class JsonHandler(tornado.web.RequestHandler):
+    """JSON replies with CORS for the Vite dev server or a file:// page."""
+
+    def initialize(self, bridge):
+        self.bridge = bridge
+
+    def set_cors_headers(self):
+        # The browser may be a Vite dev server on another loopback port, or a
+        # file:// page; the bridge binds to loopback and holds no secrets.
+        self.set_header("Access-Control-Allow-Origin", "*")
+
+    def options(self, *args):
+        self.set_status(204)
+        self.set_cors_headers()
+        self.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.set_header("Access-Control-Allow-Headers", "Content-Type")
+        self.finish()
+
+    def reply(self, status, payload):
+        self.set_status(status)
+        self.set_cors_headers()
+        self.set_header("Content-Type", "application/json")
+        self.write(json.dumps(payload))
+
+    def fail(self, status, code, message, issues=None):
+        error = {"code": code, "message": message}
+        if issues:
+            error["issues"] = issues
+        self.reply(status, {"error": error})
+
+    def json_body(self):
+        """(ok, document): {"scenario": {...}} or a bare document; ok is False after a 400."""
+        try:
+            body = json.loads(self.request.body or b"{}")
+        except ValueError:
+            self.fail(400, "bad_json", "request body is not JSON")
+            return False, None
+        if isinstance(body, dict) and "scenario" in body:
+            return True, body.get("scenario")
+        return True, body
+
+
+class ScenarioHandler(JsonHandler):
+    """The scenario document of the current run, so the browser can edit it."""
+
+    def get(self):
+        if self.bridge.scenario is None:
+            self.fail(409, "no_active_scenario",
+                      "the bridge was started without --scenario; load a scenario file")
+            return
+        self.reply(200, {"scenario": self.bridge.scenario,
+                         "scenarioHash": self.bridge.session.scenario_hash})
+
+
+class RunHandler(JsonHandler):
+    """Validate, compile and start a new run. The old run keeps going until the new one compiled."""
+
+    STATUS = {"invalid_scenario": 400, "run_in_progress": 409, "compile_failed": 422,
+              "compile_unavailable": 503}
+
+    async def post(self):
+        ok, document = self.json_body()
+        if not ok:
+            return
+        bridge = self.bridge
+        if bridge.rebuilding:
+            self.fail(409, "run_in_progress", "a rebuild is already running; wait for it")
+            return
+        bridge.rebuilding = True
+        loop = tornado.ioloop.IOLoop.current()
+        try:
+            files, digest = await loop.run_in_executor(None, bridge.compile_run, document)
+            old = bridge.swap_session(document, files, digest)
+            await loop.run_in_executor(None, old.stop)
+            await loop.run_in_executor(None, bridge.start_current)
+        except RunError as error:
+            self.fail(self.STATUS.get(error.code, 500), error.code, error.message, error.issues)
+            return
+        except Exception as error:  # report it; never leave the request hanging
+            self.fail(500, "run_failed", "%s: %s" % (type(error).__name__, error))
+            return
+        finally:
+            bridge.rebuilding = False
+        self.reply(200, {"scenarioHash": digest, "revision": document["revision"],
+                         "status": bridge.session.status()})
+
+
+class StandardsHandler(JsonHandler):
     """Source-linked standards results for the active or a supplied scenario."""
 
     #: Status per evaluation failure code.
@@ -165,33 +321,13 @@ class StandardsHandler(tornado.web.RequestHandler):
         "standards_timeout": 504,
     }
 
-    def initialize(self, bridge):
-        self.bridge = bridge
-
-    def set_cors_headers(self):
-        # The browser may be a Vite dev server on another loopback port, or a
-        # file:// page; this endpoint is read-only evaluation with no secrets.
-        self.set_header("Access-Control-Allow-Origin", "*")
-
-    def options(self, *args):
-        self.set_status(204)
-        self.set_cors_headers()
-        self.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.set_header("Access-Control-Allow-Headers", "Content-Type")
-        self.finish()
-
     def get(self):
         self.evaluate(None)
 
     def post(self):
-        try:
-            body = json.loads(self.request.body or b"{}")
-        except ValueError:
-            self.fail(400, "bad_json", "request body is not JSON")
-            return
-        # Either {"scenario": {...}} or a bare scenario document.
-        document = body.get("scenario") if isinstance(body, dict) and "scenario" in body else body
-        self.evaluate(document)
+        ok, document = self.json_body()
+        if ok:
+            self.evaluate(document)
 
     def evaluate(self, document):
         try:
@@ -199,23 +335,15 @@ class StandardsHandler(tornado.web.RequestHandler):
         except standards.StandardsError as error:
             self.fail(self.STATUS.get(error.code, 500), error.code, error.message)
             return
-        self.set_status(200)
-        self.set_cors_headers()
-        self.set_header("Content-Type", "application/json")
-        self.write(json.dumps(report))
-
-    def fail(self, status, code, message):
-        self.set_status(status)
-        self.set_cors_headers()
-        self.set_header("Content-Type", "application/json")
-        self.write(json.dumps({"error": {"code": code, "message": message}}))
+        self.reply(200, report)
 
 
 class IndexHandler(tornado.web.RequestHandler):
     def get(self):
         self.set_header("Content-Type", "text/plain; charset=utf-8")
         self.write("sumo bridge: /ws for snapshots, /health for status, "
-                   "/standards for source-linked standards results.\n")
+                   "/standards for source-linked standards results, "
+                   "GET /scenario and POST /run to edit and rerun.\n")
 
 
 def free_port():
@@ -286,12 +414,15 @@ def main(argv=None):
     loop = tornado.ioloop.IOLoop.current()
     bridge = Bridge(loop, net_file, route_file, args.sumo, begin, end, step, seed, args.speed,
                     scenario=scenario_document, standards_bin=args.standards_bin,
-                    scenario_hash=scenario_digest)
+                    scenario_hash=scenario_digest, netconvert_bin=args.netconvert,
+                    out_root=args.out_dir or tempfile.mkdtemp(prefix="sumo-bridge-runs-"))
 
     app = tornado.web.Application(
         [
             (r"/ws", SnapshotSocket, {"bridge": bridge}),
             (r"/standards", StandardsHandler, {"bridge": bridge}),
+            (r"/scenario", ScenarioHandler, {"bridge": bridge}),
+            (r"/run", RunHandler, {"bridge": bridge}),
             (r"/health", HealthHandler, {"bridge": bridge}),
             (r"/", IndexHandler),
         ],
