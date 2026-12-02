@@ -148,6 +148,20 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual([lane["use"] for lane in west["lanes"]], ["general"])
         self.assertAlmostEqual(west["speed_limit_mps"], 25 * 0.44704, places=3)
 
+    def test_geometry_endpoints_match_their_nodes(self):
+        nodes = {node["id"]: node["position"] for node in self.document["road"]["nodes"]}
+        for edge in self.document["road"]["edges"]:
+            self.assertEqual(edge["geometry"][0]["x"], nodes[edge["from_node"]]["x"])
+            self.assertEqual(edge["geometry"][0]["y"], nodes[edge["from_node"]]["y"])
+            self.assertEqual(edge["geometry"][-1]["x"], nodes[edge["to_node"]]["x"])
+            self.assertEqual(edge["geometry"][-1]["y"], nodes[edge["to_node"]]["y"])
+
+    def test_lane_ids_are_unique_and_non_empty(self):
+        for edge in self.document["road"]["edges"]:
+            ids = [lane["id"] for lane in edge["lanes"]]
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertTrue(all(ids))
+
     def test_demand_references_real_edges_and_the_tagged_modes(self):
         edges = {edge["id"] for edge in self.document["road"]["edges"]}
         flows = self.document["demand"]["flows"]

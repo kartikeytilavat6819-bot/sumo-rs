@@ -386,6 +386,11 @@ def _lanes(approach):
     return lanes
 
 
+def _lane_ids(lanes, edge_id):
+    """Lane ids are unique per edge: the standards adapter rejects empty ones."""
+    return [{**lane, "id": "%s_%d" % (edge_id, index)} for index, lane in enumerate(lanes)]
+
+
 def _clip(points, limit):
     """Keep the part of an outward path within `limit` metres of the junction."""
     kept = [points[0]]
@@ -429,11 +434,14 @@ def build_scenario(nodes, ways, junction_id, origin_lat, origin_lon, label=""):
     movements = []
     for index, leg in enumerate(legs):
         end_id = safe("a%d" % index)
-        end = leg["end"]
+        # The node sits where the modelled approach ends, so the edge geometry and
+        # the node position agree exactly (the bridge and standards adapters check it).
+        outward_points = _clip(leg["path"], APPROACH_M)
+        end = outward_points[-1]
         node_list.append({"id": end_id, "position": {"x": round(end[0], 3), "y": round(end[1], 3), "z": 0.0}})
         outward = [{"x": round(point[0], 3), "y": round(point[1], 3), "z": 0.0}
-                   for point in _clip(leg["path"], APPROACH_M)]
-        lanes = _lanes(leg)
+                   for point in outward_points]
+        template = _lanes(leg)
         inbound_edge = outbound_edge = None
         if leg["inbound"]:
             inbound_edge = safe("in%d" % index)
@@ -441,7 +449,7 @@ def build_scenario(nodes, ways, junction_id, origin_lat, origin_lon, label=""):
                 "id": inbound_edge, "from_node": end_id, "to_node": junction_node,
                 "geometry": list(reversed(outward)),
                 "speed_limit_mps": round(leg["speed"], 3),
-                "lanes": lanes, "name": leg["name"],
+                "lanes": _lane_ids(template, inbound_edge),
             })
         if leg["outbound"]:
             outbound_edge = safe("out%d" % index)
@@ -449,7 +457,7 @@ def build_scenario(nodes, ways, junction_id, origin_lat, origin_lon, label=""):
                 "id": outbound_edge, "from_node": junction_node, "to_node": end_id,
                 "geometry": outward,
                 "speed_limit_mps": round(leg["speed"], 3),
-                "lanes": lanes, "name": leg["name"],
+                "lanes": _lane_ids(template, outbound_edge),
             })
         movements.append({"leg": leg, "inbound": inbound_edge, "outbound": outbound_edge})
 
