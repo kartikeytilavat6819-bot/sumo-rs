@@ -54,7 +54,7 @@ const TICK_MS = 100;
 function focusFor(network: NetworkScene | null): Focus {
   if (!network) return DEFAULT_FOCUS;
   const { minX, minY, maxX, maxY } = network.bounds;
-  return { x: (minX + maxX) / 2, z: -(minY + maxY) / 2, size: Math.max(maxX - minX, maxY - minY, 40) };
+  return { x: (minX + maxX) / 2, z: -(minY + maxY) / 2, size: Math.max(maxX - minX, maxY - minY, 120) };
 }
 
 const VIEWS: { id: CameraView; label: string; icon: 'cube' | 'top' | 'arrow' }[] = [
@@ -103,7 +103,7 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const governor = new QualityGovernor(window.devicePixelRatio > 2 ? 1 : 0);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -188,6 +188,8 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
     const stats: SceneStats = { fps: 0, frameMs: 0, drawCalls: 0, triangles: 0, quality: governor.current.name, vehicles: 0, pixelRatio: renderer.getPixelRatio() };
     (window as unknown as { __sumoScene?: SceneStats }).__sumoScene = stats;
     const perf = showPerf();
+    // ?perf only: lets the FPS harness break draw calls down by object name.
+    if (perf) (window as unknown as { __sumoThree?: unknown }).__sumoThree = { scene, renderer };
 
     const followIndex = (): number => {
       const id = followIdRef.current;
@@ -298,7 +300,8 @@ export function ThreeScene({ network, frames, playheadMs, playing, speed, view, 
     controls.enabled = view !== 'follow';
     if (view === 'follow') return;
     if (view === 'top') camera.position.set(focus.x, focus.size * 1.5, focus.z + 0.01);
-    else camera.position.set(focus.x + focus.size * 0.55, focus.size * 0.55, focus.z + focus.size * 0.62);
+    // Steep enough that buildings do not hide the street the readout talks about.
+    else camera.position.set(focus.x + focus.size * 0.38, focus.size * 0.72, focus.z + focus.size * 0.46);
     controls.target.set(focus.x, 0, focus.z);
     controls.update();
   }, [view, network]);

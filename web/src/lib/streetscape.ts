@@ -645,7 +645,7 @@ function layoutSide(
   while (s < length - 4) {
     const frontage = 10 + random() * 12;
     const depth = 10 + random() * 10;
-    const height = 7 + random() * random() * 32;
+    const height = 6 + random() * random() * 22;
     const offset = at(walkOuter + SIDE.setback + depth / 2);
     const station = stationAt(axis, s + frontage / 2);
     const cx = station.x - station.dy * offset;

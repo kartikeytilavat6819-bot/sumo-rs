@@ -266,6 +266,9 @@ def main() -> int:
                 'quality_final': samples[-1]['quality'],
                 'pixel_ratio': samples[-1]['pixelRatio'],
             })
+            report['visible_meshes_by_name'] = page.evaluate(
+                "(() => { const out = {}; window.__sumoThree.scene.traverseVisible((o) => {"
+                " if (o.isMesh) out[o.name || o.type] = (out[o.name || o.type] || 0) + 1; }); return out; })()")
             if args.screenshot:
                 page.screenshot(path=str(args.screenshot))
             page.set_viewport_size({'width': 320, 'height': 720})
@@ -276,7 +279,11 @@ def main() -> int:
                 page.screenshot(path=str(args.mobile_screenshot))
             browser.close()
     finally:
-        server.terminate()
+        # npx.cmd spawns node as a child; terminate() alone leaves the server running on Windows.
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/PID', str(server.pid), '/T', '/F'], capture_output=True)
+        else:
+            server.terminate()
     failed = report.get('fps_median', 0) < args.min_fps or report.get('overflow_320px', 1) > 0
     print(json.dumps(report, indent=2))
     return 1 if failed else 0

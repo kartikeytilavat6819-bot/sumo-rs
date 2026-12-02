@@ -128,7 +128,14 @@
     bottom: 52px;
     left: 8px;
     max-width: calc(100% - 16px);
-    padding: 8px 10px;
+    max-height: 45%;
+    overflow-y: auto;
+    gap: 4px;
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .scene-hud-label {
+    font-size: 10px;
   }
   .scene-legend,
   .scene-hint {
