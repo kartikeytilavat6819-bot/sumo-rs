@@ -19,12 +19,11 @@ What it does:
   4. Writes one CSV row per link/connector.
 
 CSV columns:
-  link, name, is_connector, length          network attributes (project units)
+  (units follow the project: Project1 is imperial -> length ft, speed mph)
+  link, name, is_connector, length          network attributes
   vehicle_samples                           vehicle-steps observed on the link
   veh_seconds                               vehicle_samples * step length
   speed_mean, speed_min, speed_max          time-mean speed over vehicle-steps
-                                            (VISSIM's units: km/h or mph,
-                                            per the project's unit setting)
   traversals                                complete entries->exits seen
   tt_mean, tt_min, tt_max                   travel time per traversal [s]
   space_mean_speed                          length * traversals / sum(tt) in
