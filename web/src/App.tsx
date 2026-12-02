@@ -99,6 +99,9 @@ export function App() {
   const frames = bridge.frames;
   const firstMs = firstTimeMs(frames);
   const lastMs = lastTimeMs(frames);
+  // Clamped at read time, not in an effect: an effect here re-ran on every streamed
+  // step and burned through React's nested-update budget during a live run.
+  const playhead = Math.min(Math.max(playheadMs, firstMs), lastMs);
   const isBaseline = scenarioKind === 'baseline';
 
   // The loaded scenario document: its revision is the read-only baseline design.
@@ -212,7 +215,7 @@ export function App() {
       );
     }
   };
-  const frame = useMemo(() => frameAt(frames, playheadMs), [frames, playheadMs]);
+  const frame = useMemo(() => frameAt(frames, playhead), [frames, playhead]);
   const lights = frame?.trafficLights ?? [];
   const activeSignalId = lights.find((light) => light.id === signalId)?.id ?? lights[0]?.id ?? '';
   const signal = signalSummary(lights, activeSignalId);
@@ -287,11 +290,6 @@ export function App() {
     }
   })();
 
-  useEffect(() => {
-    if (!hasTimeline) return;
-    setPlayheadMs((current) => Math.min(Math.max(current, firstMs), lastMs));
-  }, [firstMs, lastMs, hasTimeline]);
-
   // Bounds via a ref: depending on them restarted the loop on every streamed step,
   // so the 100 ms accumulator never filled and playback stalled during a live run.
   const boundsRef = useRef({ firstMs, lastMs });
@@ -328,15 +326,13 @@ export function App() {
 
   const togglePlayback = () => {
     if (!hasTimeline) return;
-    if (!playing && playheadMs >= lastMs) setPlayheadMs(firstMs);
+    if (!playing && playhead >= lastMs) setPlayheadMs(firstMs);
     setPlaying((current) => !current);
   };
 
   const step = (direction: 1 | -1) => {
     setPlaying(false);
-    setPlayheadMs((current) =>
-      direction > 0 ? nextStepMs(frames, current) : previousStepMs(frames, current),
-    );
+    setPlayheadMs(() => (direction > 0 ? nextStepMs(frames, playhead) : previousStepMs(frames, playhead)));
   };
 
   const resetPlayback = () => {
@@ -440,7 +436,7 @@ export function App() {
             <h1>{scenario.name}</h1>
             <p>
               {scenario.location} <span>·</span> {frames.length} recorded steps <span>·</span> playhead{' '}
-              {formatClock(playheadMs / 1000)}
+              {formatClock(playhead / 1000)}
             </p>
           </div>
           <div className="page-actions">
@@ -537,7 +533,7 @@ export function App() {
             <ThreeScene
               network={bridge.scene}
               frames={frames}
-              playheadMs={playheadMs}
+              playheadMs={playhead}
               playing={playing}
               speed={speed}
               view={view}
@@ -585,14 +581,14 @@ export function App() {
               >
                 <Icon name="reset" size={17} />
               </button>
-              <span className="playback-time">{formatClock(playheadMs / 1000)}</span>
+              <span className="playback-time">{formatClock(playhead / 1000)}</span>
               <input
                 className="timeline"
                 type="range"
                 min={firstMs}
                 max={lastMs}
                 step="1"
-                value={Math.min(Math.max(playheadMs, firstMs), lastMs)}
+                value={playhead}
                 disabled={frames.length < 2}
                 aria-label="Playback timeline"
                 onChange={(event) => {
