@@ -344,9 +344,14 @@ impl Controller {
     /// Advance the controller clock by one tick before the logic runs.
     fn advance(&mut self, inputs: &BTreeMap<u32, DetectorInput>) -> Result<(), VapError> {
         self.tick += 1;
+        // The starting displays begin at the first call, which sees them at 0 ticks: VISSIM 2025
+        // signals-on traces (seeds 1-3) end the first 2+6 min green at 8.1 s, not 8.0 s.
+        let first = self.tick == 1;
         for g in &mut self.groups {
-            g.display_ticks += 1;
-            g.side_ticks += 1;
+            if !first {
+                g.display_ticks += 1;
+                g.side_ticks += 1;
+            }
             let next = match g.display {
                 Amber if g.display_ticks >= g.amber => Some(Red),
                 RedAmber if g.display_ticks >= g.red_amber => Some(Green),
@@ -557,7 +562,7 @@ pub struct VapRuntime<'p> {
 
 impl<'p> VapRuntime<'p> {
     /// Groups of the first `$STARTING_STAGE`s show green, all others red.
-    // shortcut: every display starts its timers at t=0 (Vissim's pre-start history is unknown), so min red / intergreen count from 0.
+    // Starting displays have no pre-start history: min red / intergreen count from the first call (see advance).
     pub fn new(
         program: &'p VapProgram,
         pua: Pua,
@@ -690,18 +695,18 @@ mod tests {
         let at = |tick: usize, sg: u32| out[tick - 1].displays[&sg];
 
         assert_eq!(out[0].time, 0.1);
-        // Starting stages 2 and 6 hold green until min green (5 s), then gap out together.
+        // Starting stages 2 and 6 hold green until min green (5 s, counted from the first call), then gap out together.
         assert_eq!((at(1, 2), at(1, 6), at(1, 4)), (Green, Green, Red));
-        assert_eq!(at(49, 2), Green);
-        assert_eq!((at(50, 2), at(50, 6)), (Amber, Amber));
-        assert_eq!(at(79, 2), Amber);
-        assert_eq!((at(80, 2), at(80, 6)), (Red, Red));
-        // Intergreen 2->4 is 5 s after green end (tick 100), then the 4 s LPI timer runs.
-        assert_eq!(at(139, 4), Red);
-        assert_eq!(at(140, 4), Green);
-        // 8 shares the LPI timer, which 4 reset at tick 140: another 4 s.
-        assert_eq!(at(179, 8), Red);
-        assert_eq!(at(180, 8), Green);
+        assert_eq!(at(50, 2), Green);
+        assert_eq!((at(51, 2), at(51, 6)), (Amber, Amber));
+        assert_eq!(at(80, 2), Amber);
+        assert_eq!((at(81, 2), at(81, 6)), (Red, Red));
+        // Intergreen 2->4 is 5 s after green end (tick 101), then the 4 s LPI timer runs.
+        assert_eq!(at(140, 4), Red);
+        assert_eq!(at(141, 4), Green);
+        // 8 shares the LPI timer, which 4 reset at tick 141: another 4 s.
+        assert_eq!(at(180, 8), Red);
+        assert_eq!(at(181, 8), Green);
         assert_eq!((at(200, 4), at(200, 2), at(200, 1)), (Green, Red, Red));
         // Deterministic: same inputs, same outputs.
         assert_eq!(run(), out);

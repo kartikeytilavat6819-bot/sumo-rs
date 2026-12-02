@@ -111,15 +111,15 @@ fn iv(display: SignalDisplay, start: u32, end: Option<u32>) -> Interval {
     }
 }
 
-/// Display periods of `sg`. The first period starts at tick 0 (the starting
-/// stage displays the constructor sets, checked separately against frame 1).
+/// Display periods of `sg`. The first period starts at tick 1, the first frame
+/// that shows the starting stage displays (checked separately against frame 1).
 fn intervals(out: &[EngineOutput], sg: u32) -> Vec<Interval> {
     let mut res: Vec<Interval> = Vec::new();
     for (idx, frame) in out.iter().enumerate() {
         let tick = idx as u32 + 1;
         let d = frame.states[&sg];
         match res.last_mut() {
-            None => res.push(iv(d, 0, None)),
+            None => res.push(iv(d, tick, None)),
             Some(last) if last.display == d => {}
             Some(last) => {
                 last.end = Some(tick);
@@ -134,7 +134,7 @@ fn intervals(out: &[EngineOutput], sg: u32) -> Vec<Interval> {
 fn green_onsets(out: &[EngineOutput], sg: u32) -> Vec<u32> {
     intervals(out, sg)
         .into_iter()
-        .filter(|i| i.display == Green && i.start > 0)
+        .filter(|i| i.display == Green && i.start > 1)
         .map(|i| i.start)
         .collect()
 }
@@ -156,40 +156,40 @@ fn intergreen(pua: &Pua, from: u32, to: u32) -> Option<i32> {
 fn project1_full_cycle_display_timeline() {
     let (_, out) = run_project1();
 
-    // Frame 1 shows the starting stages 2 and 6, so tick-0 periods are exact.
+    // Frame 1 shows the starting stages 2 and 6, so tick-1 periods are exact.
     for g in 1..=8 {
         let want = if g == 2 || g == 6 { Green } else { Red };
         assert_eq!(out[0].states[&g], want, "sg {g} at tick 1");
     }
 
     let k26 = vec![
-        iv(Green, 0, Some(50)),
-        iv(Amber, 50, Some(80)),
-        iv(Red, 80, Some(550)),
-        iv(Green, 550, Some(600)),
-        iv(Amber, 600, Some(630)),
-        iv(Red, 630, Some(1100)),
-        iv(Green, 1100, Some(1150)),
-        iv(Amber, 1150, Some(1180)),
-        iv(Red, 1180, None),
+        iv(Green, 1, Some(51)),
+        iv(Amber, 51, Some(81)),
+        iv(Red, 81, Some(551)),
+        iv(Green, 551, Some(601)),
+        iv(Amber, 601, Some(631)),
+        iv(Red, 631, Some(1101)),
+        iv(Green, 1101, Some(1151)),
+        iv(Amber, 1151, Some(1181)),
+        iv(Red, 1181, None),
     ];
     let k4 = vec![
-        iv(Red, 0, Some(140)),
-        iv(Green, 140, Some(500)),
-        iv(Amber, 500, Some(530)),
-        iv(Red, 530, Some(690)),
-        iv(Green, 690, Some(1050)),
-        iv(Amber, 1050, Some(1080)),
-        iv(Red, 1080, None),
+        iv(Red, 1, Some(141)),
+        iv(Green, 141, Some(501)),
+        iv(Amber, 501, Some(531)),
+        iv(Red, 531, Some(691)),
+        iv(Green, 691, Some(1051)),
+        iv(Amber, 1051, Some(1081)),
+        iv(Red, 1081, None),
     ];
     let k8 = vec![
-        iv(Red, 0, Some(180)),
-        iv(Green, 180, Some(500)),
-        iv(Amber, 500, Some(530)),
-        iv(Red, 530, Some(730)),
-        iv(Green, 730, Some(1050)),
-        iv(Amber, 1050, Some(1080)),
-        iv(Red, 1080, None),
+        iv(Red, 1, Some(181)),
+        iv(Green, 181, Some(501)),
+        iv(Amber, 501, Some(531)),
+        iv(Red, 531, Some(731)),
+        iv(Green, 731, Some(1051)),
+        iv(Amber, 1051, Some(1081)),
+        iv(Red, 1081, None),
     ];
     assert_eq!(intervals(&out, 2), k26, "K2");
     assert_eq!(intervals(&out, 6), k26, "K6");
@@ -197,7 +197,7 @@ fn project1_full_cycle_display_timeline() {
     assert_eq!(intervals(&out, 8), k8, "K8");
     // Left turns 1, 3, 5, 7 have no recall and no calls: never served.
     for g in [1, 3, 5, 7] {
-        assert_eq!(intervals(&out, g), vec![iv(Red, 0, None)], "K{g}");
+        assert_eq!(intervals(&out, g), vec![iv(Red, 1, None)], "K{g}");
     }
 }
 
@@ -216,12 +216,12 @@ fn project1_stage_order_and_cycle_length() {
     assert_eq!(
         order,
         vec![
-            (140, vec![4]),
-            (180, vec![8]),
-            (550, vec![2, 6]),
-            (690, vec![4]),
-            (730, vec![8]),
-            (1100, vec![2, 6]),
+            (141, vec![4]),
+            (181, vec![8]),
+            (551, vec![2, 6]),
+            (691, vec![4]),
+            (731, vec![8]),
+            (1101, vec![2, 6]),
         ]
     );
 
@@ -294,7 +294,7 @@ fn project1_intergreen_and_red_clearance() {
     // end (amber start) lies at least the PUA intergreen back.
     let mut checked = 0;
     for (&g, ivs) in &all {
-        for on in ivs.iter().filter(|i| i.display == Green && i.start > 0) {
+        for on in ivs.iter().filter(|i| i.display == Green && i.start > 1) {
             for (&h, hivs) in &all {
                 if h == g {
                     continue;
@@ -346,7 +346,7 @@ fn project1_intergreen_and_red_clearance() {
             .map(|i| i.start)
             .expect("green period")
     };
-    for after in [0, 600] {
+    for after in [1, 600] {
         assert_eq!(green_start(2, after) - red_start(4, after), clearance);
         assert_eq!(green_start(6, after) - red_start(8, after), clearance);
         assert_eq!(

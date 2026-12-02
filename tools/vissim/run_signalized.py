@@ -1160,9 +1160,12 @@ class Controller:
 
     def advance(self, inputs):
         self.tick += 1
+        # The starting displays begin at the first call, which sees them at 0 ticks (vap_runtime.rs).
+        first = self.tick == 1
         for g in self.groups:
-            g.display_ticks += 1
-            g.side_ticks += 1
+            if not first:
+                g.display_ticks += 1
+                g.side_ticks += 1
             nxt = None
             if g.display == AMBER and g.display_ticks >= g.amber:
                 nxt = RED
@@ -1746,9 +1749,9 @@ def self_test(args):
     checks = [
         (out[0][0], 0.1),
         ((at(1, 2), at(1, 6), at(1, 4)), (GREEN, GREEN, RED)),
-        (at(49, 2), GREEN), ((at(50, 2), at(50, 6)), (AMBER, AMBER)), (at(79, 2), AMBER),
-        ((at(80, 2), at(80, 6)), (RED, RED)), (at(139, 4), RED), (at(140, 4), GREEN),
-        (at(179, 8), RED), (at(180, 8), GREEN),
+        (at(50, 2), GREEN), ((at(51, 2), at(51, 6)), (AMBER, AMBER)), (at(80, 2), AMBER),
+        ((at(81, 2), at(81, 6)), (RED, RED)), (at(140, 4), RED), (at(141, 4), GREEN),
+        (at(180, 8), RED), (at(181, 8), GREEN),
         ((at(200, 4), at(200, 2), at(200, 1)), (GREEN, RED, RED)), (go(), out),
     ]
     # vap_runtime.rs interstage_switches_stages
