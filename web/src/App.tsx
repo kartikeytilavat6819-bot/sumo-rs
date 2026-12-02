@@ -32,20 +32,60 @@ import {
 } from './lib/timeline';
 import type { CrossSection, DemandSettings, ScenarioKind, ScenarioPreset } from './types';import { CrossSectionPanel } from './components/CrossSectionPanel';
 import { DemandPanel } from './components/DemandPanel';
+import { EnginePanel, type PedestrianScene, type RbcSetup, type VapSetup } from './components/EnginePanel';
 import { LocationPanel, ScenarioSourceLine } from './components/LocationPanel';
 import { Icon, type IconName } from './components/Icon';
 import { MetricsPanel } from './components/MetricsPanel';
 import { StandardsPanel } from './components/StandardsPanel';
 import { ThreeScene, type CameraView } from './components/ThreeScene';
 
-type PanelTab = 'geometry' | 'demand' | 'standards' | 'location';
+type PanelTab = 'geometry' | 'demand' | 'standards' | 'location' | 'engines';
 
 const NAV_ITEMS: { id: PanelTab; label: string; icon: IconName }[] = [
   { id: 'geometry', label: 'Cross-section', icon: 'road' },
   { id: 'demand', label: 'Demand', icon: 'layers' },
   { id: 'standards', label: 'Standards', icon: 'shield' },
   { id: 'location', label: 'Location', icon: 'top' },
+  { id: 'engines', label: 'Engines', icon: 'play' },
 ];
+
+// Engine panel setups: the request fixtures from docs/engine-api.md (engine_api.rs tests).
+// shortcut: fixed demo setups, not derived from the scenario; upgrade when the scenario carries signal/pedestrian data.
+const ENGINE_VAP: VapSetup = {
+  vapSource:
+    'PROGRAM p; ia := Interstage_active(1, 2); IF Stage_active(1) AND (Stage_duration(1) >= 2) THEN Interstage(1, 2) END.',
+  puaSource:
+    '$SIGNAL_GROUPS\n$\n K1 1\n K2 2\n$STAGES\n$\nstage_1 K1\nred K2\nstage_2 K2\nred K1\n$STARTING_STAGE\n$\nstage_1\n$INTERSTAGE ----\nlength [s]  : 3\nfrom stage : 1\nto stage : 2\n$- - -\n K1 -127 0\n K2 3 127\n$END\n',
+  config: {
+    timings: {
+      '1': { amber: 2.0, red_amber: 0.0, min_green: 0.0, min_red: 0.0 },
+      '2': { amber: 0.0, red_amber: 1.0, min_green: 0.0, min_red: 0.0 },
+    },
+    detectors: [],
+  },
+  readVars: ['IA'],
+};
+
+const ENGINE_RBC: RbcSetup = {
+  phases: [
+    { sg_id: 1, ring: 0, barrier_group: 0, min_green: 50, passage: 20, max_green: 200, yellow: 30, red_clearance: 20, recall: true },
+    { sg_id: 2, ring: 0, barrier_group: 0, min_green: 50, passage: 20, max_green: 200, yellow: 30, red_clearance: 20, recall: false },
+  ],
+  dt: 10,
+};
+
+const ENGINE_PEDESTRIANS: PedestrianScene = {
+  population: {
+    grid: { origin: [-10.0, -10.0], cell_size: [2.0, 2.0], nx: 10, ny: 10 },
+    agents: [
+      { id: 7, pos: [0.0, 0.0], cell: [0, 0], desired_speed: 1.34, parameters: 0, value_0x30: 0.0, group_0x70: 0, flag_0x108: false, ctor_scale: 1.0, kind: 0 },
+    ],
+  },
+  motion: [{ vel: [0.0, 0.0], goal: [10.0, 0.0] }],
+  params: [{ ap: 2.0, bp: 0.3, as_: 10.0, bs: 0.2, lambda: 0.5 }],
+  walls: [],
+  config: { dt: 0.1, tau: 0.5, radius: 0.2, cutoff_distance: 3.0, max_speed_factor: 1.3, goal_radius: 0.1 },
+};
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
   connecting: 'Connecting',
@@ -678,6 +718,9 @@ export function App() {
                 />
               )}
               {panelTab === 'location' && <LocationPanel bridgeUrl={bridge.endpoint} onLoad={loadLocation} />}
+              {panelTab === 'engines' && (
+                <EnginePanel bridgeUrl={bridge.endpoint} vap={ENGINE_VAP} rbc={ENGINE_RBC} pedestrians={ENGINE_PEDESTRIANS} />
+              )}
             </div>
           </aside>
         </div>

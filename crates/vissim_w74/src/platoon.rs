@@ -75,12 +75,12 @@ pub fn compute_acceleration_of_last_vehicle_towards_desired_gap<'a>(
         let free_dist = last.position - prior.vehicle.front_coord - headway;
 
         if free_dist > 0.001 {
-            // The binary computes (recordsEnd - recordsBegin) in bytes, shifts
-            // by three, multiplies by 0.8, then subtracts one. Ghidra renders
-            // the 0.8 multiply as magic constant 0xCCCCCCCCCCCCCCCD; the
-            // cleaned reconstruction and its self-check use the 0.8 form.
-            let record_bytes = records.len() * 40;
-            let gap_count = ((record_bytes >> 3) as f64) * 0.8 - 1.0;
+            // Decompile: (double)((end - begin >> 3) * -0x3333333333333333 - 1), all
+            // in wrapping i64. 0xCCCCCCCCCCCCCCCD is 5^-1 mod 2^64, so bytes/8/5 =
+            // bytes/0x28 = record count: an exact divide, not a *0.8. Result N-1.
+            let record_bytes = (records.len() * 40) as i64;
+            let gap_count =
+                ((record_bytes >> 3).wrapping_mul(-0x3333333333333333) - 1) as f64;
 
             let mut brake = a_nominal - (gap * gap * gap_count) / (free_dist + free_dist);
             if brake < last.vehicle.min_acceleration {
@@ -126,7 +126,9 @@ mod tests {
         let mut v1 = Vehicle::default();
         v1.route_coord = 90.0;
         v1.speed = 10.0;
-        v1.front_coord = 150.0;
+        // free_dist = 200 - 190 = 10, gap = 10, gap_count = 3 - 1 = 2:
+        // brake = 2 - 10*10*2 / 20 = -8 (the old 4N-1 = 11 clamped to -10).
+        v1.front_coord = 190.0;
         let mut v2 = Vehicle::default();
         v2.route_coord = 100.0;
         v2.speed = 10.0;
@@ -155,7 +157,7 @@ mod tests {
             1.0,
             &|_| 0.0,
         );
-        assert_eq!(acceleration, -9.0);
+        assert_eq!(acceleration, -8.0);
     }
 
     #[test]
