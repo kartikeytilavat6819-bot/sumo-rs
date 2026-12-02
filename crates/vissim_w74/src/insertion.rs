@@ -205,12 +205,21 @@ mod tests {
 
     #[test]
     fn range_check() {
-        let sim = SimTimeRange { start_time: 1000.0, duration: 500 };
+        let sim = SimTimeRange {
+            start_time: 1000.0,
+            duration: 500,
+        };
         assert_eq!(sim.end(), 1500);
         // [end, start]: matrix starts at 2000 > sim end 1500
-        assert_eq!(check_matrix_range(&sim, [3000, 2000], true), RangeCheck::AllAfterEnd);
+        assert_eq!(
+            check_matrix_range(&sim, [3000, 2000], true),
+            RangeCheck::AllAfterEnd
+        );
         // matrix ends at 900 < sim start 1000
-        assert_eq!(check_matrix_range(&sim, [900, 100], true), RangeCheck::AllBeforeStart);
+        assert_eq!(
+            check_matrix_range(&sim, [900, 100], true),
+            RangeCheck::AllBeforeStart
+        );
         assert_eq!(check_matrix_range(&sim, [1500, 1000], true), RangeCheck::Ok);
     }
 }
