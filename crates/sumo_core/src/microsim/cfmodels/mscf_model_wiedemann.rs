@@ -1109,4 +1109,45 @@ mod vissim_w74_tests {
         let model = MSCFModel_Wiedemann::new(vtype);
         assert_eq!(model.vissim_secure_gap(10.0), 53.0);
     }
+
+    fn w74_model(params: &[(&str, &str)]) -> MSCFModel_Wiedemann {
+        let mut vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        for (k, v) in params {
+            vtp.set_parameter(k, v);
+        }
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        MSCFModel_Wiedemann::new(vtype)
+    }
+
+    /// Secure gap through the MSCFModel vtable, as lane-change models call it.
+    fn dispatched_gap(m: &MSCFModel_Wiedemann, speed: f64) -> f64 {
+        m.base.get_secure_gap(Ptr::null(), Ptr::null(), speed, speed, 4.5)
+    }
+
+    #[test]
+    fn w74_params_change_dispatched_secure_gap() {
+        let base = [("vissimW74", "true"), ("w74ax", "2.0"), ("w74bxAdd", "2.0"), ("w74bxMult", "3.0")];
+        let g0 = dispatched_gap(&w74_model(&base), 10.0);
+        assert_eq!(g0, 53.0);
+        let with = |k: &str, v: &str| {
+            let mut p = base.to_vec();
+            p.retain(|(pk, _)| *pk != k);
+            p.push((k, v));
+            dispatched_gap(&w74_model(&p), 10.0)
+        };
+        assert_eq!(with("w74ax", "5.0"), 56.0);
+        assert_eq!(with("w74bxAdd", "6.0"), 57.0);
+        assert_eq!(with("w74bxMult", "4.0"), 63.0);
+    }
+
+    #[test]
+    fn plain_wiedemann_secure_gap_ignores_w74_params() {
+        let plain = dispatched_gap(&w74_model(&[]), 10.0);
+        let ignored = dispatched_gap(&w74_model(&[("w74ax", "9.0"), ("w74bxMult", "9.0")]), 10.0);
+        assert_eq!(plain, ignored);
+        assert!(plain < 53.0);
+    }
 }

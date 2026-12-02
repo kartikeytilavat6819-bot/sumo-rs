@@ -65,7 +65,10 @@ where
 {
     match request {
         Request::Longitudinal(inputs) => {
-            Decision::Longitudinal(step(inputs, || network.longitudinal_fallback()))
+            let (state, emergency_decel) = (inputs.state, inputs.emergency_decel);
+            let mut out = step(inputs, || network.longitudinal_fallback());
+            out.acceleration = gap_guard(out.acceleration, &state, emergency_decel);
+            Decision::Longitudinal(out)
         }
         Request::LaneChange(input) => Decision::LaneChange(wunsch_spw_richtung(input)),
         Request::RearReach(input) => {
@@ -89,6 +92,22 @@ where
             }
         }
     }
+}
+
+/// Cap the acceleration so the one-step (Euler) predicted net gap stays >= 0,
+/// assuming the leader keeps its speed. Uses the SUMO state mapping
+/// (`mscf_model_wiedemann::vissim_sumo_input`): `state[1]` = v - v_leader,
+/// `state[3]` = dt, `state[6]` = net gap. A gap <= 0 means "not supplied" and
+/// leaves the acceleration unchanged; slot 13 never reads `state[6]`.
+/// Fixes the FullModel collisions on lane 19_0 (calibration 2: gap -0.5 m).
+fn gap_guard(acceleration: f64, state: &[f64; 7], emergency_decel: f64) -> f64 {
+    let (dv, dt, gap) = (state[1], state[3], state[6]);
+    if dt <= 0.0 || gap <= 0.0 {
+        return acceleration;
+    }
+    // gap - (v + a*dt - v_leader)*dt >= 0  <=>  a <= (gap/dt - dv)/dt
+    let bound = (gap / dt - dv) / dt;
+    acceleration.min(bound).max(-emergency_decel)
 }
 
 #[cfg(test)]
@@ -169,6 +188,42 @@ mod tests {
             d => panic!("unexpected {d:?}"),
         }
         assert_eq!(net.fallback_calls, 1);
+    }
+
+    #[test]
+    fn gap_guard_caps_acceleration_to_keep_gap() {
+        // Closing at 2 m/s, dt 0.1 s, 0.1 m net gap: bound (1 - 2)/0.1 = -10.
+        let s = [0.0, 2.0, 0.0, 0.1, 0.0, 0.0, 0.1];
+        let a = gap_guard(3.0, &s, 9.0);
+        assert_eq!(a, -9.0); // limited by emergency decel
+        let a = gap_guard(3.0, &s, 20.0);
+        assert!((a - -10.0).abs() < 1e-9);
+        // Predicted gap after the step is exactly 0, not negative.
+        let (v_leader, v) = (5.0, 7.0);
+        let v_new = v + a * 0.1;
+        assert!((0.1 - (v_new - v_leader) * 0.1).abs() < 1e-12);
+        // Large gap: not binding.
+        let far = [0.0, 2.0, 0.0, 0.1, 0.0, 0.0, 100.0];
+        assert_eq!(gap_guard(1.5, &far, 9.0), 1.5);
+        // No gap supplied (<= 0) or no dt: unchanged.
+        assert_eq!(gap_guard(1.5, &[0.0, 2.0, 0.0, 0.1, 0.0, 0.0, 0.0], 9.0), 1.5);
+        assert_eq!(gap_guard(1.5, &[0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.1], 9.0), 1.5);
+    }
+
+    #[test]
+    fn longitudinal_decide_applies_gap_guard() {
+        // Same state as the step.rs code-3 test, plus a 0.5 m gap in state[6]
+        // (slot 13 ignores it): bound (0.25 - 100)/2 is below -emergency_decel.
+        let state = [5.0, 100.0, 4.0, 2.0, 0.0, 1.0, 0.5];
+        let direct = step(step_inputs(state, 30.0), || 0.0);
+        let mut net = Net::default();
+        match decide(Request::Longitudinal(step_inputs(state, 30.0)), &mut net) {
+            Decision::Longitudinal(o) => {
+                assert_eq!(o.acceleration, -10.0);
+                assert_eq!((o.source, o.state_code), (direct.source, direct.state_code));
+            }
+            d => panic!("unexpected {d:?}"),
+        }
     }
 
     #[test]
