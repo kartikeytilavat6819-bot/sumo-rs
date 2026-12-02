@@ -22,6 +22,8 @@ pub struct StandardsReport {
     /// Totals over every catalog.
     pub counts: StandardsCounts,
     pub catalogs: Vec<CatalogWire>,
+    /// LOS thresholds for the scenario's control type; additive, so v1 readers ignore it.
+    pub delay_quality: crate::los::DelayQualityWire,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import {
+  losBand,
   notEvaluatedTotal,
+  type DelayQualityModel,
   type StandardsCatalog,
-  type StandardsCounts,
   type StandardsOutcome,
   type StandardsReport,
   type StandardsResult,
@@ -12,19 +13,19 @@ import { Icon } from './Icon';
 type OutcomeFilter = 'attention' | 'all' | StandardsOutcome;
 
 const FILTERS: { id: OutcomeFilter; label: string }[] = [
-  { id: 'attention', label: 'Errors, warnings, exceptions' },
+  { id: 'attention', label: 'Does not meet, warnings, exceptions' },
   { id: 'all', label: 'All rules' },
-  { id: 'error', label: 'Errors only' },
+  { id: 'error', label: 'Does not meet only' },
   { id: 'warning', label: 'Warnings only' },
   { id: 'exception', label: 'Exceptions only' },
-  { id: 'pass', label: 'Passed only' },
+  { id: 'pass', label: 'Meets only' },
   { id: 'not_evaluated', label: 'Not evaluated only' },
   { id: 'not_applicable', label: 'Not applicable only' },
 ];
 
 const OUTCOME_LABEL: Record<StandardsOutcome, string> = {
-  pass: 'Passed',
-  error: 'Error',
+  pass: 'Meets',
+  error: 'Does not meet',
   warning: 'Warning',
   exception: 'Exception',
   not_applicable: 'Not applicable',
@@ -40,20 +41,31 @@ const OUTCOME_CLASS: Record<StandardsOutcome, string> = {
   not_evaluated: 'status-pending',
 };
 
-const EMPTY_COUNTS: StandardsCounts = {
-  evaluated: 0,
-  passed: 0,
+/** Worst first, so what needs attention leads every list. */
+const OUTCOME_RANK: Record<StandardsOutcome, number> = {
   error: 0,
-  warning: 0,
-  exception: 0,
-  notApplicable: 0,
-  notEvaluated: 0,
+  warning: 1,
+  exception: 2,
+  not_evaluated: 3,
+  not_applicable: 4,
+  pass: 5,
 };
+
+/** Shown in place of a count the panel does not know; never 0. */
+const UNKNOWN = '—';
+
+/** The run's mean delay row (`MetricRow` from lib/results). */
+export interface DelayMeasurement {
+  value: number | null;
+  sampleSize: number;
+}
 
 export interface StandardsPanelProps {
   report?: StandardsReport | null;
   status?: 'idle' | 'loading' | 'ready' | 'error';
   error?: string | null;
+  /** Mean delay of the recorded run; LOS is not evaluated without it. */
+  delay?: DelayMeasurement | null;
   /** Outcome filter the panel opens with; defaults to the attention group. */
   initialFilter?: OutcomeFilter;
   onReload?: () => void;
@@ -72,6 +84,20 @@ function displayValue(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return JSON.stringify(value);
+}
+
+/** Planner-facing text for a failed load; the raw error goes behind a disclosure. */
+function unavailableMessage(error: string | null): string {
+  if (error && /standards_unavailable|Could not reach/.test(error)) {
+    return "Standards can't be checked right now: the evaluator isn't connected.";
+  }
+  return "Standards can't be checked right now.";
+}
+
+function notLoadedReason(status: StandardsPanelProps['status']): string {
+  if (status === 'loading') return 'Rules loading: evaluating the active scenario…';
+  if (status === 'error') return 'Rules not loaded: evaluator not connected.';
+  return 'Rules not loaded.';
 }
 
 function ResultCard({ result }: { result: StandardsResult }) {
@@ -112,7 +138,9 @@ function ResultCard({ result }: { result: StandardsResult }) {
 }
 
 function CatalogGroup({ catalog, filter }: { catalog: StandardsCatalog; filter: OutcomeFilter }) {
-  const shown = catalog.results.filter((result) => matches(result, filter));
+  const shown = catalog.results
+    .filter((result) => matches(result, filter))
+    .sort((left, right) => OUTCOME_RANK[left.outcome] - OUTCOME_RANK[right.outcome]);
   return (
     <section className="standards-catalog" aria-label={catalog.name}>
       <h3>
@@ -134,55 +162,120 @@ function CatalogGroup({ catalog, filter }: { catalog: StandardsCatalog; filter: 
   );
 }
 
+/** LOS letter only where the evaluator ships a cited threshold and a delay was measured. */
+function DelayQuality({
+  model,
+  delay,
+  reportLoaded,
+}: {
+  model: DelayQualityModel | null;
+  delay: DelayMeasurement | null;
+  reportLoaded: boolean;
+}) {
+  const band = losBand(model, delay?.value ?? null);
+  let reason: string | null = null;
+  if (!reportLoaded) reason = 'Rules not loaded.';
+  else if (model === null) reason = 'This evaluator does not provide LOS thresholds.';
+  else if (model.bands.length === 0) reason = model.reason ?? 'No published delay threshold applies.';
+  else if (delay === null || delay.value === null) reason = 'No delay measured: run the scenario first.';
+
+  return (
+    <section className="standards-catalog" aria-label="Delay quality (LOS)">
+      <h3>Delay quality (LOS)</h3>
+      <div className="status-grid">
+        <div>
+          <strong>{band ?? UNKNOWN}</strong>
+          <span>{band ? `LOS ${band}` : 'Not evaluated'}</span>
+          <small>
+            {band && delay?.value != null
+              ? `${delay.value.toFixed(1)} s/veh mean delay · n=${delay.sampleSize}`
+              : reason}
+          </small>
+        </div>
+      </div>
+      {model && (
+        <>
+          <p className="fine-print">
+            {model.measure}. {model.caveat}
+          </p>
+          {model.bands.length > 0 && (
+            <p className="catalog-counts">
+              {model.bands
+                .map((entry) => (entry.maxDelayS === null ? `${entry.band} above` : `${entry.band} ≤ ${entry.maxDelayS} s`))
+                .join(' · ')}
+            </p>
+          )}
+          <a className="standard-source-link" href={model.source.url} target="_blank" rel="noreferrer">
+            <Icon name="external" size={13} /> {model.source.publisher} · {model.source.title} · {model.section}
+          </a>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function StandardsPanel({
   report = null,
   status = 'idle',
   error = null,
+  delay = null,
   initialFilter = 'attention',
   onReload,
 }: StandardsPanelProps) {
   const [filter, setFilter] = useState<OutcomeFilter>(initialFilter);
-  const counts = report?.counts ?? EMPTY_COUNTS;
-  const notEvaluated = notEvaluatedTotal(counts);
+  const counts = report?.counts ?? null;
+  const show = (value: number | undefined) => (value === undefined ? UNKNOWN : String(value));
+  const notEvaluated = counts ? notEvaluatedTotal(counts) : undefined;
+  const ruleTotal = report ? report.catalogs.reduce((sum, catalog) => sum + catalog.results.length, 0) : 0;
 
   return (
     <div className="panel-stack">
       <div className="panel-intro">
-        <span className="eyebrow">Public source registry</span>
+        <span className="eyebrow">Massachusetts standards</span>
         <h2>Standards</h2>
         <p>
           {report
-            ? `${report.scenario.name} · revision ${report.scenario.revision}`
-            : 'No evaluation results are loaded. Every rule is not evaluated.'}
+            ? `${report.scenario.name} · revision ${report.scenario.revision} · ${ruleTotal} rules`
+            : notLoadedReason(status)}
+        </p>
+        <p>
+          {counts
+            ? `${counts.evaluated} rules evaluated, ${notEvaluated} not evaluated. Not a compliance determination.`
+            : 'Not a compliance determination.'}
         </p>
       </div>
 
       {status === 'error' && (
-        <p className="notice" role="alert">
+        <div className="notice" role="alert">
           <Icon name="info" size={14} />
-          <span>Standards results unavailable: {error}</span>
-        </p>
+          <span>{unavailableMessage(error)}</span>
+          {error && (
+            <details>
+              <summary>Technical details</summary>
+              <code>{error}</code>
+            </details>
+          )}
+        </div>
       )}
-      {status === 'loading' && <p className="fine-print">Evaluating the active scenario…</p>}
 
       <div className="status-grid" aria-label="Standards evaluation summary">
         <div>
-          <strong>{counts.evaluated}</strong>
+          <strong>{show(counts?.evaluated)}</strong>
           <span>Evaluated</span>
-          <small>{counts.passed} passed · {counts.error} error</small>
+          <small>
+            {counts ? `${counts.passed} meet · ${counts.error} do not meet` : notLoadedReason(status)}
+          </small>
         </div>
-        <div><strong>{counts.warning}</strong><span>Warnings</span></div>
-        <div><strong>{counts.exception}</strong><span>Exceptions</span></div>
+        <div><strong>{show(counts?.warning)}</strong><span>Warnings</span></div>
+        <div><strong>{show(counts?.exception)}</strong><span>Exceptions</span></div>
         <div>
-          <strong>{notEvaluated}</strong>
+          <strong>{show(notEvaluated)}</strong>
           <span>Not evaluated</span>
-          <small>{counts.notApplicable} not applicable · {counts.notEvaluated} no data</small>
+          {counts && <small>{counts.notApplicable} not applicable · {counts.notEvaluated} no data</small>}
         </div>
       </div>
 
-      <p className="fine-print">
-        {counts.evaluated} rules evaluated, {notEvaluated} not evaluated. Not a compliance determination.
-      </p>
+      <DelayQuality model={report?.delayQuality ?? null} delay={delay} reportLoaded={report !== null} />
 
       {report && (
         <>
@@ -210,8 +303,8 @@ export function StandardsPanel({
       )}
 
       <p className="fine-print">
-        Results map one-to-one to the rule engine outcomes; manual checks and undecidable predicates are
-        never compliance. This scaffold does not claim full or partial standards compliance.
+        “Meets” means meets this rule's evaluated predicate only. Manual checks and rules without data are
+        counted as not evaluated, never as meeting a rule.
       </p>
     </div>
   );

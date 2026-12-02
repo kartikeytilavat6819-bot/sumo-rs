@@ -1,12 +1,13 @@
 //! Adapter mapping a scenario/design case into the standards rule engine.
 //!
-//! Loads the Massachusetts MUTCD, MassDOT design, MBTA, and bike catalogs as
+//! Loads the Massachusetts MUTCD, MassDOT design, MBTA, bike, and streetscape catalogs as
 //! `standards::StandardsProfile`s and evaluates them against a context derived
 //! from a `scenario::Scenario`. Every result carries the citation and the
 //! source document (title, edition, URL) that the reviewer needs to check it.
 
 pub mod catalogs;
 pub mod context;
+pub mod los;
 pub mod wire;
 
 pub use catalogs::{CatalogSet, load_massachusetts};
@@ -96,15 +97,31 @@ impl Adapter {
     /// Evaluate the Massachusetts catalogs against a scenario and return the
     /// source-linked wire report the browser bridge serves.
     pub fn evaluate_scenario_report(&self, scenario: &Scenario) -> StandardsReport {
-        let context = scenario_to_context(scenario);
-        let reports = self.evaluate(&context);
+        self.report_for(scenario, &scenario_to_context(scenario))
+    }
+
+    /// Like [`Self::evaluate_scenario_report`], plus context the scenario
+    /// document cannot carry yet (e.g. `landscape`). An overlay key may not
+    /// replace a value derived from the scenario.
+    pub fn evaluate_scenario_report_with(
+        &self,
+        scenario: &Scenario,
+        overlay: &Value,
+    ) -> Result<StandardsReport, ReportError> {
+        let mut context = scenario_to_context(scenario);
+        merge_overlay(&mut context, overlay)?;
+        Ok(self.report_for(scenario, &context))
+    }
+
+    fn report_for(&self, scenario: &Scenario, context: &Value) -> StandardsReport {
+        let reports = self.evaluate(context);
         let mut counts = StandardsCounts::default();
         let mut catalogs = Vec::with_capacity(reports.len());
         for report in &reports {
             let profile = self
                 .profile(&report.catalog)
                 .unwrap_or_else(|| panic!("catalog `{}` was not loaded", report.catalog));
-            let catalog = wire::catalog_wire(profile, report, &context);
+            let catalog = wire::catalog_wire(profile, report, context);
             counts.add(&catalog.counts);
             catalogs.push(catalog);
         }
@@ -117,6 +134,7 @@ impl Adapter {
             },
             counts,
             catalogs,
+            delay_quality: los::delay_quality(!scenario.signals.plans.is_empty()),
         }
     }
 
@@ -190,6 +208,14 @@ impl std::error::Error for ReportError {}
 /// Parse a scenario document and evaluate the Massachusetts catalogs into the
 /// compact JSON wire report consumed by the browser bridge.
 pub fn evaluate_scenario_json(document: &str) -> Result<String, ReportError> {
+    evaluate_scenario_json_with_context(document, None)
+}
+
+/// [`evaluate_scenario_json`] plus an optional JSON object of extra context.
+pub fn evaluate_scenario_json_with_context(
+    document: &str,
+    overlay: Option<&str>,
+) -> Result<String, ReportError> {
     let scenario = scenario::scenario_from_json(document).map_err(|error| ReportError {
         code: "invalid_scenario",
         message: error.to_string(),
@@ -198,9 +224,38 @@ pub fn evaluate_scenario_json(document: &str) -> Result<String, ReportError> {
         code: "invalid_catalog",
         message: error.to_string(),
     })?;
-    let report = adapter.evaluate_scenario_report(&scenario);
+    let report = match overlay {
+        None => adapter.evaluate_scenario_report(&scenario),
+        Some(text) => {
+            let overlay: Value = serde_json::from_str(text).map_err(|error| ReportError {
+                code: "invalid_context",
+                message: error.to_string(),
+            })?;
+            adapter.evaluate_scenario_report_with(&scenario, &overlay)?
+        }
+    };
     serde_json::to_string(&report).map_err(|error| ReportError {
         code: "report_failed",
         message: error.to_string(),
     })
+}
+
+/// Add overlay keys to the derived context, refusing to replace derived ones.
+fn merge_overlay(context: &mut Value, overlay: &Value) -> Result<(), ReportError> {
+    let (Value::Object(context), Value::Object(overlay)) = (context, overlay) else {
+        return Err(ReportError {
+            code: "invalid_context",
+            message: "extra context must be a JSON object".to_owned(),
+        });
+    };
+    for (key, value) in overlay {
+        if context.contains_key(key) {
+            return Err(ReportError {
+                code: "invalid_context",
+                message: format!("context key `{key}` is derived from the scenario and cannot be overridden"),
+            });
+        }
+        context.insert(key.clone(), value.clone());
+    }
+    Ok(())
 }

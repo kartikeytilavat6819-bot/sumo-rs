@@ -73,11 +73,11 @@ fn outcome_name(outcome: RuleOutcome) -> &'static str {
 }
 
 #[test]
-fn loads_all_four_massachusetts_catalogs() {
+fn loads_all_massachusetts_catalogs() {
     let adapter = Adapter::load_massachusetts().unwrap();
     assert_eq!(
         adapter.catalog_ids(),
-        ["ma-design", "ma-mutcd", "mbta", "ma-bike"]
+        ["ma-design", "ma-mutcd", "mbta", "ma-bike", "ma-streetscape"]
     );
     for catalog in adapter.catalog_ids() {
         let profile = adapter.profile(catalog).unwrap();
@@ -127,7 +127,7 @@ fn scenario_maps_to_nested_context_in_catalog_units() {
 fn every_result_is_linked_to_its_source_document() {
     let adapter = Adapter::load_massachusetts().unwrap();
     let reports = adapter.evaluate_scenario(&sample_scenario());
-    assert_eq!(reports.len(), 4);
+    assert_eq!(reports.len(), 5);
 
     for report in &reports {
         assert_eq!(report.summary.evaluated, report.summary.passed + report.summary.violations + report.summary.warnings);

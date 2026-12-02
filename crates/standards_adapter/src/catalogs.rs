@@ -17,7 +17,7 @@ pub struct CatalogSet {
     pub profiles: Vec<(String, StandardsProfile)>,
 }
 
-/// Load the Massachusetts MUTCD, MassDOT design, MBTA, and bike catalogs.
+/// Load the Massachusetts MUTCD, MassDOT design, MBTA, bike, and streetscape catalogs.
 pub fn load_massachusetts() -> Result<CatalogSet, RuleError> {
     let mut profiles = Vec::new();
 
@@ -47,6 +47,12 @@ pub fn load_massachusetts() -> Result<CatalogSet, RuleError> {
             "Massachusetts bicycle facilities",
         )?,
     ));
+
+    let streetscape: StandardsProfile = serde_json::from_str(include_str!(
+        "../../../data/standards/ma-streetscape/profile.json"
+    ))
+    .map_err(|error| RuleError::InvalidJson(error.to_string()))?;
+    profiles.push(("ma-streetscape".to_owned(), streetscape));
 
     Ok(CatalogSet { profiles })
 }

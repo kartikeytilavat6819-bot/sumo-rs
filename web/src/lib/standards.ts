@@ -67,11 +67,31 @@ export interface StandardsCatalog {
   results: StandardsResult[];
 }
 
+/** One LOS band: delay above the previous bound, up to `maxDelayS` inclusive; null = open-ended. */
+export interface LosBand {
+  band: string;
+  maxDelayS: number | null;
+}
+
+/** Cited LOS thresholds for the scenario's control type, shipped by the evaluator. */
+export interface DelayQualityModel {
+  control: string;
+  measure: string;
+  /** Empty when no published threshold applies; `reason` says why. */
+  bands: LosBand[];
+  reason: string | null;
+  caveat: string;
+  section: string;
+  source: StandardsSource;
+}
+
 export interface StandardsReport {
   schemaVersion: number;
   scenario: { id: string; revision: number; name: string };
   counts: StandardsCounts;
   catalogs: StandardsCatalog[];
+  /** Null when the evaluator predates the LOS model. */
+  delayQuality: DelayQualityModel | null;
 }
 
 export class StandardsProtocolError extends Error {
@@ -90,7 +110,7 @@ const OUTCOMES: StandardsOutcome[] = [
   'not_evaluated',
 ];
 
-/** `accept` = pass + error counts. */
+/** The "not evaluated" headline: not applicable + no data. */
 export function notEvaluatedTotal(counts: StandardsCounts): number {
   return counts.notApplicable + counts.notEvaluated;
 }
@@ -204,6 +224,43 @@ function parseCatalog(value: unknown, index: number): StandardsCatalog {
   };
 }
 
+function parseDelayQuality(value: unknown): DelayQualityModel | null {
+  if (value === undefined || value === null) return null;
+  const where = 'delayQuality';
+  if (!isRecord(value)) throw new StandardsProtocolError(`${where} must be an object`);
+  let previous = -Infinity;
+  const bands = array(value, 'bands', where).map((entry, index) => {
+    const at = `${where}.bands[${index}]`;
+    if (!isRecord(entry)) throw new StandardsProtocolError(`${at} must be an object`);
+    const max = entry.maxDelayS ?? null;
+    if (max !== null && (typeof max !== 'number' || !(max > previous))) {
+      throw new StandardsProtocolError(`${at}.maxDelayS must be an increasing number or null`);
+    }
+    if (previous === Infinity) throw new StandardsProtocolError(`${at} follows the open-ended band`);
+    previous = max ?? Infinity;
+    return { band: text(entry, 'band', at), maxDelayS: max };
+  });
+  return {
+    control: text(value, 'control', where),
+    measure: text(value, 'measure', where),
+    bands,
+    reason: optionalText(value, 'reason', where),
+    caveat: text(value, 'caveat', where),
+    section: text(value, 'section', where),
+    source: parseSource(value.source, `${where}.source`),
+  };
+}
+
+/**
+ * LOS letter for a measured delay, or null when the model has no threshold for
+ * this control type or the delay is not available. Bounds are inclusive.
+ */
+export function losBand(model: DelayQualityModel | null, delayS: number | null): string | null {
+  if (model === null || delayS === null || !Number.isFinite(delayS) || delayS < 0) return null;
+  const band = model.bands.find((entry) => entry.maxDelayS === null || delayS <= entry.maxDelayS);
+  return band?.band ?? null;
+}
+
 /** Validate a report. A newer contract is rejected, never half-read (A13). */
 export function parseStandardsReport(value: unknown): StandardsReport {
   if (!isRecord(value)) throw new StandardsProtocolError('Standards report must be a JSON object');
@@ -226,6 +283,7 @@ export function parseStandardsReport(value: unknown): StandardsReport {
     },
     counts: parseCounts(value.counts),
     catalogs: array(value, 'catalogs', 'report').map(parseCatalog),
+    delayQuality: parseDelayQuality(value.delayQuality),
   };
 }
 

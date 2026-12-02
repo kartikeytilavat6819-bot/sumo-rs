@@ -28,7 +28,7 @@ fn report_groups_every_catalog_and_names_the_scenario_revision() {
             .iter()
             .map(|catalog| catalog.id.as_str())
             .collect::<Vec<_>>(),
-        ["ma-design", "ma-mutcd", "mbta", "ma-bike"]
+        ["ma-design", "ma-mutcd", "mbta", "ma-bike", "ma-streetscape"]
     );
     assert!(report.catalogs.iter().all(|catalog| !catalog.results.is_empty()));
     assert!(report.catalogs.iter().all(|catalog| !catalog.version.is_empty()));
@@ -131,6 +131,94 @@ fn json_entry_point_rejects_an_invalid_document() {
     let error = evaluate_scenario_json("{}").unwrap_err();
     assert_eq!(error.code, "invalid_scenario");
     assert!(!error.message.is_empty());
+}
+
+fn greenery_outcomes(report: &StandardsReport) -> Vec<(String, String)> {
+    report
+        .catalogs
+        .iter()
+        .find(|catalog| catalog.id == "ma-streetscape")
+        .unwrap()
+        .results
+        .iter()
+        .map(|result| (result.rule_id.clone(), result.outcome.clone()))
+        .collect()
+}
+
+#[test]
+fn greenery_is_not_evaluated_without_a_recorded_requirement() {
+    let outcomes = greenery_outcomes(&sample_report());
+    assert_eq!(
+        outcomes,
+        [
+            ("MA-GREEN-001".to_owned(), "not_evaluated".to_owned()),
+            ("MA-GREEN-002".to_owned(), "not_evaluated".to_owned()),
+            ("MA-GREEN-003".to_owned(), "not_evaluated".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn greenery_compares_only_against_a_sourced_local_requirement() {
+    let adapter = Adapter::load_massachusetts().unwrap();
+    let overlay = serde_json::json!({"landscape": {
+        "requirement_source": "Town tree bylaw s.4 (example)",
+        "street_trees_required": 6,
+        "street_trees_provided": 4,
+        "planted_area_required_sq_ft": 400,
+        "planted_area_provided_sq_ft": 450,
+        "public_shade_trees_removed": 2,
+        "tree_warden_hearing_held": true,
+        "within_state_highway": false
+    }});
+    let report = adapter
+        .evaluate_scenario_report_with(&sample_scenario(), &overlay)
+        .unwrap();
+    assert_eq!(
+        greenery_outcomes(&report),
+        [
+            ("MA-GREEN-001".to_owned(), "error".to_owned()),
+            ("MA-GREEN-002".to_owned(), "pass".to_owned()),
+            ("MA-GREEN-003".to_owned(), "pass".to_owned()),
+        ]
+    );
+
+    // A required amount without its source is not evaluated, never assumed.
+    let unsourced = serde_json::json!({"landscape": {
+        "street_trees_required": 6,
+        "street_trees_provided": 4
+    }});
+    let report = adapter
+        .evaluate_scenario_report_with(&sample_scenario(), &unsourced)
+        .unwrap();
+    assert_eq!(greenery_outcomes(&report)[0].1, "not_evaluated");
+}
+
+#[test]
+fn context_overlay_cannot_replace_scenario_values() {
+    let adapter = Adapter::load_massachusetts().unwrap();
+    let error = adapter
+        .evaluate_scenario_report_with(&sample_scenario(), &serde_json::json!({"signal": {}}))
+        .unwrap_err();
+    assert_eq!(error.code, "invalid_context");
+    assert!(error.message.contains("`signal`"));
+    let error = standards_adapter::evaluate_scenario_json_with_context(SAMPLE_SCENARIO, Some("[]"))
+        .unwrap_err();
+    assert_eq!(error.code, "invalid_context");
+}
+
+#[test]
+fn signalized_sample_ships_cited_los_thresholds() {
+    let report = sample_report();
+    let model = &report.delay_quality;
+    assert_eq!(model.control, "signalized");
+    assert_eq!(model.bands.len(), 6);
+    assert_eq!(model.bands[0].max_delay_s, Some(10.0));
+    assert_eq!(model.bands[5].max_delay_s, None);
+    assert!(model.source.url.starts_with("https://"));
+    let value: serde_json::Value =
+        serde_json::from_str(&evaluate_scenario_json(SAMPLE_SCENARIO).unwrap()).unwrap();
+    assert_eq!(value["delayQuality"]["bands"][4]["maxDelayS"], serde_json::json!(80.0));
 }
 
 fn outcome_of(name: &str) -> standards::RuleOutcome {
