@@ -1,0 +1,25 @@
+﻿Cached lookup formulas   closed
+Conflict gap core        closed
+Conflict handlers        closed
+Exact object mapping     closed
+Full decision model      closed
+Lane change core         closed
+Lane gap acceptance      closed
+Live SUMO integration    closed
+Pedestrian population    closed
+Pedestrian social force  closed
+Priority rule core       closed
+RBC controller           closed
+Signal controller        closed
+Signal state core        closed
+SUMO decision adapters   closed
+Vehicle insertion        closed
+W74 z sampler            closed
+Engine API               idle
+Pedestrian step          idle
+Project1 calibration     idle
+RBC runtime              idle
+Signal engine            idle
+VAP parser core          idle
+VAP runtime              idle
+Wire SUMO adapters       idle
