@@ -16,6 +16,7 @@ interface MetricsPanelProps {
 
 const CHART_WIDTH = 640;
 const CHART_HEIGHT = 150;
+const SPARSE_BINS = 10;
 
 function identityLabel(results: ResultsDocument): string {
   const { run } = results;
@@ -39,6 +40,7 @@ export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBasel
       .join(' ');
   const baselinePoints = baseline ? chartPoints(baseline.bins, selectedMetric, CHART_WIDTH, CHART_HEIGHT, domain, timeDomain) : [];
   const resultsPoints = results ? chartPoints(results.bins, selectedMetric, CHART_WIDTH, CHART_HEIGHT, domain, timeDomain) : [];
+  const sparse = resultsPoints.length > 0 && resultsPoints.length < SPARSE_BINS;
   const areaPath =
     resultsPoints.length > 0
       ? `${toPath(resultsPoints)} L${CHART_WIDTH},${CHART_HEIGHT} L0,${CHART_HEIGHT} Z`
@@ -79,6 +81,7 @@ export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBasel
           <div className="metric-grid">
             {RESULT_METRICS.map((metric) => {
               const row = results.summary.find((entry) => entry.metric === metric);
+              const sampleSize = row?.sampleSize ?? 0;
               const delta = comparison?.metrics.find((entry) => entry.metric === metric)?.delta ?? null;
               const improved =
                 delta === null ? null : metricDirection(metric) === 'lower' ? delta < 0 : delta > 0;
@@ -100,9 +103,14 @@ export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBasel
                   aria-pressed={selectedMetric === metric}
                 >
                   <span className="metric-title">{METRIC_LABELS[metric]}</span>
-                  <span className="metric-value">{formatMetric(metric, row?.value ?? null)}</span>
+                  {/* n = 0 is "not measured", never a zero claim (a printed 0 veh/h reads as gridlock). */}
+                  {sampleSize > 0 ? (
+                    <span className="metric-value">{formatMetric(metric, row?.value ?? null)}</span>
+                  ) : (
+                    <span className="metric-value unmeasured">Not measured</span>
+                  )}
                   <span className="metric-unit">
-                    {metricUnit(metric)} · n={row?.sampleSize ?? 0}
+                    {metricUnit(metric)} · n={sampleSize}
                   </span>
                   <span className={`metric-delta ${deltaClass}`}>{deltaText}</span>
                 </button>
@@ -160,7 +168,11 @@ export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBasel
                   </g>
                 );
               })}
-              {areaPath !== '' && <path d={areaPath} fill="url(#chart-fill)" />}
+              {/* Too few bins for a trend: draw points, not a filled area. */}
+              {sparse && resultsPoints.map((point) => (
+                <circle key={`${point.x}-${point.y}`} cx={point.x} cy={point.y} r="4" className="chart-point" />
+              ))}
+              {!sparse && areaPath !== '' && <path d={areaPath} fill="url(#chart-fill)" />}
               {baselinePoints.length > 0 && <path d={toPath(baselinePoints)} className="chart-line-baseline" />}
               {resultsPoints.length > 0 && <path d={toPath(resultsPoints)} className="chart-line-scenario" />}
               {[0, 1 / 3, 2 / 3, 1].map((fraction) => (

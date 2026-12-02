@@ -18,7 +18,7 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
       <div className="panel-intro">
         <span className="eyebrow">Traffic demand</span>
         <h2>Demand</h2>
-        <p>Design demand for the run request. Nothing here is sent to the bridge in this build.</p>
+        <p>Design preview: not simulated in this build. Nothing here is sent to the simulation.</p>
       </div>
 
       {disabled && (
@@ -31,7 +31,7 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
       <label className="field">
         <span className="field-heading">
           <span>Passenger vehicles</span>
-          <output>{value.passengerVehiclesPerHour.toLocaleString('en-US')} veh/h</output>
+          <output aria-hidden="true">{value.passengerVehiclesPerHour.toLocaleString('en-US')} veh/h</output>
         </span>
         <input
           type="range"
@@ -39,16 +39,17 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
           max="1600"
           step="20"
           value={value.passengerVehiclesPerHour}
+          aria-valuetext={`${value.passengerVehiclesPerHour.toLocaleString('en-US')} vehicles per hour`}
           disabled={disabled}
           onChange={(event) => update('passengerVehiclesPerHour', Number(event.target.value))}
         />
-        <span className="field-scale"><span>300</span><span>1,600</span></span>
+        <span className="field-scale" aria-hidden="true"><span>300</span><span>1,600</span></span>
       </label>
 
       <label className="field">
         <span className="field-heading">
           <span>Bus trips</span>
-          <output>{value.busesPerHour} buses/h</output>
+          <output aria-hidden="true">{value.busesPerHour} buses/h</output>
         </span>
         <input
           type="range"
@@ -56,10 +57,11 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
           max="60"
           step="1"
           value={value.busesPerHour}
+          aria-valuetext={`${value.busesPerHour} buses per hour`}
           disabled={disabled}
           onChange={(event) => update('busesPerHour', Number(event.target.value))}
         />
-        <span className="field-scale"><span>0</span><span>60</span></span>
+        <span className="field-scale" aria-hidden="true"><span>0</span><span>60</span></span>
       </label>
 
       <div className="derived-value">
@@ -72,7 +74,7 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
         <div><span>Per 15 min</span><strong>{Math.round(vehiclesPerHour / 4)}</strong></div>
       </div>
       <p className="fine-print">
-        The P11 bridge contract covers scene and snapshot frames only; there is no run request yet.
+        The simulation only streams recorded steps today; there is no way to request a run with this demand yet.
       </p>
     </div>
   );
