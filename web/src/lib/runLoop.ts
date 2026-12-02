@@ -47,8 +47,13 @@ export interface ScenarioDocument {
   [key: string]: unknown;
 }
 
+/** Per-edge cross-sections that differ from the default, by edge id. Their sidewalk width is ignored. */
+export type ApproachOverrides = Record<string, CrossSection>;
+
 export interface Design {
+  /** The default for every approach without an override. */
   crossSection: CrossSection;
+  approaches?: ApproachOverrides;
   demand: DemandSettings;
 }
 
@@ -124,17 +129,22 @@ export function hourlyVolume(flows: ScenarioFlow[], vehicleType: string): number
  * P10 model (MVP gap G2), so its width is carried from the caller.
  */
 export function designFromScenario(doc: ScenarioDocument, sidewalkWidthM: number): Design {
-  const lanes = doc.road.edges[0]?.lanes ?? [];
-  const general = lanes.filter(isGeneral);
-  const anyLane = (use: string) => doc.road.edges.some((edge) => edge.lanes.some((lane) => lane.use === use));
+  const sections = doc.road.edges.map((edge) => edgeSection(edge, sidewalkWidthM));
+  // The most common general lane count is the default; ties go to the earlier edge.
+  const counts = new Map<number, number>();
+  for (const section of sections) counts.set(section.lanesPerDirection, (counts.get(section.lanesPerDirection) ?? 0) + 1);
+  const modal = sections.reduce<CrossSection | undefined>(
+    (best, section) => (best === undefined || counts.get(section.lanesPerDirection)! > counts.get(best.lanesPerDirection)! ? section : best),
+    undefined,
+  );
+  const crossSection = modal ?? edgeSection({ id: '', lanes: [] }, sidewalkWidthM);
+  const approaches: ApproachOverrides = {};
+  doc.road.edges.forEach((edge, index) => {
+    if (!sameRoad(sections[index], crossSection)) approaches[edge.id] = sections[index];
+  });
   return {
-    crossSection: {
-      lanesPerDirection: general.length,
-      laneWidthM: general[0]?.width_m ?? 3.5,
-      sidewalkWidthM,
-      busLane: anyLane('bus'),
-      bikeLane: anyLane('bicycle'),
-    },
+    crossSection,
+    approaches,
     demand: {
       passengerVehiclesPerHour: Math.round(hourlyVolume(doc.demand.flows, 'passenger')),
       busesPerHour: Math.round(hourlyVolume(doc.demand.flows, 'bus')),
@@ -142,16 +152,55 @@ export function designFromScenario(doc: ScenarioDocument, sidewalkWidthM: number
   };
 }
 
-/** Same simulated design. The sidewalk is not in the scenario model (G2), so it never makes results stale. */
+/** The cross-section one edge has today. */
+function edgeSection(edge: ScenarioEdge, sidewalkWidthM: number): CrossSection {
+  const general = edge.lanes.filter(isGeneral);
+  return {
+    lanesPerDirection: general.length,
+    laneWidthM: general[0]?.width_m ?? 3.5,
+    sidewalkWidthM,
+    busLane: edge.lanes.some((lane) => lane.use === 'bus'),
+    bikeLane: edge.lanes.some((lane) => lane.use === 'bicycle'),
+  };
+}
+
+/** The cross-section `design` gives one edge: its override, else the default. */
+export function approachSection(design: Pick<Design, 'crossSection' | 'approaches'>, edgeId: string): CrossSection {
+  const override = design.approaches?.[edgeId];
+  return override ? { ...override, sidewalkWidthM: design.crossSection.sidewalkWidthM } : design.crossSection;
+}
+
+/** `overrides` with edge `edgeId` set to `section`; a section equal to the default drops the override. */
+export function withApproach(
+  overrides: ApproachOverrides,
+  defaultSection: CrossSection,
+  edgeId: string,
+  section: CrossSection | null,
+): ApproachOverrides {
+  const { [edgeId]: _dropped, ...rest } = overrides;
+  return section === null || sameRoad(section, defaultSection) ? rest : { ...rest, [edgeId]: section };
+}
+
+/** Panel label of one edge: its name, else `Approach N (id)`. */
+export function approachLabel(edge: ScenarioEdge, index: number): string {
+  return typeof edge.name === 'string' && edge.name.trim() !== '' ? edge.name : `Approach ${index + 1} (${edge.id})`;
+}
+
+/**
+ * Same simulated design. The sidewalk is not in the scenario model (G2), so it never makes results stale.
+ * Overrides compare by the section each edge ends up with, so one equal to the default is no change.
+ */
 export function sameDesign(left: Design, right: Design): boolean {
+  const edgeIds = new Set([...Object.keys(left.approaches ?? {}), ...Object.keys(right.approaches ?? {})]);
   return (
     sameRoad(left.crossSection, right.crossSection) &&
+    [...edgeIds].every((id) => sameRoad(approachSection(left, id), approachSection(right, id))) &&
     left.demand.passengerVehiclesPerHour === right.demand.passengerVehiclesPerHour &&
     left.demand.busesPerHour === right.demand.busesPerHour
   );
 }
 
-function sameRoad(left: CrossSection, right: CrossSection): boolean {
+export function sameRoad(left: CrossSection, right: CrossSection): boolean {
   return (
     left.lanesPerDirection === right.lanesPerDirection &&
     left.laneWidthM === right.laneWidthM &&
@@ -218,9 +267,11 @@ export function buildScenario(base: ScenarioDocument, design: Design, revision: 
   document.revision = revision;
   const notes: string[] = [];
   const baseDesign = designFromScenario(base, design.crossSection.sidewalkWidthM);
-  if (!sameRoad(design.crossSection, baseDesign.crossSection)) {
-    document.road.edges = document.road.edges.map((edge) => ({ ...edge, lanes: designLanes(edge, design.crossSection) }));
-  }
+  // Only edges whose section changed get new lanes; the rest stay verbatim.
+  document.road.edges = document.road.edges.map((edge) => {
+    const section = approachSection(design, edge.id);
+    return sameRoad(section, approachSection(baseDesign, edge.id)) ? edge : { ...edge, lanes: designLanes(edge, section) };
+  });
   let flows = document.demand.flows;
   flows = scaleFlows(flows, 'passenger', design.demand.passengerVehiclesPerHour, notes);
   flows = scaleFlows(flows, 'bus', design.demand.busesPerHour, notes);
