@@ -23,6 +23,8 @@ export interface ScenarioPreset {
   description: string;
   seed: number;
   crossSection: CrossSection;
+  /** Per-approach cross-section overrides, keyed by edge id. */
+  approaches?: Record<string, CrossSection>;
   demand: DemandSettings;
 }
 

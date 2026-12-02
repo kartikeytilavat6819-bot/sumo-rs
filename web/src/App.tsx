@@ -166,7 +166,11 @@ export function App() {
     ? { ...baselineScenario, name: baseDoc?.name ?? baselineScenario.name, ...baselineDesign }
     : baselineScenario;
   const scenario = isBaseline ? baselinePreset : experiment;
-  const experimentDesign: Design = { crossSection: experiment.crossSection, demand: experiment.demand };
+  const experimentDesign: Design = {
+    crossSection: experiment.crossSection,
+    approaches: experiment.approaches,
+    demand: experiment.demand,
+  };
   const isBaselineDesign = baselineDesign !== null && sameDesign(experimentDesign, baselineDesign);
   const edited = lastRun !== null && !sameDesign(experimentDesign, lastRun.design);
   const phase = runPhase(baseDoc !== null, request, lastRun, edited, bridge.run);
@@ -711,7 +715,14 @@ export function App() {
               aria-labelledby={`tab-${panelTab}`}
             >
               {panelTab === 'geometry' && (
-                <CrossSectionPanel value={scenario.crossSection} disabled={isBaseline} onChange={updateCrossSection} />
+                <CrossSectionPanel
+                  value={scenario.crossSection}
+                  disabled={isBaseline}
+                  onChange={updateCrossSection}
+                  edges={baseDoc?.road.edges}
+                  overrides={experiment.approaches}
+                  onChangeOverrides={(approaches) => setExperiment((current) => ({ ...current, approaches }))}
+                />
               )}
               {panelTab === 'demand' && (
                 <DemandPanel
