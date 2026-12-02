@@ -135,6 +135,17 @@ npm run dev
 Open the local URL printed by Vite (default `http://127.0.0.1:5173`). Without a bridge the viewport
 shows a "waiting for a SUMO network" state; it never falls back to invented vehicles.
 
+### Real locations (OpenStreetMap)
+
+The **Location** panel searches a place (Nominatim), lists the intersections within 200/400/800 m
+that have three or more approaches, and loads the one you pick as the design to run. The bridge
+fetches the OSM extract, keeps the real approach centrelines and reads lane counts, widths, speeds,
+one-way rules, bus/cycle lanes and traffic signals from the OSM tags; demand is estimated from the
+road class because OSM has no counts. Attribution: © OpenStreetMap contributors (ODbL). It is a
+simplified study network, not a survey, and the panel says so.
+
+Loading a location clears any baseline: results from another intersection are not comparable.
+
 ## Verify
 
 ```sh

@@ -52,7 +52,7 @@ Options:
 | `--standards-bin` | `standards-eval` binary for `/standards` (also `$STANDARDS_EVAL_BIN`) |
 | `--out-dir` | where compiled files go (default: a temp dir) |
 | `--begin`, `--end`, `--step`, `--seed` | run window when no scenario is given |
-| `--speed` | simulated seconds per wall-clock second while playing (default 1.0) |
+| `--speed` | simulated seconds per wall-clock second while playing (default 8.0: the 10-minute sample run finishes in about 75 s) |
 | `--host`, `--port` | listener (default `127.0.0.1:8765`) |
 
 One process owns one run at a time; `POST /run` replaces it. Several browsers may
@@ -114,6 +114,36 @@ unknown node/edge references, ids that are not `[A-Za-z0-9_.:-]+`, a bad run win
 or seed), `run_in_progress` (409, a rebuild is already running), `compile_failed`
 (422, netconvert's message), `compile_unavailable` (503, no `--netconvert`),
 `run_failed` (500).
+
+## Location endpoints (OpenStreetMap)
+
+Pick a real intersection and turn it into a runnable scenario. The extract comes
+from the public OSM map API (`api.openstreetmap.org/api/0.6/map`) for a small
+bounding box, so no Overpass instance is needed; place search is proxied to
+Nominatim so the request carries a User-Agent.
+
+```bash
+POST /location/search    # {"query": "Kendall Square, Cambridge"} -> {"results": [{label, lat, lon}]}
+POST /location/survey    # {"lat", "lon", "radius_m"} -> {surveyId, junctions: [{id, name, approaches,
+                         #   classes, distanceM, signals}], source: {license: "ODbL-1.0", ...}}
+POST /location/scenario  # {"surveyId", "junctionId", "label"} -> {scenario, source}
+```
+
+`survey` keeps the parsed extract in memory (last 8 surveys) so choosing a
+junction does not fetch it again. `scenario` builds a P10 document for that
+junction: one node at the junction, one endpoint per approach clipped to 140 m,
+an inbound and/or outbound edge per approach (one-way rules from the tags), lane
+counts/widths/speeds from the tags, bus/cycle lanes from `busway`/`cycleway`, a
+signal plan when the junction is tagged `traffic_signals`, and demand estimated
+from the road class (OSM has no counts). The document compiles with the Rust
+netconvert like any other scenario.
+
+Failures: `bad_query` (400), `bad_coordinates` (400), `unknown_survey` /
+`unknown_junction` (404), `too_few_approaches` / `unusable_junction` (422),
+`bad_osm` (502), `osm_unavailable` / `geocoder_unavailable` (503).
+
+The browser shows the attribution `© OpenStreetMap contributors (ODbL)` and the
+source note, and nothing claims the model is a survey.
 
 ## Standards endpoint
 
