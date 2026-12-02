@@ -236,7 +236,7 @@ h1, h2, h3, p { margin: 0; }
 .scenario-pill.baseline { color: #536a5c; background: #e8eee7; border: 1px solid #d7e1d5; }
 .scenario-pill.experiment { color: #7a5524; background: #f7efdf; border: 1px solid #ecdfc5; }
 
-.workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr) 318px; gap: 18px; align-items: stretch; }
+.workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr) 318px; gap: 18px; align-items: start; }
 .viewport-card, .inspector-card, .chart-card {
   background: #fff;
   border: 1px solid var(--line);
@@ -283,7 +283,7 @@ h1, h2, h3, p { margin: 0; }
 .signal-amber { background: #e3a73e; box-shadow: 0 0 0 3px #f8eedb; }
 .signal-red { background: #d7665d; box-shadow: 0 0 0 3px #f6e5e2; }
 
-.scene-wrap { position: relative; min-height: 390px; flex: 1; overflow: hidden; background: #dce8e3; }
+.scene-wrap { position: relative; min-height: 390px; max-height: 62vh; flex: 1; overflow: hidden; background: #dce8e3; }
 .scene-canvas { position: absolute; inset: 0; }
 .scene-canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .scene-view-controls {
