@@ -32,6 +32,29 @@ def load_sumo(path):
     return counts, speeds
 
 
+def load_links(vissim_path, sumo_path):
+    """Speeds (mph) keyed by (link, t); SUMO internal lanes are skipped like calibration 3."""
+    vis, sumo = collections.defaultdict(list), collections.defaultdict(list)
+    for row in csv.DictReader(open(vissim_path, encoding="utf-8")):
+        vis[(row["Link"], round(float(row["t"]), 1))].append(float(row["Speed"]))
+    for ts in ET.parse(sumo_path).getroot().findall("timestep"):
+        t = round(float(ts.get("time")), 1)
+        for veh in ts.findall("vehicle"):
+            lane = veh.get("lane")
+            if not lane.startswith(":"):
+                sumo[(lane.rsplit("_", 1)[0], t)].append(float(veh.get("speed")) * MPS_TO_MPH)
+    return vis, sumo
+
+
+def per_link_mae(vis, sumo):
+    """{link: (overlap steps, MAE or None)} over VISSIM links (connectors >= 10000 have no SUMO edge)."""
+    out = {}
+    for link in sorted({l for l, _ in vis if int(l) < 10000}, key=int):
+        errs = [abs(mean(sumo[k]) - mean(vis[k])) for k in vis if k[0] == link and k in sumo]
+        out[link] = (len(errs), mean(errs) if errs else None)
+    return out
+
+
 def mean(values):
     return sum(values) / len(values) if values else 0.0
 
@@ -61,6 +84,14 @@ def main():
                 f"  mean {mean(vs[t]):6.2f} vs {mean(ss[t]):6.2f} mph"
             )
     print("wrote", args.out)
+
+    links = per_link_mae(*load_links(args.vissim_csv, args.sumo_fcd))
+    hit = [l for l, (n, _) in links.items() if n]
+    print("links overlapping: %d of %d" % (len(hit), len(links)))
+    for link, (n, mae) in links.items():
+        print("  link %3s  overlap %4d  MAE %s" % (link, n, "%6.2f mph" % mae if mae is not None else "     -"))
+    if hit:
+        print("mean link MAE: %.2f mph" % mean([links[l][1] for l in hit]))
 
 
 if __name__ == "__main__":

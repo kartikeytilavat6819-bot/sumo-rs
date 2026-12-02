@@ -43,6 +43,13 @@ def main():
             "vehComp": vol_elem.get("vehComp"),
         })
 
+    # connector successors: VISSIM vehicles keep driving past a route's destLink
+    succ = {}
+    for ln in root.iter("link"):
+        fl, tl = ln.find("fromLinkEndPt"), ln.find("toLinkEndPt")
+        if fl is not None and tl is not None:
+            succ.setdefault(int(fl.get("link")), set()).add(int(tl.get("link")))
+
     # routing decisions by decision link
     decisions = {}
     for dec in root.iter("vehicleRoutingDecisionStatic"):
@@ -76,6 +83,13 @@ def main():
                 d = int(dest)
                 if str(d) in edges and d not in seq:
                     seq.append(d)
+            # follow the only connector out of the route end (4->12->21, 7->22) until the network ends
+            # shortcut: stops where a link has >1 successor (VISSIM picks one at random), add a split if a net needs it
+            while seq and len(succ.get(seq[-1], ())) == 1:
+                nxt = next(iter(succ[seq[-1]]))
+                if str(nxt) not in edges or nxt in seq:
+                    break
+                seq.append(nxt)
             if len(seq) >= 2:
                 valid.append((seq, w))
         if not valid:

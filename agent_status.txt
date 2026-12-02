@@ -1,4 +1,6 @@
 ACTIVE
+collision retry            Kartikey  running
+vissim ref retry           Kartikey  running
+sumo lanechange            Kartikey  running
 
-QUEUED: 0   DONE: 39   ACCOUNT: Kartikey
-ALL TASKS DONE
+QUEUED: 0   DONE: 40   FAILED: 0   ACCOUNT: Kartikey
