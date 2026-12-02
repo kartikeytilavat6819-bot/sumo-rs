@@ -31,9 +31,11 @@ pub mod lane_change_gap;
 pub mod mapping;
 pub mod pedestrian;
 pub mod pedestrian_population;
+pub mod pedestrian_step;
 pub mod platoon;
 pub mod priority_real;
 pub mod rbc_controller;
+pub mod rbc_runtime;
 pub mod rng;
 pub mod signal_controller;
 pub mod signal_real;
@@ -45,6 +47,7 @@ pub mod step;
 pub mod sumo_adapters;
 pub mod thresholds;
 pub mod vap;
+pub mod vap_runtime;
 pub mod z_sample;
 
 /// Model ids stored in `CDrivingBehavior + 0x30`.
