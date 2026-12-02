@@ -4,7 +4,10 @@
 //! wire report from `standards_adapter` to stdout. Failures still write a JSON
 //! object `{"error":{"code","message"}}` so the bridge can report the reason.
 //!
-//! Usage: standards-eval --scenario <scenario.json> | standards-eval < file
+//! Usage: standards-eval [--context <context.json>] --scenario <scenario.json> | standards-eval < file
+//!
+//! `--context` adds evaluation-context keys the scenario cannot carry yet,
+//! such as `landscape` (see data/standards/ma-streetscape/README.md).
 
 use std::io::Read;
 use std::process::ExitCode;
@@ -31,8 +34,15 @@ fn main() -> ExitCode {
 fn run() -> Result<String, standards_adapter::ReportError> {
     let mut args = std::env::args().skip(1);
     let mut path: Option<String> = None;
+    let mut context_path: Option<String> = None;
     while let Some(argument) = args.next() {
         match argument.as_str() {
+            "--context" => {
+                context_path = Some(args.next().ok_or_else(|| standards_adapter::ReportError {
+                    code: "bad_arguments",
+                    message: "--context needs a path".to_owned(),
+                })?);
+            }
             "--scenario" => {
                 path = Some(args.next().ok_or_else(|| standards_adapter::ReportError {
                     code: "bad_arguments",
@@ -40,7 +50,7 @@ fn run() -> Result<String, standards_adapter::ReportError> {
                 })?);
             }
             "-h" | "--help" => {
-                println!("usage: standards-eval [--scenario <scenario.json>]");
+                println!("usage: standards-eval [--context <context.json>] [--scenario <scenario.json>]");
                 return Ok(String::new());
             }
             other => {
@@ -68,5 +78,14 @@ fn run() -> Result<String, standards_adapter::ReportError> {
         })?,
     };
 
-    standards_adapter::evaluate_scenario_json(&document)
+    let context = match context_path {
+        None => None,
+        Some(path) => Some(std::fs::read_to_string(&path).map_err(|error| {
+            standards_adapter::ReportError {
+                code: "unreadable_context",
+                message: format!("{path}: {error}"),
+            }
+        })?),
+    };
+    standards_adapter::evaluate_scenario_json_with_context(&document, context.as_deref())
 }

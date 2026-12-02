@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   StandardsProtocolError,
   fetchStandards,
+  losBand,
   notEvaluatedTotal,
   parseStandardsReport,
   standardsEndpoint,
@@ -60,12 +61,71 @@ const report = {
   ],
 };
 
+/** What `crates/standards_adapter/src/los.rs` sends for a signalized scenario. */
+const signalizedModel = {
+  control: 'signalized',
+  measure: 'Mean simulated time loss per vehicle (SUMO timeLoss), used in place of HCM control delay',
+  bands: [
+    { band: 'A', maxDelayS: 10 },
+    { band: 'B', maxDelayS: 20 },
+    { band: 'C', maxDelayS: 35 },
+    { band: 'D', maxDelayS: 55 },
+    { band: 'E', maxDelayS: 80 },
+    { band: 'F', maxDelayS: null },
+  ],
+  reason: null,
+  caveat: 'Delay-quality band from simulated delay only.',
+  section: 'Chapter 7, 7.1.2 Motor Vehicle Delay and Level of Service',
+  source: {
+    id: 'fhwa-hrt-04-091',
+    publisher: 'Federal Highway Administration',
+    title: 'Signalized Intersections: Informational Guide (FHWA-HRT-04-091)',
+    edition: 'August 2004',
+    revision: 'Table 33, restating HCM 2000 thresholds',
+    effectiveOn: null,
+    url: 'https://www.fhwa.dot.gov/publications/research/safety/04091/07.cfm',
+  },
+};
+
 describe('standards report contract', () => {
   it('accepts a schema v1 report and keeps the counts separate', () => {
     const parsed = parseStandardsReport(report);
     expect(parsed.scenario.id).toBe('ma-intersection');
     expect(parsed.catalogs[0].results[0].ruleId).toBe('MBTA-BS-DWELL-001');
     expect(notEvaluatedTotal(parsed.counts)).toBe(7);
+    // An evaluator without the LOS model still parses; LOS is then not evaluated.
+    expect(parsed.delayQuality).toBeNull();
+  });
+
+  it('parses the cited LOS model and bands delay with inclusive upper bounds', () => {
+    const parsed = parseStandardsReport({ ...report, delayQuality: signalizedModel });
+    const model = parsed.delayQuality;
+    expect(model?.source.url).toBe('https://www.fhwa.dot.gov/publications/research/safety/04091/07.cfm');
+    expect(losBand(model, 0)).toBe('A');
+    expect(losBand(model, 10)).toBe('A');
+    expect(losBand(model, 10.01)).toBe('B');
+    expect(losBand(model, 35)).toBe('C');
+    expect(losBand(model, 80)).toBe('E');
+    expect(losBand(model, 80.1)).toBe('F');
+    expect(losBand(model, null)).toBeNull();
+    expect(losBand(model, Number.NaN)).toBeNull();
+    expect(losBand(null, 12)).toBeNull();
+  });
+
+  it('gives no LOS letter where no delay threshold is defined', () => {
+    const parsed = parseStandardsReport({
+      ...report,
+      delayQuality: { ...signalizedModel, control: 'unsignalized', bands: [], reason: 'No signal plan.' },
+    });
+    expect(losBand(parsed.delayQuality, 12)).toBeNull();
+    expect(parsed.delayQuality?.reason).toBe('No signal plan.');
+  });
+
+  it('rejects LOS bands that are not increasing', () => {
+    const bands = [{ band: 'A', maxDelayS: 20 }, { band: 'B', maxDelayS: 10 }];
+    expect(() => parseStandardsReport({ ...report, delayQuality: { ...signalizedModel, bands } })).toThrow(
+      /increasing/,
+    );
   });
 
   it('rejects a newer report version instead of half-reading it', () => {

@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "id": "ma-streetscape",
+  "name": "Massachusetts landscaping and street trees",
+  "jurisdiction": "US-MA",
+  "version": "2026-12-01",
+  "sources": [
+    {
+      "id": "mgl-c87-s3",
+      "publisher": "Massachusetts General Court",
+      "title": "General Laws Part I, Title XIV, Chapter 87 (Shade Trees), Section 3",
+      "version": {
+        "edition": "M.G.L. c.87 s.3",
+        "revision": "text retrieved 2026-12-01",
+        "effective_on": null
+      },
+      "url": "https://malegislature.gov/Laws/GeneralLaws/PartI/TitleXIV/Chapter87/Section3"
+    },
+    {
+      "id": "dcr-tree-bylaw-guide-2021",
+      "publisher": "Massachusetts DCR Urban and Community Forestry Program",
+      "title": "Guide to Local Tree Bylaws for Communities in Massachusetts",
+      "version": {
+        "edition": "March 2021",
+        "revision": null,
+        "effective_on": null
+      },
+      "url": "https://www.mass.gov/doc/tree-bylaw-and-ordinance-guide/download"
+    }
+  ],
+  "rules": [
+    {
+      "id": "MA-GREEN-001",
+      "title": "Street trees meet the project's recorded local requirement",
+      "requirement": "Massachusetts sets no statewide minimum number of street trees. Where a local bylaw, ordinance, or permit condition sets one, the design provides at least that many. Not evaluated until the project records the required count and its local source; no default amount is assumed.",
+      "citation": {
+        "source_id": "dcr-tree-bylaw-guide-2021",
+        "section": "Local tree bylaws and ordinances",
+        "locator": "requirements are set by each community"
+      },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare",
+        "field": "landscape.requirement_source",
+        "operator": "ne",
+        "value": ""
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "compare_fields",
+          "field": "landscape.street_trees_provided",
+          "operator": "gte",
+          "other_field": "landscape.street_trees_required"
+        }
+      },
+      "exceptions": []
+    },
+    {
+      "id": "MA-GREEN-002",
+      "title": "Planted area meets the project's recorded local requirement",
+      "requirement": "Massachusetts sets no statewide minimum landscaped or planted area for a street. Where a local bylaw, ordinance, or permit condition sets one, the design provides at least that area. Not evaluated until the project records the required area and its local source; no default amount is assumed.",
+      "citation": {
+        "source_id": "dcr-tree-bylaw-guide-2021",
+        "section": "Local tree bylaws and ordinances",
+        "locator": "requirements are set by each community"
+      },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare",
+        "field": "landscape.requirement_source",
+        "operator": "ne",
+        "value": ""
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "compare_fields",
+          "field": "landscape.planted_area_provided_sq_ft",
+          "operator": "gte",
+          "other_field": "landscape.planted_area_required_sq_ft"
+        }
+      },
+      "exceptions": []
+    },
+    {
+      "id": "MA-GREEN-003",
+      "title": "Public hearing before removing public shade trees",
+      "requirement": "A public shade tree is not cut down or removed without a public hearing held by the tree warden after posted and published notice.",
+      "citation": {
+        "source_id": "mgl-c87-s3",
+        "section": "Section 3",
+        "locator": "public hearing and notice"
+      },
+      "severity": "error",
+      "applicability": {
+        "kind": "compare",
+        "field": "landscape.public_shade_trees_removed",
+        "operator": "gt",
+        "value": 0
+      },
+      "check": {
+        "kind": "automatic",
+        "predicate": {
+          "kind": "compare",
+          "field": "landscape.tree_warden_hearing_held",
+          "operator": "eq",
+          "value": true
+        }
+      },
+      "exceptions": [
+        {
+          "reason": "Trees within a state highway are under MassDOT care and control; no tree-warden hearing is required (DCR fact sheet, Laws Protecting Trees).",
+          "when": {
+            "kind": "compare",
+            "field": "landscape.within_state_highway",
+            "operator": "eq",
+            "value": true
+          }
+        }
+      ]
+    }
+  ]
+}
