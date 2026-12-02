@@ -1,0 +1,20 @@
+/* Per-approach cross-section list (CrossSectionPanel, multi-edge scenarios). */
+.approach-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.approach { border: 1px solid var(--line); border-radius: 8px; background: white; }
+.approach > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.approach[open] > summary { border-bottom: 1px solid var(--line); }
+.approach-name { overflow-wrap: anywhere; }
+.approach-lanes { flex: none; color: var(--muted); font-size: 12px; font-weight: 550; }
+.approach-custom { color: var(--green); }
+.approach-body { display: grid; gap: 14px; padding: 12px; }
+.approach-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.approach-actions .button:disabled { cursor: not-allowed; opacity: 0.55; }

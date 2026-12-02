@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BridgeRunStatus } from './bridge';
 import {
   RunRequestError,
+  approachLabel,
   bridgeHttpUrl,
   buildScenario,
   designFromScenario,
@@ -14,6 +15,7 @@ import {
   runPhase,
   runProgress,
   sameDesign,
+  withApproach,
   type RunRecord,
   type ScenarioDocument,
 } from './runLoop';
@@ -128,6 +130,72 @@ describe('scenario design mapping', () => {
     const design = designFromScenario(sample(), 2);
     expect(sameDesign(design, { ...design, crossSection: { ...design.crossSection, sidewalkWidthM: 4 } })).toBe(true);
     expect(sameDesign(design, { ...design, crossSection: { ...design.crossSection, laneWidthM: 3.4 } })).toBe(false);
+  });
+});
+
+/** A real junction: four approaches, one wider and one with a bus lane. */
+function junction(): ScenarioDocument {
+  const doc = sample();
+  const lane = (id: string, use = 'general', width_m = 3.5) => ({ id, use, direction: 'forward', width_m });
+  doc.road.edges = [
+    { id: 'in0', lanes: [lane('in0_0'), lane('in0_1')] },
+    { id: 'in1', name: 'Main St', lanes: [lane('in1_0', 'bus', 3.3), lane('in1_1'), lane('in1_2')] },
+    { id: 'in2', lanes: [lane('in2_0', 'general', 3.2), lane('in2_1', 'general', 3.2), lane('in2_2', 'general', 3.2)] },
+    { id: 'in3', lanes: [lane('in3_0'), lane('in3_1')] },
+  ];
+  return doc;
+}
+
+describe('per-approach cross-sections', () => {
+  const plain = { lanesPerDirection: 2, laneWidthM: 3.5, sidewalkWidthM: 2, busLane: false, bikeLane: false };
+
+  it('takes the most common lane count as the default and keeps every other approach as it is', () => {
+    const design = designFromScenario(junction(), 2);
+    expect(design.crossSection).toEqual(plain);
+    expect(design.approaches).toEqual({
+      in1: { ...plain, busLane: true },
+      in2: { ...plain, lanesPerDirection: 3, laneWidthM: 3.2 },
+    });
+    expect(designFromScenario(sample(), 2).approaches).toEqual({});
+  });
+
+  it('an unchanged junction copies verbatim; an override rebuilds only its own edge', () => {
+    const base = junction();
+    expect({ ...buildScenario(base, designFromScenario(base, 2), 2).document, revision: 1 }).toEqual(base);
+    const design = designFromScenario(base, 2);
+    design.approaches = { ...design.approaches, in3: { ...plain, lanesPerDirection: 1 } };
+    const edges = buildScenario(base, design, 2).document.road.edges;
+    expect(edges[3].lanes).toEqual([{ id: 'in3_0', use: 'general', direction: 'forward', width_m: 3.5 }]);
+    expect(edges.slice(0, 3)).toEqual(base.road.edges.slice(0, 3));
+    // A new default reaches edges without an override only.
+    design.crossSection = { ...plain, bikeLane: true };
+    const rebuilt = buildScenario(base, design, 3).document.road.edges;
+    expect(rebuilt.map((edge) => edge.lanes.map((lane) => lane.use).join(','))).toEqual([
+      'bicycle,general,general',
+      'bus,general,general',
+      'general,general,general',
+      'general',
+    ]);
+    expect(sameDesign(designFromScenario(buildScenario(base, design, 3).document, 2), design)).toBe(true);
+  });
+
+  it('compares overrides, ignoring ones equal to the default', () => {
+    const design = designFromScenario(junction(), 2);
+    const toggledBack = { ...design, approaches: { ...design.approaches, in0: { ...plain, sidewalkWidthM: 4 } } };
+    expect(sameDesign(design, toggledBack)).toBe(true);
+    const edited = { ...design, approaches: { ...design.approaches, in1: { ...plain, busLane: false, laneWidthM: 3.3 } } };
+    expect(sameDesign(design, edited)).toBe(false);
+    expect(sameDesign(design, { ...design, approaches: {} })).toBe(false);
+  });
+
+  it('sets and drops one override; labels approaches by name or id', () => {
+    const overrides = withApproach({}, plain, 'in0', { ...plain, busLane: true });
+    expect(overrides).toEqual({ in0: { ...plain, busLane: true } });
+    expect(withApproach(overrides, plain, 'in0', plain)).toEqual({});
+    expect(withApproach(overrides, plain, 'in0', null)).toEqual({});
+    const [first, second] = junction().road.edges;
+    expect(approachLabel(first, 0)).toBe('Approach 1 (in0)');
+    expect(approachLabel(second, 1)).toBe('Main St');
   });
 });
 
