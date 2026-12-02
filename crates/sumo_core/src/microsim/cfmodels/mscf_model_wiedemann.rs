@@ -141,12 +141,17 @@ pub struct MSCFModel_Wiedemann {
     /// Use the composed `vissim_w74::full_model::decide` path for longitudinal
     /// acceleration (experimental, needs vissimW74).
     pub vissimFullModel: bool,
+    /// Let `vissim_w74` answer `MSLCM_LC2013::wantsChange` (experimental, needs vissimW74).
+    pub vissimLaneChange: bool,
 }
 
 /// `sumo_adapters::SumoEnv` adapter: the unported network path (slot-13 codes 0-2)
-/// falls back to SUMO's Wiedemann acceleration. Only longitudinal inputs are sent.
+/// falls back to SUMO's Wiedemann acceleration. Longitudinal inputs and (from
+/// `MSLCM_LC2013::wantsChange`) the lane-change gap-acceptance input are sent.
 struct WiedemannNetwork<G: FnMut() -> f64> {
     fallback: G,
+    /// Winner ALC input for the adjacent rear vehicle; `None` skips the gap check.
+    gap: Option<vissim_w74::lane_change_gap::GapAcceptInput>,
 }
 
 impl<G: FnMut() -> f64> vissim_w74::full_model::Network for WiedemannNetwork<G> {
@@ -157,31 +162,44 @@ impl<G: FnMut() -> f64> vissim_w74::full_model::Network for WiedemannNetwork<G> 
         &mut self,
         _: &vissim_w74::priority_real::ConflictMarker,
         _: u64,
-        _: u64,
+        key: u64,
     ) -> vissim_w74::priority_real::GapEval {
-        unreachable!("no priority input is sent through WiedemannNetwork")
+        // shortcut: no priority input is sent (SUMO's MSLink logic decides junctions); an
+        // infinite gap never blocks. Upgrade when foe links are mapped to conflict markers.
+        vissim_w74::priority_real::GapEval {
+            gap_a: f64::MAX,
+            gap_b: f64::MAX,
+            item_value: key,
+            writes: vec![],
+        }
     }
 }
 
 impl<G: FnMut() -> f64> vissim_w74::sumo_adapters::SumoEnv for WiedemannNetwork<G> {
+    // shortcut: no conflict-area input is sent (SUMO's MSLink logic decides junctions); the
+    // four conflict callbacks answer "proceed / don't yield". Upgrade when MSLink foes are
+    // mapped to `SumoConflict`.
     fn merging_has_right_of_way(&mut self) -> bool {
-        unreachable!("no conflict input is sent through WiedemannNetwork")
+        true
     }
     fn merging_yield(&mut self) -> bool {
-        unreachable!("no conflict input is sent through WiedemannNetwork")
+        false
     }
     fn crossing_state5_case0(&mut self) -> vissim_w74::conflict_handlers::ConflictResult {
-        unreachable!("no conflict input is sent through WiedemannNetwork")
+        vissim_w74::conflict_handlers::ConflictResult {
+            flag: true,
+            gap_0x08: None,
+            gap_0x18: None,
+        }
     }
     fn crossing_state5_dc90(&mut self) -> bool {
-        unreachable!("no conflict input is sent through WiedemannNetwork")
+        false
     }
     fn gap_accept_input(
         &mut self,
         _: vissim_w74::lane_change::Direction,
     ) -> Option<vissim_w74::lane_change_gap::GapAcceptInput> {
-        // No lane-change input is sent; `None` skips the gap check anyway.
-        None
+        self.gap
     }
 }
 
@@ -249,6 +267,9 @@ impl MSCFModel_Wiedemann {
         let vissimFullModel =
             utils::common::string_utils::to_bool(&p.get_parameter("vissimW74FullModel", "false"))
                 .unwrap_or_else(|e| panic!("{}", e));
+        let vissimLaneChange =
+            utils::common::string_utils::to_bool(&p.get_parameter("vissimW74LaneChange", "false"))
+                .unwrap_or_else(|e| panic!("{}", e));
         let mut this = MSCFModel_Wiedemann {
             base,
             mySecurity,
@@ -260,6 +281,7 @@ impl MSCFModel_Wiedemann {
             vissimBehavior,
             vissimFull,
             vissimFullModel,
+            vissimLaneChange,
         };
         this.base.vt = &WIEDEMANN_VT;
         this
@@ -323,7 +345,12 @@ impl MSCFModel_Wiedemann {
                 predSpeed,
                 fallback,
             ) {
-                return max2(0., veh.get_speed() + accel * ts());
+                // gap_guard in full_model.rs only keeps the next step's gap >= 0, which is too late to stop
+                // within the decel limits (Project1 19_0 collisions); cap by SUMO's stopping-distance-safe speed.
+                return min2(
+                    max2(0., veh.get_speed() + accel * ts()),
+                    self.maximum_safe_follow_speed(gap2pred, speed, predSpeed, predMaxDecel, false),
+                );
             }
         }
         if self.vissimFull && !pred.is_null() {
@@ -411,7 +438,7 @@ impl MSCFModel_Wiedemann {
             self.vissim_sumo_input(speed, max_speed, pos, pred_pos, gap2pred, predSpeed)?;
         let out = vissim_w74::sumo_adapters::decide_sumo_step(
             input,
-            &mut WiedemannNetwork { fallback },
+            &mut WiedemannNetwork { fallback, gap: None },
         );
         Some(out.longitudinal.acceleration)
     }
@@ -577,6 +604,126 @@ impl MSCFModel_Wiedemann {
             1.0,
         );
         sd.max - self.myType.get_length()
+    }
+
+    /// W74 answer to `MSLCM_LC2013::wantsChange(laneOffset, ...)` (LCA_* flags, same meaning as
+    /// the C++ return value). `None` (caller keeps SUMO's answer) when `vissimW74LaneChange` is
+    /// off or `WunschSpwRichtung` wishes no change. `lanes` are the current edge's lanes (SUMO
+    /// order), `rear` the target-lane follower as `(speed, gap)` (`neighFollow`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn vissim_lane_change_state(
+        &self,
+        lane_offset: i32,
+        lane_index: u8,
+        pos: f64,
+        speed: f64,
+        stopped: bool,
+        lanes: &[vissim_w74::sumo_adapters::SumoLane],
+        rear: Option<(f64, f64)>,
+    ) -> Option<i32> {
+        use vissim_w74::lane_change::RearReachInput;
+        use vissim_w74::lane_change_gap::{AdjRear, Bound, GapAcceptInput, GapParams};
+        use vissim_w74::sumo_adapters::{SumoLaneChange, SumoVehicle, decide_sumo_lane_change};
+        let behavior = self.vissimBehavior.as_ref()?;
+        if !self.vissimLaneChange {
+            return None;
+        }
+        let lc = SumoLaneChange {
+            lanes,
+            // SUMO (non-sublane) changes lanes within one step: no manoeuvre is ongoing.
+            ongoing_target: None,
+            on_route: true,
+            dwelling: stopped,
+            tie_dir: 0,
+            // shortcut: the W74 reserve (FUN_180387760) is not decompiled; uses LC2013's
+            // look-ahead (speed * LOOK_FORWARD 10 s). Upgrade when it is decoded.
+            reserve: speed * 10.,
+            want_left_flag: false,
+            want_right_flag: false,
+        };
+        // shortcut: GapParams other than +0x320 copy the lane_change_gap test fixture; +0x320 is
+        // the W74 desired distance at z = 0.5. The front checks (DoesFrontVehicleAllowLaneChange,
+        // FUN_1801ab1c0, adjacent front bound) are not decompiled and pass, and SUMO's own
+        // leader/follower `blocked` flags still apply. Upgrade when the offsets are decoded.
+        let params = GapParams {
+            p0c0: 100.0,
+            p400: 36.0,
+            p408: 100.0,
+            p3f0: 1.0,
+            p430: 2.0,
+            p3f8: 0.5,
+            p320: vissim_w74::desired_distance::desired_distance(
+                behavior.ax,
+                behavior.const_term,
+                behavior.speed_coef,
+                0.5,
+                speed,
+            ),
+            p3e8: -3.0,
+            p410: -2.0,
+        };
+        let gap = GapAcceptInput {
+            lc_model: 4,
+            changing: false,
+            lateral: true,
+            front_allows: true,
+            ab1c0_ok: true,
+            has_param3: false,
+            param3_bound: Bound::NegMax,
+            adj_front: None,
+            rear: rear.map(|(rear_speed, gap)| AdjRear {
+                is_real: true,
+                speed: rear_speed,
+                gap,
+                // read only when has_param3
+                reach: RearReachInput {
+                    own_speed: speed,
+                    reachable_speed: speed,
+                    front_speed: 0.0,
+                    rear_speed,
+                    accel: 1.0,
+                    dist_a: 0.0,
+                    dist_b: 0.0,
+                    gross_distance: 0.0,
+                },
+            }),
+            own_speed: speed,
+            own_e0: 0.0,
+            own_698: 0.0,
+            link_220: 0.0,
+            params,
+        };
+        let vehicle = SumoVehicle {
+            pos,
+            decel: self.myDecel,
+            emergency_decel: self.myEmergencyDecel,
+            accel: self.myAccel,
+            lane_index,
+        };
+        // Lane-change requests never call the longitudinal fallback.
+        let mut env = WiedemannNetwork {
+            fallback: || 0.0,
+            gap: Some(gap),
+        };
+        let d = decide_sumo_lane_change(&vehicle, &lc, &mut env);
+        let dir = d.wish.dir as i32;
+        if dir == 0 {
+            return None;
+        }
+        if dir != lane_offset {
+            // W74 wants the other side: stay, like LC2013 when bestLaneOffset points away.
+            return Some(LCA_STAY | LCA_STRATEGIC);
+        }
+        let left = dir == 1;
+        let mut state = LCA_STRATEGIC | LCA_URGENT | if left { LCA_LEFT } else { LCA_RIGHT };
+        if d.gap_accepted == Some(false) {
+            state |= if left {
+                LCA_BLOCKED_BY_LEFT_FOLLOWER
+            } else {
+                LCA_BLOCKED_BY_RIGHT_FOLLOWER
+            };
+        }
+        Some(state)
     }
 
     /// C++: `int MSCFModel_Wiedemann::getModelID() const` [const, virtual]
@@ -1019,6 +1166,32 @@ mod vissim_w74_tests {
         assert!(!full_model_vtype(false, true).vissimFullModel);
     }
 
+    /// Project1 seed 1, lane 19_0: flow_10.3 at 12.382 m/s, 9.371 m behind the stopped flow_10.1.
+    /// Replays follow_speed's FullModel arithmetic: without the safe-speed cap the gap goes negative.
+    #[test]
+    fn vissim_full_model_cap_keeps_gap_to_stopped_leader() {
+        let m = full_model_vtype(true, true);
+        let dt = ts();
+        let run = |capped: bool| {
+            let (mut v, mut gap, mut min_gap) = (12.382_f64, 9.371_f64, f64::INFINITY);
+            for _ in 0..200 {
+                let a = m
+                    .vissim_full_model_acceleration(v, 16.11, 0.0, gap, gap, 0.0, || 0.0)
+                    .unwrap();
+                let mut vn = max2(0., v + a * dt);
+                if capped {
+                    vn = min2(vn, m.maximum_safe_follow_speed(gap, v, 0.0, m.myDecel, false));
+                }
+                gap -= vn * dt;
+                min_gap = min_gap.min(gap);
+                v = vn;
+            }
+            min_gap
+        };
+        assert!(run(false) < 0.0);
+        assert!(run(true) >= 0.0);
+    }
+
     #[test]
     fn vissim_full_model_matches_step() {
         let m = full_model_vtype(true, true);
@@ -1044,7 +1217,7 @@ mod vissim_w74_tests {
             vissim_w74::sumo_adapters::step_inputs(&i.vehicle, &i.leader, i.driver, i.speed_limit);
         let Decision::Longitudinal(out) = decide(
             Request::Longitudinal(inputs),
-            &mut WiedemannNetwork { fallback: || -1.25 },
+            &mut WiedemannNetwork { fallback: || -1.25, gap: None },
         ) else {
             panic!("expected longitudinal decision")
         };
@@ -1149,5 +1322,50 @@ mod vissim_w74_tests {
         let ignored = dispatched_gap(&w74_model(&[("w74ax", "9.0"), ("w74bxMult", "9.0")]), 10.0);
         assert_eq!(plain, ignored);
         assert!(plain < 53.0);
+    }
+
+    /// Lane 0 ends at 300 m (turn-off), lane 1 continues: W74 wishes left once
+    /// `pos > 300 - reserve`, reserve = speed * 10.
+    fn weave_lanes() -> [vissim_w74::sumo_adapters::SumoLane; 2] {
+        let l = |best_length| vissim_w74::sumo_adapters::SumoLane {
+            allowed: true,
+            change_left: true,
+            change_right: true,
+            best_length,
+            leave_by: best_length,
+        };
+        [l(300.0), l(2000.0)]
+    }
+
+    #[test]
+    fn vissim_lane_change_is_opt_in() {
+        let lanes = weave_lanes();
+        for m in [w74_model(&[]), w74_model(&[("vissimW74", "true")])] {
+            assert!(!m.vissimLaneChange);
+            assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, false, &lanes, None), None);
+        }
+        // needs vissimW74 for the behaviour parameters
+        let m = w74_model(&[("vissimW74LaneChange", "true")]);
+        assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, false, &lanes, None), None);
+    }
+
+    #[test]
+    fn vissim_lane_change_answer_comes_from_w74() {
+        let m = w74_model(&[("vissimW74", "true"), ("vissimW74LaneChange", "true")]);
+        let lanes = weave_lanes();
+        let ask = |offset, pos, rear| m.vissim_lane_change_state(offset, 0, pos, 10.0, false, &lanes, rear);
+        // WunschSpwRichtung threshold 300 - 10 * 10 = 200 m: no wish before, SUMO keeps its answer.
+        assert_eq!(ask(1, 199.0, None), None);
+        let want_left = LCA_LEFT | LCA_STRATEGIC | LCA_URGENT;
+        assert_eq!(ask(1, 201.0, None), Some(want_left));
+        // Asked about the other side: stay.
+        assert_eq!(ask(-1, 201.0, None), Some(LCA_STAY | LCA_STRATEGIC));
+        // Rear vehicle 15 m/s at 14 m: decel_ok needs max(13.068 (desired distance), 5 + 5) m,
+        // leaves 0.932 m and -25 / 1.864 < -3 m/s^2: Winner ALC rejects the gap.
+        assert_eq!(ask(1, 250.0, Some((15.0, 14.0))), Some(want_left | LCA_BLOCKED_BY_LEFT_FOLLOWER));
+        // Same rear vehicle at 30 m: accepted.
+        assert_eq!(ask(1, 250.0, Some((15.0, 30.0))), Some(want_left));
+        // Stopped at a stop (dwelling): W74 never wishes.
+        assert_eq!(m.vissim_lane_change_state(1, 0, 250.0, 10.0, true, &lanes, None), None);
     }
 }

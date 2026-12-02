@@ -534,7 +534,40 @@ impl MSLCM_LC2013 {
     #[allow(unused_variables)]
     pub fn wants_change(&mut self, laneOffset: i32, msgPass: &mut MSAbstractLaneChangeModel_MSLCMessager, blocked: i32, leader: &(Ptr<MSVehicle>, f64), follower: &(Ptr<MSVehicle>, f64), neighLead: &(Ptr<MSVehicle>, f64), neighFollow: &(Ptr<MSVehicle>, f64), neighLane: &MSLane, preb: &Vec<MSVehicle_LaneQ>, lastBlocked: Ptr<Ptr<MSVehicle>>, firstBlocked: Ptr<Ptr<MSVehicle>>) -> i32 {
         let result = self.wants_change_2(laneOffset, msgPass, blocked, leader, follower, neighLead, neighFollow, neighLane, preb, *lastBlocked, *firstBlocked);
+        // Not in C++: vType param vissimW74LaneChange lets vissim_w74 answer instead
+        // (crates/vissim_w74/analysis/sumo_lanechange_wiring.md). LC2013 still ran above for its state.
+        if let Some(w74) = self.vissim_w74_wants_change(laneOffset, neighFollow, preb) {
+            return w74;
+        }
         result
+    }
+
+    /// `MSCFModel_Wiedemann::vissim_lane_change_state` for this vehicle; `None` for other models.
+    fn vissim_w74_wants_change(&self, laneOffset: i32, neighFollow: &(Ptr<MSVehicle>, f64), preb: &Vec<MSVehicle_LaneQ>) -> Option<i32> {
+        use crate::microsim::cfmodels::mscf_model_wiedemann::MSCFModel_Wiedemann;
+        let veh = self.myVehicle;
+        let cf = veh.get_car_follow_model();
+        if cf.get_model_id() != SUMO_TAG_CF_WIEDEMANN as i32 {
+            return None;
+        }
+        let w = crate::microsim::cfmodels::mscf_model::cf_cast::<MSCFModel_Wiedemann>(cf);
+        if !w.vissimLaneChange {
+            return None;
+        }
+        let vclass = veh.get_v_class();
+        let lanes: Vec<vissim_w74::sumo_adapters::SumoLane> = preb
+            .iter()
+            .map(|q| vissim_w74::sumo_adapters::SumoLane {
+                allowed: q.lane.allows_vehicle_class(vclass),
+                change_left: q.lane.allows_changing_left(vclass),
+                change_right: q.lane.allows_changing_right(vclass),
+                // LaneQ::length and the end of the usable distance, both from the lane start.
+                best_length: q.length,
+                leave_by: q.length,
+            })
+            .collect();
+        let rear = if neighFollow.0.is_null() { None } else { Some((neighFollow.0.get_speed(), neighFollow.1)) };
+        w.vissim_lane_change_state(laneOffset, veh.get_lane_index() as u8, veh.get_position_on_lane(), veh.get_speed(), veh.is_stopped(), &lanes, rear)
     }
 
     /// C++: `void * MSLCM_LC2013::inform(void *, MSVehicle *)` [virtual]

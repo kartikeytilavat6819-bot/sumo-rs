@@ -412,6 +412,37 @@ pub fn decide_conflict<E: SumoEnv + ?Sized>(
 
 type NoStep = fn(f64) -> f64;
 
+/// Lane-change part of [`decide_sumo_step`]: wished direction, then Winner ALC gap acceptance.
+/// Reads only `vehicle.pos` and `vehicle.lane_index`.
+pub fn decide_sumo_lane_change<E: SumoEnv + ?Sized>(
+    vehicle: &SumoVehicle,
+    lc: &SumoLaneChange<'_>,
+    env: &mut E,
+) -> SumoLaneChangeDecision {
+    let flags = lane_flags(lc.lanes);
+    let wi = wunsch_input(vehicle, lc, &flags);
+    let wish = match decide::<NoStep, _>(Request::LaneChange(&wi), env) {
+        Decision::LaneChange(o) => o,
+        d => unreachable!("{d:?}"),
+    };
+    let gap_accepted = if wish.dir == 0 {
+        None
+    } else {
+        env.gap_accept_input(wish.dir)
+            .map(|g| winner_alc_gap_accept(&g))
+    };
+    let target_lane = if wish.dir == 0 || gap_accepted == Some(false) {
+        None
+    } else {
+        Some((vehicle.lane_index as i32 + wish.dir as i32) as u8)
+    };
+    SumoLaneChangeDecision {
+        wish,
+        gap_accepted,
+        target_lane,
+    }
+}
+
 /// Single adapter API: longitudinal acceleration, lane change, priority/conflict, signal.
 pub fn decide_sumo_step<F, E>(input: SumoStepInput<'_, F>, env: &mut E) -> SumoDecision
 where
@@ -438,30 +469,7 @@ where
         d => unreachable!("{d:?}"),
     };
 
-    let lane_change = lane_change.map(|lc| {
-        let flags = lane_flags(lc.lanes);
-        let wi = wunsch_input(&vehicle, &lc, &flags);
-        let wish = match decide::<NoStep, _>(Request::LaneChange(&wi), env) {
-            Decision::LaneChange(o) => o,
-            d => unreachable!("{d:?}"),
-        };
-        let gap_accepted = if wish.dir == 0 {
-            None
-        } else {
-            env.gap_accept_input(wish.dir)
-                .map(|g| winner_alc_gap_accept(&g))
-        };
-        let target_lane = if wish.dir == 0 || gap_accepted == Some(false) {
-            None
-        } else {
-            Some((vehicle.lane_index as i32 + wish.dir as i32) as u8)
-        };
-        SumoLaneChangeDecision {
-            wish,
-            gap_accepted,
-            target_lane,
-        }
-    });
+    let lane_change = lane_change.map(|lc| decide_sumo_lane_change(&vehicle, &lc, env));
 
     let priority_blocked = priority.map(|p| {
         let mut markers = conflict_markers(p.foes);
