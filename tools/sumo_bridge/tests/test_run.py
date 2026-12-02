@@ -77,6 +77,14 @@ class LaneUseTest(unittest.TestCase):
         self.assertNotIn("allow", xml.split("</edge>")[1])
 
 
+class FlowOrderTest(unittest.TestCase):
+    def test_flows_are_written_by_departure_so_sumo_keeps_them_all(self):
+        xml = scenario.routes_xml(sample())
+        ids = [line.split('id="')[1].split('"')[0] for line in xml.splitlines() if "<flow " in line]
+        # The sample authors eb-truck (10 s) before eb-bus (5 s); sumo would drop the bus.
+        self.assertEqual(ids, ["eb", "wb", "nb", "sb", "eb-bus", "eb-truck"])
+
+
 class FakeSession:
     """Stands in for session.Session: records lifecycle calls, never starts sumo."""
 

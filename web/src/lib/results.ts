@@ -21,7 +21,7 @@
  * recordings always serialize identically.
  */
 import type { MetricKey } from '../types';
-import { metricUnit } from './format';
+import { METRIC_LABELS, formatMetric, metricDirection, metricUnit } from './format';
 import type { NetworkScene } from './netScene';
 import type { Snapshot } from './timeline';
 
@@ -403,4 +403,48 @@ function deepFreeze<T>(value: T): T {
  */
 export function captureBaseline(results: ResultsDocument): ResultsDocument {
   return deepFreeze(structuredClone(results));
+}
+
+/** Signed change as a share of the baseline, in percent; null when it cannot be computed. */
+export function percentChange(row: MetricComparison): number | null {
+  if (row.delta === null || row.baseline === null || row.baseline === 0) return null;
+  return (row.delta / Math.abs(row.baseline)) * 100;
+}
+
+/** "+6%", "−24%", or "<1%" for a change that rounds to zero. */
+export function formatPercent(percent: number): string {
+  if (Math.abs(percent) < 0.5) return '<1%';
+  return `${percent > 0 ? '+' : '−'}${Math.abs(percent).toFixed(0)}%`;
+}
+
+/** Whether a change helps: lower delay/queue/time is better, higher throughput is better. */
+export function changeIsBetter(metric: MetricKey, delta: number | null): boolean | null {
+  if (delta === null || delta === 0) return null;
+  return metricDirection(metric) === 'lower' ? delta < 0 : delta > 0;
+}
+
+/**
+ * One generated sentence: the metric with the largest relative change, signed,
+ * with unit and percent. Never typed copy; missing data says so.
+ */
+export function comparisonHeadline(comparison: Comparison | null): string {
+  if (comparison === null) return 'No baseline yet: freeze one to compare.';
+  const measured = comparison.metrics.filter((row) => row.delta !== null);
+  if (measured.length === 0) return 'No metric was measured in both runs yet.';
+  const weight = (row: MetricComparison) => {
+    const percent = percentChange(row);
+    if (percent !== null) return Math.abs(percent);
+    return row.delta === 0 ? 0 : Number.POSITIVE_INFINITY;
+  };
+  // determinism: ties keep RESULT_METRICS order (first wins).
+  const top = measured.reduce((best, row) => (weight(row) > weight(best) ? row : best));
+  if (top.delta === 0) return 'No metric changed against the baseline.';
+  const delta = top.delta as number;
+  const percent = percentChange(top);
+  const better = changeIsBetter(top.metric, delta);
+  return (
+    `${METRIC_LABELS[top.metric]} ${delta > 0 ? 'rose' : 'fell'} ${formatMetric(top.metric, Math.abs(delta))} ` +
+    `${top.unit}${percent === null ? '' : ` (${formatPercent(percent)})`}` +
+    `${better === null ? '' : better ? ', better' : ', worse'}.`
+  );
 }

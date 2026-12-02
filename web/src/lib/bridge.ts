@@ -296,6 +296,10 @@ export function useBridge(url: string = BRIDGE_URL): BridgeState {
       onError: setError,
       onRunStatus: setRun,
       onScene: (netXml) => {
+        // The bridge sends a scene on connect and when POST /run rebuilt the
+        // network: either way a new run starts, so old steps must not mix in.
+        setFrames([]);
+        setRun(null);
         try {
           setScene(parseNetXml(netXml));
           setSceneError(null);

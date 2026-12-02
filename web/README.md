@@ -54,8 +54,28 @@ Metric definitions follow `docs/product/MVP_SPEC.md` §7, computed from the step
 "Use this run as baseline" stores a deep-frozen copy; later steps, edits and experiments cannot
 retarget or mutate it. Comparison panels show `experiment − baseline` with units, flag runs with a
 different seed or step length as not like-for-like, and keep a missing value missing instead of
-treating it as zero. Drafting the experiment is a design task: a new run needs a new bridge process,
-because one bridge process owns one SUMO run.
+treating it as zero. ## Run/edit loop
+
+`src/lib/runLoop.ts` closes the loop. On load the client reads the bridge's active
+scenario (`GET /scenario`), or a scenario JSON file picked with **Load scenario**;
+its revision is the read-only baseline design. The cross-section and demand panels
+edit a design; **Run** turns it into the next revision of that document
+(`buildScenario`: lane count/width, curb-side bus and bicycle lanes, passenger and
+bus flows rescaled to the new hourly total, everything else copied verbatim) and
+POSTs it to `/run`. The bridge rebuilds the network, restarts SUMO and streams the
+new run; a new scene frame clears the old recording.
+
+The one primary button names the state: *Run baseline* / *Run experiment*,
+*Building network…*, *Starting simulation…*, *Running 34%*, *Results current*, or
+*Retry run* with the rejected `path: message` fields listed. Any edit after a run
+tags the results **Stale** and blocks **Freeze as baseline**, which is allowed only
+for a finished, current run. The results header states
+`Results · rev N vs baseline rev M · same seed S · mm:ss simulated`, a generated
+sentence names the largest relative change, and a Baseline | Experiment | Change |
+n table replaces the single-value cards. **Reset to baseline** restores the
+baseline design; **Save scenario** downloads the document the current design runs as.
+
+The sidewalk width is not in the scenario model (MVP gap G2) and is not simulated.
 
 ### Scene loading
 

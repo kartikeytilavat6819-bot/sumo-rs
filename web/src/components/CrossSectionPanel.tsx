@@ -18,7 +18,7 @@ export function CrossSectionPanel({ value, disabled, onChange }: CrossSectionPan
       <div className="panel-intro">
         <span className="eyebrow">Road cross-section</span>
         <h2>Geometry</h2>
-        <p>Design geometry for the next run request. The 3D viewport renders the network the bridge sends.</p>
+        <p>Edits apply on the next run, which rebuilds the network. Until then the 3D view and results show the last run.</p>
       </div>
 
       {disabled && (
@@ -113,7 +113,7 @@ export function CrossSectionPanel({ value, disabled, onChange }: CrossSectionPan
         <span>Total road width</span>
         <strong>{roadWidthM(value).toFixed(1)} m</strong>
       </div>
-      <p className="fine-print">Illustrative geometry only. No design-standard determination is made.</p>
+      <p className="fine-print">Sidewalk width is not in the scenario model yet, so it is not simulated. No design-standard determination is made.</p>
     </div>
   );
 }

@@ -18,7 +18,7 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
       <div className="panel-intro">
         <span className="eyebrow">Traffic demand</span>
         <h2>Demand</h2>
-        <p>Design demand for the run request. Nothing here is sent to the bridge in this build.</p>
+        <p>Hourly volumes for the next run. Each existing flow is scaled to the new total and keeps its time window.</p>
       </div>
 
       {disabled && (
@@ -35,14 +35,14 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
         </span>
         <input
           type="range"
-          min="300"
-          max="1600"
+          min="0"
+          max="4000"
           step="20"
           value={value.passengerVehiclesPerHour}
           disabled={disabled}
           onChange={(event) => update('passengerVehiclesPerHour', Number(event.target.value))}
         />
-        <span className="field-scale"><span>300</span><span>1,600</span></span>
+        <span className="field-scale"><span>0</span><span>4,000</span></span>
       </label>
 
       <label className="field">
@@ -53,13 +53,13 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
         <input
           type="range"
           min="0"
-          max="60"
+          max="120"
           step="1"
           value={value.busesPerHour}
           disabled={disabled}
           onChange={(event) => update('busesPerHour', Number(event.target.value))}
         />
-        <span className="field-scale"><span>0</span><span>60</span></span>
+        <span className="field-scale"><span>0</span><span>120</span></span>
       </label>
 
       <div className="derived-value">
@@ -71,9 +71,7 @@ export function DemandPanel({ value, disabled, onChange }: DemandPanelProps) {
         <div><span>Buses / h</span><strong>{value.busesPerHour}</strong></div>
         <div><span>Per 15 min</span><strong>{Math.round(vehiclesPerHour / 4)}</strong></div>
       </div>
-      <p className="fine-print">
-        The P11 bridge contract covers scene and snapshot frames only; there is no run request yet.
-      </p>
+      <p className="fine-print">Trucks and other vehicle types keep the scenario's own flows.</p>
     </div>
   );
 }

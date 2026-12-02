@@ -234,7 +234,10 @@ def routes_xml(scenario):
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<routes>"]
     for name, extra in VTYPES.items():
         lines.append('  <vType id="%s" vClass="%s"%s/>' % (name, name, extra))
-    for flow in scenario["demand"]["flows"]:
+    # sumo ignores a route-file entry that departs before the previous one
+    # ("Route file should be sorted by departure time"), so emit by start time.
+    # determinism: sorted() is stable, so equal start times keep authored order.
+    for flow in sorted(scenario["demand"]["flows"], key=lambda flow: float(flow["start_s"])):
         count = int(flow["count"])
         if count <= 0:
             continue

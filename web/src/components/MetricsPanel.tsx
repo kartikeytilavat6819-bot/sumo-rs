@@ -1,8 +1,16 @@
 import { useState } from 'react';
 import type { MetricKey } from '../types';
-import { formatClock, formatDelta, formatMetric, metricDirection, metricUnit, METRIC_LABELS } from '../lib/format';
+import { formatClock, formatDelta, formatMetric, metricUnit, METRIC_LABELS } from '../lib/format';
 import { binTimeDomain, chartPoints, metricDomain } from '../lib/metrics';
-import { RESULT_METRICS, compareResults, type ResultsDocument } from '../lib/results';
+import {
+  RESULT_METRICS,
+  changeIsBetter,
+  compareResults,
+  comparisonHeadline,
+  formatPercent,
+  percentChange,
+  type ResultsDocument,
+} from '../lib/results';
 import { Icon } from './Icon';
 
 interface MetricsPanelProps {
@@ -12,14 +20,28 @@ interface MetricsPanelProps {
   baseline: ResultsDocument | null;
   isBaselineView: boolean;
   onCaptureBaseline: () => void;
+  /** Design revision the shown results came from; null when unknown. */
+  resultsRevision?: number | null;
+  baselineRevision?: number | null;
+  /** The design was edited after the shown run: its numbers describe an older design. */
+  stale?: boolean;
+  /** Freezing is allowed only for a finished, current run; otherwise this says why not. */
+  freezeBlockedReason?: string | null;
+  /** Whether baseline and experiment ran the same demand; null when there is no baseline. */
+  sameDemand?: boolean | null;
 }
 
 const CHART_WIDTH = 640;
 const CHART_HEIGHT = 150;
 
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+/** Run details: the identity a reviewer needs, kept out of the headline. */
 function identityLabel(results: ResultsDocument): string {
   const { run } = results;
-  const parts = [`${run.recordedSteps} steps`];
+  const parts = [plural(run.recordedSteps, 'step')];
   if (run.seed !== null) parts.push(`seed ${run.seed}`);
   if (run.scenarioHash !== null) parts.push(`scenario ${run.scenarioHash.slice(0, 12)}`);
   if (run.stepMs > 0) parts.push(`${run.stepMs} ms steps`);
@@ -27,9 +49,49 @@ function identityLabel(results: ResultsDocument): string {
   return parts.join(' · ');
 }
 
-export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBaseline }: MetricsPanelProps) {
+function simulatedSeconds(results: ResultsDocument): number {
+  return Math.max(0, (results.run.endMs - results.run.beginMs) / 1000);
+}
+
+function revisionLabel(revision: number | null | undefined): string {
+  return revision === null || revision === undefined ? 'rev ?' : `rev ${revision}`;
+}
+
+/** "Results · rev 3 vs baseline rev 1 · same seed 42 · 10:00 simulated". */
+function headerLabel(
+  results: ResultsDocument,
+  baseline: ResultsDocument | null,
+  isBaselineView: boolean,
+  resultsRevision: number | null | undefined,
+  baselineRevision: number | null | undefined,
+): string {
+  if (isBaselineView) {
+    return `Baseline · ${revisionLabel(baselineRevision)} · frozen · ${formatClock(simulatedSeconds(results))} simulated`;
+  }
+  const parts = [`Results · ${revisionLabel(resultsRevision)}`];
+  if (baseline !== null) parts[0] += ` vs baseline ${revisionLabel(baselineRevision)}`;
+  const seed = results.run.seed;
+  if (seed !== null) {
+    parts.push(baseline !== null && baseline.run.seed === seed ? `same seed ${seed}` : `seed ${seed}`);
+  }
+  parts.push(`${formatClock(simulatedSeconds(results))} simulated`);
+  return parts.join(' · ');
+}
+
+export function MetricsPanel({
+  results,
+  baseline,
+  isBaselineView,
+  onCaptureBaseline,
+  resultsRevision = null,
+  baselineRevision = null,
+  stale = false,
+  freezeBlockedReason = null,
+  sameDemand = null,
+}: MetricsPanelProps) {
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>('delay');
-  const comparison = results !== null && baseline !== null ? compareResults(baseline, results) : null;
+  const comparison =
+    results !== null && baseline !== null && !isBaselineView ? compareResults(baseline, results) : null;
   const series = [baseline?.bins ?? [], results?.bins ?? []].filter((bins) => bins.length > 0);
   const domain = metricDomain(series, selectedMetric);
   const timeDomain = binTimeDomain(series);
@@ -52,18 +114,27 @@ export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBasel
           <h2 id="metrics-heading">Network performance</h2>
         </div>
         <div className="metrics-actions">
-          <span className="mock-label derived-label">
-            <span /> {results ? identityLabel(results) : 'No recorded steps yet'}
-          </span>
+          {results && (
+            <details className="run-details">
+              <summary>Run details</summary>
+              <span className="mock-label derived-label">
+                <span /> {identityLabel(results)}
+              </span>
+            </details>
+          )}
           {!isBaselineView && (
             <button
               type="button"
               className="button secondary"
               onClick={onCaptureBaseline}
-              disabled={results === null || results.run.recordedSteps === 0}
+              disabled={results === null || results.run.recordedSteps === 0 || freezeBlockedReason !== null}
+              title={freezeBlockedReason ?? undefined}
             >
-              <Icon name="shield" size={14} /> Use this run as baseline
+              <Icon name="shield" size={14} /> Freeze as baseline
             </button>
+          )}
+          {!isBaselineView && freezeBlockedReason !== null && results !== null && (
+            <span className="fine-print">{freezeBlockedReason}</span>
           )}
         </div>
       </div>
@@ -71,50 +142,92 @@ export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBasel
       {results === null ? (
         <p className="metric-empty" role="status">
           {isBaselineView
-            ? 'Not available: no baseline captured. Run the preserved design and press "Use this run as baseline".'
-            : 'Not available: no bridge steps recorded. Start the sidecar with a scenario and let it stream.'}
+            ? 'No baseline yet: run the loaded design, then press "Freeze as baseline".'
+            : 'No run yet: press "Run baseline" or "Run experiment" to simulate the design.'}
         </p>
       ) : (
         <>
-          <div className="metric-grid">
-            {RESULT_METRICS.map((metric) => {
-              const row = results.summary.find((entry) => entry.metric === metric);
-              const delta = comparison?.metrics.find((entry) => entry.metric === metric)?.delta ?? null;
-              const improved =
-                delta === null ? null : metricDirection(metric) === 'lower' ? delta < 0 : delta > 0;
-              const deltaClass = delta === null ? 'neutral' : improved ? 'good' : 'bad';
-              const deltaText =
-                !baseline || isBaselineView
-                  ? isBaselineView
-                    ? 'Preserved baseline'
-                    : 'No baseline captured'
-                  : delta === null
-                    ? 'not available vs baseline'
-                    : `${formatDelta(metric, delta)} ${metricUnit(metric)} vs baseline`;
-              return (
-                <button
-                  type="button"
-                  className={`metric-card ${selectedMetric === metric ? 'selected' : ''}`}
-                  key={metric}
-                  onClick={() => setSelectedMetric(metric)}
-                  aria-pressed={selectedMetric === metric}
-                >
-                  <span className="metric-title">{METRIC_LABELS[metric]}</span>
-                  <span className="metric-value">{formatMetric(metric, row?.value ?? null)}</span>
-                  <span className="metric-unit">
-                    {metricUnit(metric)} · n={row?.sampleSize ?? 0}
-                  </span>
-                  <span className={`metric-delta ${deltaClass}`}>{deltaText}</span>
-                </button>
-              );
-            })}
+          <div className={`results-header ${stale ? 'stale' : ''}`}>
+            <p className="eyebrow">
+              {headerLabel(results, baseline, isBaselineView, resultsRevision, baselineRevision)}
+              {!results.run.complete && <span className="live-tag"> · live, still running</span>}
+            </p>
+            {stale && !isBaselineView && (
+              <p className="metric-warning stale-tag" role="status">
+                <Icon name="info" size={14} /> Stale: the design changed after this run ({revisionLabel(resultsRevision)}).
+                These numbers describe the old design. Run the experiment to update them.
+              </p>
+            )}
+            {!isBaselineView && (
+              <p className="results-sentence" aria-live="polite">
+                <strong>{comparisonHeadline(comparison)}</strong>
+              </p>
+            )}
+            {comparison !== null && !comparison.comparable && (
+              <p className="metric-warning" role="alert">
+                <Icon name="info" size={14} /> Not like for like: {comparison.reason}
+              </p>
+            )}
+            {comparison !== null && sameDemand === false && (
+              <p className="metric-warning" role="alert">
+                <Icon name="info" size={14} /> Not like for like: the experiment ran a different demand than the
+                baseline.
+              </p>
+            )}
           </div>
 
-          {comparison !== null && !comparison.comparable && (
-            <p className="metric-warning" role="alert">
-              <Icon name="info" size={14} /> {comparison.reason}
-            </p>
-          )}
+          <table className="comparison-table">
+            <caption className="sr-only">
+              {isBaselineView ? 'Baseline metrics' : 'Baseline and experiment metrics with the change'}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Metric (unit)</th>
+                {!isBaselineView && <th scope="col">Baseline</th>}
+                <th scope="col">{isBaselineView ? 'Baseline' : 'Experiment'}</th>
+                {!isBaselineView && <th scope="col">Change{baseline === null ? ' · no baseline yet' : ''}</th>}
+                <th scope="col">n{isBaselineView ? '' : ' (B / E)'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {RESULT_METRICS.map((metric) => {
+                const row = results.summary.find((entry) => entry.metric === metric);
+                const baseRow = baseline?.summary.find((entry) => entry.metric === metric);
+                const compared = comparison?.metrics.find((entry) => entry.metric === metric) ?? null;
+                const delta = compared?.delta ?? null;
+                const percent = compared ? percentChange(compared) : null;
+                const better = changeIsBetter(metric, delta);
+                const changeText =
+                  baseline === null
+                    ? '—'
+                    : delta === null
+                      ? 'not measured in both'
+                      : `${formatDelta(metric, delta)}${percent === null ? '' : ` (${formatPercent(percent)})`}${better === null ? '' : better ? ', better' : ', worse'}`;
+                return (
+                  <tr key={metric} className={selectedMetric === metric ? 'selected' : undefined}>
+                    <th scope="row">
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => setSelectedMetric(metric)}
+                        aria-pressed={selectedMetric === metric}
+                      >
+                        {METRIC_LABELS[metric]} ({metricUnit(metric)}){selectedMetric === metric ? ' ▸ chart' : ''}
+                      </button>
+                    </th>
+                    {!isBaselineView && <td>{baseline ? formatMetric(metric, baseRow?.value ?? null) : '—'}</td>}
+                    <td>{formatMetric(metric, row?.value ?? null)}</td>
+                    {!isBaselineView && <td>{changeText}</td>}
+                    <td>
+                      {isBaselineView
+                        ? (row?.sampleSize ?? 0)
+                        : `${baseline ? (baseRow?.sampleSize ?? 0) : '–'} / ${row?.sampleSize ?? 0}`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
 
           <div className="chart-card">
             <div className="chart-heading">
@@ -208,7 +321,7 @@ export function MetricsPanel({ results, baseline, isBaselineView, onCaptureBasel
           )}
 
           <p className="fine-print metrics-note">
-            <Icon name="info" size={14} /> Derived from the recorded bridge steps and lane speed limits; no
+            <Icon name="info" size={14} /> Derived from the recorded simulation steps and lane speed limits; no
             re-simulation, no compliance determination. Missing values stay not available.
           </p>
           {results.notes.map((note) => (

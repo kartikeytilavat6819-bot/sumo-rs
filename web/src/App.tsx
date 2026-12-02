@@ -1,9 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { baselineScenario, freshExperiment } from './data/scenarioFixtures';
 import { BRIDGE_URL, useBridge, type ConnectionStatus } from './lib/bridge';
 import { standardsEndpoint, useStandards } from './lib/standards';
 import { formatClock } from './lib/format';
 import { captureBaseline, deriveResults, type ResultsDocument } from './lib/results';
+import {
+  RunRequestError,
+  buildScenario,
+  designFromScenario,
+  fetchActiveScenario,
+  parseScenarioDocument,
+  requestRun,
+  runButtonEnabled,
+  runButtonLabel,
+  runPhase,
+  runProgress,
+  sameDesign,
+  type Design,
+  type RequestState,
+  type RunRecord,
+  type ScenarioDocument,
+} from './lib/runLoop';
 import {
   firstTimeMs,
   frameAt,
@@ -51,6 +68,22 @@ function signalSummary(lights: SnapshotTrafficLight[], id: string): SignalSummar
   return { color, label: `${light.phaseName || light.id} · ${light.state}` };
 }
 
+/** A preserved baseline: frozen results plus the design revision they came from. */
+interface BaselineRecord {
+  results: ResultsDocument;
+  revision: number | null;
+  design: Design | null;
+}
+
+function downloadJson(filename: string, value: unknown): void {
+  const url = URL.createObjectURL(new Blob([`${JSON.stringify(value, null, 2)}\n`], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export function App() {
   const [scenarioKind, setScenarioKind] = useState<ScenarioKind>('experiment');
   const [experiment, setExperiment] = useState<ScenarioPreset>(freshExperiment);
@@ -61,14 +94,119 @@ export function App() {
   const [playheadMs, setPlayheadMs] = useState(0);
   const [signalId, setSignalId] = useState('');
   const bridge = useBridge(BRIDGE_URL);
-  // shortcut: panel edits still live in a preset, not a P10 scenario document, so
-  // results describe the bridge's active scenario; POST /standards accepts an edited one.
+  // Standards describe the bridge's active scenario; a run makes the edited revision active.
   const standards = useStandards(standardsEndpoint(BRIDGE_URL));
   const frames = bridge.frames;
   const firstMs = firstTimeMs(frames);
   const lastMs = lastTimeMs(frames);
-  const scenario = scenarioKind === 'baseline' ? baselineScenario : experiment;
   const isBaseline = scenarioKind === 'baseline';
+
+  // The loaded scenario document: its revision is the read-only baseline design.
+  const [baseDoc, setBaseDoc] = useState<ScenarioDocument | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Highest revision handed out so far; every edited run gets the next one.
+  const [topRevision, setTopRevision] = useState(0);
+  const [lastRun, setLastRun] = useState<RunRecord | null>(null);
+  const [request, setRequest] = useState<RequestState>({ state: 'idle' });
+  const [buildNotes, setBuildNotes] = useState<string[]>([]);
+  const sidewalkM = baselineScenario.crossSection.sidewalkWidthM;
+  const baselineDesign = baseDoc ? designFromScenario(baseDoc, sidewalkM) : null;
+  const baselinePreset: ScenarioPreset = baselineDesign
+    ? { ...baselineScenario, name: baseDoc?.name ?? baselineScenario.name, ...baselineDesign }
+    : baselineScenario;
+  const scenario = isBaseline ? baselinePreset : experiment;
+  const experimentDesign: Design = { crossSection: experiment.crossSection, demand: experiment.demand };
+  const isBaselineDesign = baselineDesign !== null && sameDesign(experimentDesign, baselineDesign);
+  const edited = lastRun !== null && !sameDesign(experimentDesign, lastRun.design);
+  const phase = runPhase(baseDoc !== null, request, lastRun, edited, bridge.run);
+  const progress = runProgress(bridge.run);
+
+  const adoptScenario = (doc: ScenarioDocument, scenarioHash: string | null, active: boolean) => {
+    const design = designFromScenario(doc, sidewalkM);
+    setBaseDoc(doc);
+    setTopRevision(doc.revision);
+    setExperiment((current) => ({ ...current, name: doc.name, ...design }));
+    // The bridge's own run (started with --scenario) is this design, still paused.
+    setLastRun(active ? { revision: doc.revision, design, scenarioHash, requested: false } : null);
+    setRequest({ state: 'idle' });
+    setBuildNotes([]);
+    setLoadError(null);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchActiveScenario(bridge.endpoint).then(
+      (active) => {
+        if (!cancelled) adoptScenario(active.scenario, active.scenarioHash, true);
+      },
+      (error: unknown) => {
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+    // Adopt once per bridge endpoint; a loaded file is not overwritten on re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridge.endpoint]);
+
+  /** The document the current design would run as: the baseline itself, or its next revision. */
+  const designDocument = (): { doc: ScenarioDocument; notes: string[] } | null => {
+    if (baseDoc === null) return null;
+    if (isBaselineDesign) return { doc: baseDoc, notes: [] };
+    const built = buildScenario(baseDoc, experimentDesign, topRevision + 1);
+    return { doc: built.document, notes: built.notes };
+  };
+
+  const startRun = async () => {
+    const next = designDocument();
+    if (next === null) return;
+    const design = experimentDesign;
+    setBuildNotes(next.notes);
+    setRequest({ state: 'building' });
+    try {
+      const accepted = await requestRun(bridge.endpoint, next.doc);
+      setTopRevision((current) => Math.max(current, next.doc.revision));
+      setLastRun({ revision: next.doc.revision, design, scenarioHash: accepted.scenarioHash, requested: true });
+      setRequest({ state: 'idle' });
+      setScenarioKind('experiment');
+      setPlaying(true);
+      standards.reload();
+    } catch (error) {
+      setRequest({
+        state: 'failed',
+        error: error instanceof RunRequestError ? error : new RunRequestError('run_failed', String(error)),
+      });
+    }
+  };
+
+  const saveScenario = () => {
+    const next = designDocument();
+    if (next !== null) downloadJson(`${next.doc.id}-rev${next.doc.revision}.json`, next.doc);
+  };
+
+  const loadScenarioFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      setLoadError(`${file.name} is not valid JSON`);
+      return;
+    }
+    try {
+      adoptScenario(parseScenarioDocument(parsed), null, false);
+      // A baseline from another scenario is not comparable with this one.
+      setBaseline(null);
+    } catch (error) {
+      const issues = error instanceof RunRequestError ? error.issues : [];
+      setLoadError(
+        `${file.name}: ${issues.length ? issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ') : String(error)}`,
+      );
+    }
+  };
   const frame = useMemo(() => frameAt(frames, playheadMs), [frames, playheadMs]);
   const lights = frame?.trafficLights ?? [];
   const activeSignalId = lights.find((light) => light.id === signalId)?.id ?? lights[0]?.id ?? '';
@@ -99,11 +237,51 @@ export function App() {
     [frames, bridge.scene, bridge.run],
   );
   // The baseline is a frozen copy; edits and later runs cannot mutate it.
-  const [baseline, setBaseline] = useState<ResultsDocument | null>(null);
+  const [baselineRecord, setBaseline] = useState<BaselineRecord | null>(null);
+  const baseline = baselineRecord?.results ?? null;
+  const stale = results !== null && edited;
+  const freezeBlockedReason =
+    phase === 'current' ? null : stale ? 'Run the edited design before freezing it.' : 'Freeze once the run has finished.';
   const captureBaselineFromRun = () => {
-    if (results !== null) setBaseline(captureBaseline(results));
+    if (results === null || freezeBlockedReason !== null) return;
+    setBaseline({ results: captureBaseline(results), revision: lastRun?.revision ?? null, design: lastRun?.design ?? null });
   };
   const shownResults = isBaseline ? baseline : results;
+  const sameDemand =
+    baselineRecord?.design && lastRun
+      ? baselineRecord.design.demand.passengerVehiclesPerHour === lastRun.design.demand.passengerVehiclesPerHour &&
+        baselineRecord.design.demand.busesPerHour === lastRun.design.demand.busesPerHour
+      : null;
+  const runIssues = request.state === 'failed' ? request.error.issues : [];
+  const runError =
+    request.state === 'failed'
+      ? `${request.error.code}: ${request.error.message}`
+      : phase === 'failed'
+        ? (bridge.run?.error ?? 'the simulation stopped with an error')
+        : null;
+  const runStateText = (() => {
+    const rev = lastRun ? `rev ${lastRun.revision}` : '';
+    switch (phase) {
+      case 'no-scenario':
+        return loadError
+          ? `Runs need a scenario: ${loadError}`
+          : 'Loading the scenario from the simulation… or load a scenario file.';
+      case 'ready':
+        if (lastRun === null) return 'Scenario loaded; not simulated yet.';
+        if (!edited && !lastRun.requested) return `Design ${rev} is loaded and not simulated yet.`;
+        return `Design edited after ${rev}; results are stale until you run it (as rev ${isBaselineDesign ? baseDoc?.revision : topRevision + 1}).`;
+      case 'building':
+        return 'Building the network from the design…';
+      case 'starting':
+        return `Starting the simulation of ${rev}…`;
+      case 'running':
+        return `Simulating ${rev}: ${formatClock((bridge.run?.simTimeMs ?? 0) / 1000)} of ${formatClock((bridge.run?.endTimeMs ?? 0) / 1000)}`;
+      case 'current':
+        return `Results current · ${rev} · run finished`;
+      case 'failed':
+        return `Run failed: ${runError}`;
+    }
+  })();
 
   useEffect(() => {
     if (!hasTimeline) return;
@@ -133,8 +311,9 @@ export function App() {
     setScenarioKind(kind);
   };
 
-  const resetExperiment = () => {
-    setExperiment(freshExperiment());
+  // Reset reopens the baseline design; the next run of it gets no new revision.
+  const resetToBaseline = () => {
+    setExperiment(baseDoc ? { ...freshExperiment(), ...baselinePreset } : freshExperiment());
   };
 
   const togglePlayback = () => {
@@ -193,7 +372,7 @@ export function App() {
             aria-pressed={isBaseline}
           >
             <span className="scenario-icon"><Icon name="shield" size={17} /></span>
-            <span><strong>Baseline</strong><small>{baseline ? 'Preserved' : 'Not captured'}</small></span>
+            <span><strong>Baseline</strong><small>{baselineRecord ? `Frozen · rev ${baselineRecord.revision ?? '?'}` : 'Not captured'}</small></span>
             <span className="scenario-radio" />
           </button>
           <button
@@ -203,7 +382,7 @@ export function App() {
             aria-pressed={!isBaseline}
           >
             <span className="scenario-icon experiment"><Icon name="layers" size={17} /></span>
-            <span><strong>Experiment</strong><small>Editable</small></span>
+            <span><strong>Experiment</strong><small>{edited ? 'Edited · not run' : lastRun?.requested ? `Ran rev ${lastRun.revision}` : 'Editable'}</small></span>
             <span className="scenario-radio" />
           </button>
         </div>
@@ -255,16 +434,60 @@ export function App() {
             </p>
           </div>
           <div className="page-actions">
+            <label className="button secondary">
+              <Icon name="arrow" size={16} /> Load scenario
+              <input type="file" accept=".json,application/json" className="sr-only" onChange={loadScenarioFile} />
+            </label>
+            <button type="button" className="button secondary" onClick={saveScenario} disabled={baseDoc === null}>
+              Save scenario
+            </button>
             {!isBaseline && (
-              <button type="button" className="button secondary" onClick={resetExperiment}>
-                <Icon name="reset" size={16} /> Reset experiment
+              <button
+                type="button"
+                className="button secondary"
+                onClick={resetToBaseline}
+                disabled={baseDoc === null || isBaselineDesign}
+              >
+                <Icon name="reset" size={16} /> Reset to baseline
               </button>
             )}
+            <button
+              type="button"
+              className="button primary"
+              onClick={startRun}
+              disabled={!runButtonEnabled(phase)}
+              aria-describedby="run-state"
+            >
+              <Icon name={phase === 'current' ? 'check' : 'play'} size={16} />
+              {runButtonLabel(phase, progress, isBaselineDesign)}
+            </button>
             <span className={`scenario-pill ${isBaseline ? 'baseline' : 'experiment'}`}>
-              <Icon name={isBaseline ? 'shield' : 'layers'} size={15} />
-              {isBaseline ? 'Baseline · read-only' : 'Experiment · editable'}
+              {isBaseline ? 'Showing: Baseline · read-only' : 'Showing: Experiment'}
             </span>
           </div>
+        </div>
+
+        <div className="run-state">
+          <p id="run-state" className="fine-print" role="status" aria-live="polite">
+            {runStateText}
+          </p>
+          {(phase === 'running' || phase === 'starting') && (
+            <progress max={1} value={progress ?? 0} aria-label="Run progress" />
+          )}
+          {runIssues.length > 0 && (
+            <ul className="notice" aria-label="Rejected scenario fields">
+              {runIssues.map((issue) => (
+                <li key={`${issue.path}:${issue.message}`}>
+                  <code>{issue.path || '(document)'}</code>: {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+          {buildNotes.map((note) => (
+            <p className="fine-print" key={note}>
+              <Icon name="info" size={14} /> {note}
+            </p>
+          ))}
         </div>
 
         <div className="workspace-grid">
@@ -437,6 +660,11 @@ export function App() {
           baseline={baseline}
           isBaselineView={isBaseline}
           onCaptureBaseline={captureBaselineFromRun}
+          resultsRevision={lastRun?.revision ?? null}
+          baselineRevision={baselineRecord?.revision ?? null}
+          stale={stale}
+          freezeBlockedReason={freezeBlockedReason}
+          sameDemand={sameDemand}
         />
 
         <footer className="workspace-footer">

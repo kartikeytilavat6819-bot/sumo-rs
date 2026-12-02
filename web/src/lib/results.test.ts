@@ -3,6 +3,12 @@ import type { NetworkScene } from './netScene';
 import {
   RESULTS_SCHEMA_VERSION,
   captureBaseline,
+  changeIsBetter,
+  comparisonHeadline,
+  formatPercent,
+  percentChange,
+  type Comparison,
+  type MetricComparison,
   compareResults,
   deriveResults,
   laneSpeedLimits,
@@ -200,5 +206,33 @@ describe('immutable baseline', () => {
     // A later derivation is a new document and does not touch the baseline.
     deriveResults(FRAMES, SCENE, { binMs: BIN_MS });
     expect(captured.summary.find((row) => row.metric === 'queue')?.value).toBe(original);
+  });
+});
+
+describe('comparison headline', () => {
+  const row = (metric: MetricComparison['metric'], baseline: number | null, experiment: number | null): MetricComparison => ({
+    metric,
+    unit: 's / vehicle',
+    baseline,
+    experiment,
+    delta: baseline === null || experiment === null ? null : experiment - baseline,
+  });
+  const comparison = (metrics: MetricComparison[]): Comparison => ({ metrics, comparable: true, reason: null });
+
+  it('says so when there is no baseline or nothing measured on both sides', () => {
+    expect(comparisonHeadline(null)).toBe('No baseline yet: freeze one to compare.');
+    expect(comparisonHeadline(comparison([row('delay', null, 3)]))).toBe('No metric was measured in both runs yet.');
+    expect(comparisonHeadline(comparison([row('delay', 3, 3)]))).toBe('No metric changed against the baseline.');
+  });
+
+  it('names the largest relative change, signed, with unit, percent and direction', () => {
+    const text = comparisonHeadline(comparison([row('delay', 100, 106), row('busDelay', 75, 57)]));
+    expect(text).toBe('Bus delay fell 18.0 s / vehicle (−24%), better.');
+    expect(percentChange(row('delay', 100, 106))).toBeCloseTo(6, 10);
+    expect(changeIsBetter('throughput', 5)).toBe(true);
+    expect(changeIsBetter('queue', 5)).toBe(false);
+    expect(changeIsBetter('queue', 0)).toBe(null);
+    expect(formatPercent(-0.3)).toBe('<1%');
+    expect(formatPercent(5.6)).toBe('+6%');
   });
 });
