@@ -315,14 +315,22 @@ mod tests {
     }
 
     fn beh() -> FactorBehavior {
-        FactorBehavior { value_d0: 0.6, factor_lane_chg: 0.5 }
+        FactorBehavior {
+            value_d0: 0.6,
+            factor_lane_chg: 0.5,
+        }
     }
 
     #[test]
     fn factor_without_trail() {
         let mut l = lead();
         l.byte_77 = 1;
-        let mut s = FactorState { lead: l, trail: None, value_7: 0.8, flag_8: 0 };
+        let mut s = FactorState {
+            lead: l,
+            trail: None,
+            value_7: 0.8,
+            flag_8: 0,
+        };
         assert_eq!(safety_dist_factor(&beh(), &s, 0.0), 0.6);
         s.lead.byte_74 = 1; // lane-change factor applies
         assert_eq!(safety_dist_factor(&beh(), &s, 0.0), 0.5);
@@ -337,9 +345,21 @@ mod tests {
             LaneChangeRecord { id: 7, time: 4.0 },
             LaneChangeRecord { id: 8, time: 0.0 },
         ];
-        let trail = FactorTrailEdge { type_code: 2, id_c: 7, byte_74: 0 };
-        let mut s = FactorState { lead: l, trail: Some(trail), value_7: 2.0, flag_8: 0 };
-        assert_eq!(safety_dist_factor(&beh(), &s, 5.0), (5.0f64 - 4.0) * 0.1 + 0.3);
+        let trail = FactorTrailEdge {
+            type_code: 2,
+            id_c: 7,
+            byte_74: 0,
+        };
+        let mut s = FactorState {
+            lead: l,
+            trail: Some(trail),
+            value_7: 2.0,
+            flag_8: 0,
+        };
+        assert_eq!(
+            safety_dist_factor(&beh(), &s, 5.0),
+            (5.0f64 - 4.0) * 0.1 + 0.3
+        );
         s.lead.records[0].time = -100.0; // ramp clamps at 1.0, then f = 1.0
         assert_eq!(safety_dist_factor(&beh(), &s, 5.0), 1.0);
         s.lead.records[0].time = 9.0; // not yet reached: base factor
@@ -350,7 +370,10 @@ mod tests {
 
     #[test]
     fn lateral_reduction() {
-        let own = LateralSelf { lane_width_at_pos: 3.5, lateral_198: 0.2 };
+        let own = LateralSelf {
+            lane_width_at_pos: 3.5,
+            lateral_198: 0.2,
+        };
         let mut o = LateralOther {
             type_code: 1,
             lateral_198: 0.5,

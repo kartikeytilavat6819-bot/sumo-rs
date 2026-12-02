@@ -95,21 +95,23 @@ fn speed_of(e: &Edge, _context: usize) -> f64 {
 /// SUMO vehicle -> gap_real `Edge` (vehicle-like object).
 pub fn to_edge(v: &SumoVehicle) -> Edge {
     Edge {
-        char_5dd: 0,       // +0x5dd direction flag; SUMO never drives backwards. UNPROVEN
-        field_9a8: 0,      // +0x9a8 unknown; 0 keeps the normal standstill branch. UNPROVEN
-        value_260: v.z,    // +0x260 per-vehicle z. UNPROVEN
+        char_5dd: 0,    // +0x5dd direction flag; SUMO never drives backwards. UNPROVEN
+        field_9a8: 0,   // +0x9a8 unknown; 0 keeps the normal standstill branch. UNPROVEN
+        value_260: v.z, // +0x260 per-vehicle z. UNPROVEN
         type_code: VISSIM_CAR_TYPE_CODE, // +8 object type. UNPROVEN code choice
-        subtype: 0,        // +9 only read when type == 9 (signal/stop objects)
+        subtype: 0,     // +9 only read when type == 9 (signal/stop objects)
         aux: Some(EdgeAux { value_40: v.length }), // +0x18 -> +0x40 length. UNPROVEN
-        field_6b8: 1.0,    // +0x6b8 distance scale; 1.0 neutral. UNPROVEN
-        flag_6c0: 0,       // +0x6c0 disables the scaled-distance branch. UNPROVEN
-        value_4f8: 0.0,    // +0x4f8 / +0x6a8 equal -> recovery inactive. UNPROVEN
+        field_6b8: 1.0, // +0x6b8 distance scale; 1.0 neutral. UNPROVEN
+        flag_6c0: 0,    // +0x6c0 disables the scaled-distance branch. UNPROVEN
+        value_4f8: 0.0, // +0x4f8 / +0x6a8 equal -> recovery inactive. UNPROVEN
         value_6a8: 0.0,
-        value_48: v.speed, // +0x48 speed (braking distance v^2/2b). UNPROVEN
-        value_188: -v.decel, // +0x188 max decel, negative. UNPROVEN
+        value_48: v.speed,    // +0x48 speed (braking distance v^2/2b). UNPROVEN
+        value_188: -v.decel,  // +0x188 max decel, negative. UNPROVEN
         value_10: v.lane_pos, // +0x10 longitudinal position (lane_change.md). LIKELY
-        vehicle_type: Some(VehicleType { handle: v.type_handle }), // +0x208
-        byte_74: 0,        // +0x74 / +0x104 cap flags. UNPROVEN
+        vehicle_type: Some(VehicleType {
+            handle: v.type_handle,
+        }), // +0x208
+        byte_74: 0,           // +0x74 / +0x104 cap flags. UNPROVEN
         byte_104: 0,
     }
 }
@@ -117,14 +119,14 @@ pub fn to_edge(v: &SumoVehicle) -> Edge {
 /// SUMO W74 params -> gap_real `DrivingBehavior`.
 pub fn to_driving_behavior(p: &SumoW74Params) -> DrivingBehavior {
     DrivingBehavior {
-        value_38: p.ax,                                   // +0x38 ax (lib.rs w74ax). LIKELY
-        flag_250: p.use_vehicle_z as i8,                  // +0x250 use per-vehicle z. UNPROVEN
-        value_210: p.standstill_fix.unwrap_or(0.0),       // +0x210 fixed standstill dist
+        value_38: p.ax,                             // +0x38 ax (lib.rs w74ax). LIKELY
+        flag_250: p.use_vehicle_z as i8,            // +0x250 use per-vehicle z. UNPROVEN
+        value_210: p.standstill_fix.unwrap_or(0.0), // +0x210 fixed standstill dist
         is_standstill_distance_fix_active: p.standstill_fix.is_some(),
-        value_268: 1.0,                                   // +0x268 recovery factor. UNPROVEN
-        value_40: p.bx_add,                               // +0x40 bx_add. UNPROVEN
-        value_48: p.bx_mult,                              // +0x48 bx_mult. UNPROVEN
-        is_recovery_slow_active: false,                   // no SUMO equivalent
+        value_268: 1.0,                 // +0x268 recovery factor. UNPROVEN
+        value_40: p.bx_add,             // +0x40 bx_add. UNPROVEN
+        value_48: p.bx_mult,            // +0x48 bx_mult. UNPROVEN
+        is_recovery_slow_active: false, // no SUMO equivalent
         is_enforce_absolute_braking_distance_active: false, // no SUMO equivalent
         veh_class_overrides: p
             .veh_class_ax
@@ -137,24 +139,24 @@ pub fn to_driving_behavior(p: &SumoW74Params) -> DrivingBehavior {
 /// Ego + optional leader -> gap_real `StateIterator`.
 pub fn to_state_iterator(ego: &SumoVehicle, leader: Option<&SumoVehicle>) -> StateIterator {
     StateIterator {
-        leading: Some(to_edge(ego)),      // param[0] = ego. UNPROVEN naming
-        trailing: leader.map(to_edge),    // param[1] = front object. UNPROVEN naming
-        scalar: 0.0,                      // [2] subtracted from front length. UNPROVEN
-        flag: 0,                          // [3] 0 -> add front length to gap. UNPROVEN
-        callback_4: Some(speed_of),       // [4] ego speed getter. UNPROVEN
-        callback_5: Some(speed_of),       // [5] front speed getter. UNPROVEN
-        context: 0,                       // [6] opaque; unused by speed_of
-        flag_byte: 0,                     // [8] selects +0x74 cap byte. UNPROVEN
-        scalar9: 0.0,                     // [9] offset subtracted from position diff. UNPROVEN
+        leading: Some(to_edge(ego)),   // param[0] = ego. UNPROVEN naming
+        trailing: leader.map(to_edge), // param[1] = front object. UNPROVEN naming
+        scalar: 0.0,                   // [2] subtracted from front length. UNPROVEN
+        flag: 0,                       // [3] 0 -> add front length to gap. UNPROVEN
+        callback_4: Some(speed_of),    // [4] ego speed getter. UNPROVEN
+        callback_5: Some(speed_of),    // [5] front speed getter. UNPROVEN
+        context: 0,                    // [6] opaque; unused by speed_of
+        flag_byte: 0,                  // [8] selects +0x74 cap byte. UNPROVEN
+        scalar9: 0.0,                  // [9] offset subtracted from position diff. UNPROVEN
     }
 }
 
 /// Ego -> slot 14 `SubjectVehicle`.
 pub fn to_subject(ego: &SumoVehicle) -> SubjectVehicle {
     SubjectVehicle {
-        route_coord: ego.speed,         // +0xd8 is speed. UNPROVEN
-        min_acceleration: -ego.decel,   // +0x180 lower accel clamp. UNPROVEN
-        direction_flag: 0,              // +0x5dd. UNPROVEN
+        route_coord: ego.speed,       // +0xd8 is speed. UNPROVEN
+        min_acceleration: -ego.decel, // +0x180 lower accel clamp. UNPROVEN
+        direction_flag: 0,            // +0x5dd. UNPROVEN
     }
 }
 
@@ -256,7 +258,13 @@ mod tests {
         assert_eq!(other.route_coord, 9.0);
         assert_eq!(other.speed, -1.0);
         // a = -1.2, v + a*ZS = 9.88, capped by leader speed 9 -> two-record branch
-        let out = build_acceleration(subj, other, &[0.5, 0.0, 0.2, 1.0, 0.0, 1.0], zs_from_delta_t(100), false);
+        let out = build_acceleration(
+            subj,
+            other,
+            &[0.5, 0.0, 0.2, 1.0, 0.0, 1.0],
+            zs_from_delta_t(100),
+            false,
+        );
         assert_eq!(out.record_count, 2);
     }
 

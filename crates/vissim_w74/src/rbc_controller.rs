@@ -91,16 +91,35 @@ mod tests {
 
     fn groups() -> Vec<RbcSignalGroup> {
         vec![
-            RbcSignalGroup { id: 1, state: 0, flag: false },
-            RbcSignalGroup { id: 7, state: 0, flag: false },
+            RbcSignalGroup {
+                id: 1,
+                state: 0,
+                flag: false,
+            },
+            RbcSignalGroup {
+                id: 7,
+                state: 0,
+                flag: false,
+            },
         ]
     }
 
     #[test]
     fn write_table_matches_decompile() {
         let expect = [
-            (1, 2), (2, 0), (3, 2), (4, 4), (5, 2), (6, 4), (7, 1),
-            (8, 3), (9, 6), (10, 7), (11, 8), (12, 9), (13, 10),
+            (1, 2),
+            (2, 0),
+            (3, 2),
+            (4, 4),
+            (5, 2),
+            (6, 4),
+            (7, 1),
+            (8, 3),
+            (9, 6),
+            (10, 7),
+            (11, 8),
+            (12, 9),
+            (13, 10),
         ];
         for (ext, int) in expect {
             let mut g = groups();
@@ -116,15 +135,36 @@ mod tests {
         set_signal_group_state(&mut g, 1, 0, true).unwrap();
         assert_eq!((g[0].state, g[0].flag), (5, false));
 
-        assert_eq!(set_signal_group_state(&mut g, 1, 14, true), Err(RbcError::InvalidVissimState(14)));
+        assert_eq!(
+            set_signal_group_state(&mut g, 1, 14, true),
+            Err(RbcError::InvalidVissimState(14))
+        );
         assert_eq!((g[0].state, g[0].flag), (5, true));
-        assert_eq!(set_signal_group_state(&mut g, 1, -1, false), Err(RbcError::InvalidVissimState(-1)));
-        assert_eq!(set_signal_group_state(&mut g, 3, 2, false), Err(RbcError::UnknownSignalGroup(3)));
+        assert_eq!(
+            set_signal_group_state(&mut g, 1, -1, false),
+            Err(RbcError::InvalidVissimState(-1))
+        );
+        assert_eq!(
+            set_signal_group_state(&mut g, 3, 2, false),
+            Err(RbcError::UnknownSignalGroup(3))
+        );
     }
 
     #[test]
     fn read_table_matches_decompile() {
-        let expect = [(0, 4), (1, 2), (2, 0), (3, 1), (4, 2), (5, 3), (6, 6), (7, 7), (8, 8), (9, 9), (10, 10)];
+        let expect = [
+            (0, 4),
+            (1, 2),
+            (2, 0),
+            (3, 1),
+            (4, 2),
+            (5, 3),
+            (6, 6),
+            (7, 7),
+            (8, 8),
+            (9, 9),
+            (10, 10),
+        ];
         for (int, ext) in expect {
             assert_eq!(to_vissim_state(int), Ok(ext));
         }
