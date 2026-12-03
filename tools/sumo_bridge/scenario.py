@@ -2,12 +2,19 @@
 
 Compiled today: nodes, edges (lane count, per-lane width, speed limit, bus and
 bicycle lanes as `allow`), demand flows and the traffic-light nodes named by a
-signal plan (so netconvert builds a program for them).
+signal plan (so netconvert builds a program for them). A buffered or separated
+bicycle lane compiles with its buffer width added to the lane width: that is
+the physical space a cyclist occupies. Painted bicycle lanes keep their width.
 
 Not compiled (documented in README.md): signal phase timings and movements, lane
 `direction`, transit stops and lines.  Signals are controlled at runtime
 over TraCI; the rest has no SUMO counterpart until the scenario->SUMO compiler
 maps it (MVP spec gap G5).
+
+The road cross-section (median, sidewalk, curb) is design data: it is what the
+corridor is meant to look like, and the simulated network has no lane, link or
+attribute that represents it, so it is not compiled. Compile it into lanes and
+the network would claim kerbside space the traffic never uses.
 """
 import hashlib
 import json
@@ -25,6 +32,13 @@ VTYPES = {
 
 #: Lane `use` -> SUMO lane `allow`; general/parking lanes keep netconvert's default.
 LANE_ALLOW = {"bus": "bus", "bicycle": "bicycle"}
+
+#: Bike facility classes of a bicycle lane: `painted`, `buffered`, `separated`.
+BIKE_FACILITIES = ("painted", "buffered", "separated")
+#: Median types of the road cross-section.
+MEDIAN_TYPES = ("painted", "raised")
+#: Facilities whose buffer is part of the space the cyclist occupies.
+BUFFERED_FACILITIES = ("buffered", "separated")
 
 
 class CompileError(RuntimeError):
@@ -66,6 +80,81 @@ def validate_scenario(document):
         if not _is_number(value) or value <= 0:
             issue(path, "must be a positive number")
 
+    def bike_facility(lane, path):
+        """Bike facility class and buffer: only a bicycle lane carries either."""
+        facility = lane.get("facility")
+        buffer = lane.get("buffer_width_m")
+        if facility is not None and facility not in BIKE_FACILITIES:
+            issue(path + ".facility", "must be one of %s" % ", ".join(BIKE_FACILITIES))
+        if lane.get("use") != "bicycle":
+            if facility is not None:
+                issue(path + ".facility", "is only set on a bicycle lane")
+            if buffer is not None:
+                issue(path + ".buffer_width_m", "is only set on a bicycle lane")
+            return
+        if buffer is not None:
+            positive(path + ".buffer_width_m", buffer)
+            width = lane.get("width_m")
+            if _is_number(width) and buffer > width:
+                issue(path + ".buffer_width_m", "must not be wider than the lane it buffers")
+        if facility == "buffered" and buffer is None:
+            issue(path + ".buffer_width_m", "is required by a buffered bike lane")
+        if facility == "painted" and buffer is not None:
+            issue(path + ".buffer_width_m", "is not used by a painted bike lane")
+
+    def cross_section_section(section, carriageway):
+        """Median, sidewalk and curb of `road.cross_section`, same rules as the Rust model."""
+        if not isinstance(section, dict):
+            issue("road.cross_section", "must be an object")
+            return
+        median = section.get("median")
+        if median is not None:
+            if not isinstance(median, dict):
+                issue("road.cross_section.median", "must be an object")
+            else:
+                if median.get("type") not in MEDIAN_TYPES:
+                    issue("road.cross_section.median.type",
+                          "must be one of %s" % ", ".join(MEDIAN_TYPES))
+                width = median.get("width_m")
+                positive("road.cross_section.median.width_m", width)
+                # The median sits between the two directions of the carriageway.
+                if _is_number(width) and width > carriageway / 2.0:
+                    issue("road.cross_section.median.width_m",
+                          "must not exceed half the carriageway width")
+        sidewalk = section.get("sidewalk")
+        if sidewalk is not None:
+            if not isinstance(sidewalk, dict):
+                issue("road.cross_section.sidewalk", "must be an object")
+            else:
+                for side in ("left", "right"):
+                    present = sidewalk.get(side + "_present")
+                    path = "road.cross_section.sidewalk.%s_width_m" % side
+                    if not isinstance(present, bool):
+                        issue("road.cross_section.sidewalk.%s_present" % side,
+                              "must be true or false")
+                    width = sidewalk.get(side + "_width_m")
+                    if width is None:
+                        continue
+                    if present is False:
+                        issue(path, "must not be set when the sidewalk is not present")
+                    else:
+                        positive(path, width)
+        curb = section.get("curb")
+        if curb is not None:
+            if not isinstance(curb, dict):
+                issue("road.cross_section.curb", "must be an object")
+            else:
+                present = curb.get("present")
+                path = "road.cross_section.curb.height_m"
+                if not isinstance(present, bool):
+                    issue("road.cross_section.curb.present", "must be true or false")
+                height = curb.get("height_m")
+                if height is not None:
+                    if present is False:
+                        issue(path, "must not be set when the curb is not present")
+                    else:
+                        positive(path, height)
+
     if not isinstance(document, dict):
         return [{"path": "", "message": "scenario must be a JSON object"}]
     if document.get("schema_version") != 1:
@@ -98,6 +187,7 @@ def validate_scenario(document):
     if not isinstance(edges, list) or not edges:
         issue("road.edges", "must be a non-empty list")
         edges = []
+    carriageway = 0.0
     for index, edge in enumerate(edges):
         path = "road.edges[%d]" % index
         if not isinstance(edge, dict):
@@ -113,12 +203,19 @@ def validate_scenario(document):
         if not isinstance(lanes, list) or not lanes:
             issue(path + ".lanes", "must be a non-empty list")
             continue
+        widths = [lane.get("width_m") for lane in lanes if isinstance(lane, dict)]
+        if widths and all(_is_number(width) for width in widths):
+            carriageway = max(carriageway, sum(widths))
         for lane_index, lane in enumerate(lanes):
             lane_path = "%s.lanes[%d]" % (path, lane_index)
             if not isinstance(lane, dict):
                 issue(lane_path, "must be an object")
                 continue
             positive(lane_path + ".width_m", lane.get("width_m"))
+            bike_facility(lane, lane_path)
+
+    if isinstance(road, dict) and road.get("cross_section") is not None:
+        cross_section_section(road["cross_section"], carriageway)
 
     demand = document.get("demand")
     flows = demand.get("flows") if isinstance(demand, dict) else None
@@ -210,6 +307,18 @@ def nodes_xml(scenario):
     return "\n".join(lines) + "\n"
 
 
+def lane_width(lane):
+    """The width netconvert gets: a buffered or separated bicycle lane carries its buffer.
+
+    The buffer is part of the space a cyclist occupies, so SUMO sees one lane
+    wide enough for both. A painted bicycle lane keeps its marked width.
+    """
+    width = float(lane["width_m"])
+    if lane.get("use") == "bicycle" and lane.get("facility") in BUFFERED_FACILITIES:
+        width += float(lane.get("buffer_width_m") or 0.0)
+    return width
+
+
 def edges_xml(scenario):
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<edges>"]
     for edge in scenario["road"]["edges"]:
@@ -223,8 +332,10 @@ def edges_xml(scenario):
         )
         for index, lane in enumerate(lanes):
             allow = LANE_ALLOW.get(lane.get("use"))
+            # The cross-section (median, sidewalk, curb) is design data with no
+            # SUMO counterpart, so only the lane width is written here.
             lines.append('    <lane index="%d" width="%s"%s/>'
-                         % (index, num(lane["width_m"]), ' allow="%s"' % allow if allow else ""))
+                         % (index, num(lane_width(lane)), ' allow="%s"' % allow if allow else ""))
         lines.append("  </edge>")
     lines.append("</edges>")
     return "\n".join(lines) + "\n"

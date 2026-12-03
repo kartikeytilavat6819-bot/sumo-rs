@@ -1,5 +1,5 @@
-import type { CrossSection } from '../types';
-import { BUS_LANE_WIDTH_M, roadWidthM } from '../lib/crossSection';
+import type { BikeFacility, CrossSection, MedianType } from '../types';
+import { BIKE_BUFFER_M, BIKE_LANE_WIDTH_M, BUS_LANE_WIDTH_M, roadWidthM } from '../lib/crossSection';
 import { approachLabel, approachSection, sameRoad, withApproach, type ApproachOverrides, type ScenarioEdge } from '../lib/runLoop';
 import { Icon } from './Icon';
 import './approaches.css';
@@ -15,11 +15,11 @@ interface CrossSectionPanelProps {
   onChangeOverrides?: (overrides: ApproachOverrides) => void;
 }
 
-type Update = <K extends keyof CrossSection>(key: K, next: CrossSection[K]) => void;
+type Patch = (next: Partial<CrossSection>) => void;
 
 export function CrossSectionPanel({ value, disabled, onChange, edges = [], overrides = {}, onChangeOverrides }: CrossSectionPanelProps) {
-  const update: Update = (key, next) => {
-    onChange({ ...value, [key]: next });
+  const patch: Patch = (next) => {
+    onChange({ ...value, ...next });
   };
   const perApproach = edges.length > 1 && onChangeOverrides !== undefined;
 
@@ -38,25 +38,8 @@ export function CrossSectionPanel({ value, disabled, onChange, edges = [], overr
         </div>
       )}
 
-      {!perApproach && <LaneFields section={value} maxLanes={3} disabled={disabled} update={update} />}
-
-      <label className="field">
-        <span className="field-heading">
-          <span>Sidewalk width</span>
-          <output aria-hidden="true">{value.sidewalkWidthM.toFixed(1)} m</output>
-        </span>
-        <input
-          type="range"
-          min="1.2"
-          max="4"
-          step="0.1"
-          value={value.sidewalkWidthM}
-          aria-valuetext={`${value.sidewalkWidthM.toFixed(1)} metres`}
-          disabled={disabled}
-          onChange={(event) => update('sidewalkWidthM', Number(event.target.value))}
-        />
-        <span className="field-scale" aria-hidden="true"><span>1.2 m</span><span>4.0 m</span></span>
-      </label>
+      {!perApproach && <LaneFields section={value} maxLanes={3} disabled={disabled} patch={patch} />}
+      <RoadFields section={value} disabled={disabled} patch={patch} />
 
       {perApproach ? (
         <ul className="approach-list" aria-label="Approaches">
@@ -65,7 +48,7 @@ export function CrossSectionPanel({ value, disabled, onChange, edges = [], overr
             const custom = overrides[edge.id] !== undefined && !sameRoad(section, value);
             const lanes = section.lanesPerDirection + Number(section.busLane) + Number(section.bikeLane);
             const set = (next: CrossSection | null) => onChangeOverrides(withApproach(overrides, value, edge.id, next));
-            const updateEdge: Update = (key, next) => set({ ...section, [key]: next });
+            const patchEdge: Patch = (next) => set({ ...section, ...next });
             return (
               <li key={edge.id}>
               <details className="approach">
@@ -81,9 +64,9 @@ export function CrossSectionPanel({ value, disabled, onChange, edges = [], overr
                     section={section}
                     maxLanes={Math.max(3, section.lanesPerDirection)}
                     disabled={disabled}
-                    update={updateEdge}
+                    patch={patchEdge}
                   />
-                  <FacilityToggles section={section} idPrefix={`${edge.id}-`} disabled={disabled} update={updateEdge} />
+                  <FacilityToggles section={section} idPrefix={`${edge.id}-`} disabled={disabled} patch={patchEdge} />
                   <div className="derived-value">
                     <span>Road width, both directions</span>
                     <strong>{roadWidthM(section).toFixed(1)} m</strong>
@@ -94,7 +77,7 @@ export function CrossSectionPanel({ value, disabled, onChange, edges = [], overr
                       className="button secondary"
                       disabled={disabled}
                       onClick={() => {
-                        onChange({ ...section, sidewalkWidthM: value.sidewalkWidthM });
+                        onChange({ ...section, sidewalkPresent: value.sidewalkPresent, sidewalkWidthM: value.sidewalkWidthM });
                         onChangeOverrides({});
                       }}
                     >
@@ -114,14 +97,17 @@ export function CrossSectionPanel({ value, disabled, onChange, edges = [], overr
         </ul>
       ) : (
         <>
-          <FacilityToggles section={value} idPrefix="" disabled={disabled} update={update} />
+          <FacilityToggles section={value} idPrefix="" disabled={disabled} patch={patch} />
           <div className="derived-value">
             <span>Total road width</span>
             <strong>{roadWidthM(value).toFixed(1)} m</strong>
           </div>
         </>
       )}
-      <p className="fine-print">Sidewalk width is not in the scenario model yet, so it is not simulated. No design-standard determination is made.</p>
+      <p className="fine-print">
+        Median, sidewalk and curb are design data: the simulated network models lanes only. A buffered or separated bike
+        lane is simulated as one lane wide enough for the lane and its buffer. No design-standard determination is made.
+      </p>
     </div>
   );
 }
@@ -129,10 +115,10 @@ export function CrossSectionPanel({ value, disabled, onChange, edges = [], overr
 interface FieldsProps {
   section: CrossSection;
   disabled: boolean;
-  update: Update;
+  patch: Patch;
 }
 
-function LaneFields({ section, maxLanes, disabled, update }: FieldsProps & { maxLanes: number }) {
+function LaneFields({ section, maxLanes, disabled, patch }: FieldsProps & { maxLanes: number }) {
   return (
     <>
       <label className="field">
@@ -148,7 +134,7 @@ function LaneFields({ section, maxLanes, disabled, update }: FieldsProps & { max
           value={section.lanesPerDirection}
           aria-valuetext={`${section.lanesPerDirection} ${section.lanesPerDirection === 1 ? 'lane' : 'lanes'}`}
           disabled={disabled}
-          onChange={(event) => update('lanesPerDirection', Number(event.target.value))}
+          onChange={(event) => patch({ lanesPerDirection: Number(event.target.value) })}
         />
         <span className="field-scale" aria-hidden="true"><span>1</span><span>{maxLanes}</span></span>
       </label>
@@ -166,7 +152,7 @@ function LaneFields({ section, maxLanes, disabled, update }: FieldsProps & { max
           value={section.laneWidthM}
           aria-valuetext={`${section.laneWidthM.toFixed(1)} metres`}
           disabled={disabled}
-          onChange={(event) => update('laneWidthM', Number(event.target.value))}
+          onChange={(event) => patch({ laneWidthM: Number(event.target.value) })}
         />
         <span className="field-scale" aria-hidden="true"><span>2.7 m</span><span>4.2 m</span></span>
       </label>
@@ -174,7 +160,118 @@ function LaneFields({ section, maxLanes, disabled, update }: FieldsProps & { max
   );
 }
 
-function FacilityToggles({ section, idPrefix, disabled, update }: FieldsProps & { idPrefix: string }) {
+/** The road-wide part of the section: sidewalk, median and curb. */
+function RoadFields({ section, disabled, patch }: FieldsProps) {
+  return (
+    <>
+      <label className="toggle-field" htmlFor="sidewalk">
+        <span>
+          <span className="toggle-title">Sidewalk</span>
+          <span className="toggle-detail">both sides · {section.sidewalkWidthM.toFixed(1)} m</span>
+        </span>
+        <input
+          id="sidewalk"
+          type="checkbox"
+          role="switch"
+          checked={section.sidewalkPresent}
+          disabled={disabled}
+          onChange={(event) => patch({ sidewalkPresent: event.target.checked })}
+        />
+      </label>
+
+      <label className="field">
+        <span className="field-heading">
+          <span>Sidewalk width</span>
+          <output aria-hidden="true">{section.sidewalkWidthM.toFixed(1)} m</output>
+        </span>
+        <input
+          type="range"
+          min="1.2"
+          max="4"
+          step="0.1"
+          value={section.sidewalkWidthM}
+          aria-valuetext={`${section.sidewalkWidthM.toFixed(1)} metres`}
+          disabled={disabled || !section.sidewalkPresent}
+          onChange={(event) => patch({ sidewalkWidthM: Number(event.target.value) })}
+        />
+        <span className="field-scale" aria-hidden="true"><span>1.2 m</span><span>4.0 m</span></span>
+      </label>
+
+      <label className="field">
+        <span className="field-heading"><span>Median</span></span>
+        <select
+          value={section.medianType}
+          disabled={disabled}
+          onChange={(event) => {
+            const medianType = event.target.value as MedianType;
+            patch({ medianType, ...(medianType !== 'none' && section.medianWidthM <= 0 ? { medianWidthM: 1.2 } : {}) });
+          }}
+        >
+          <option value="none">None</option>
+          <option value="painted">Painted</option>
+          <option value="raised">Raised</option>
+        </select>
+      </label>
+
+      {section.medianType !== 'none' && (
+        <label className="field">
+          <span className="field-heading">
+            <span>Median width</span>
+            <output aria-hidden="true">{section.medianWidthM.toFixed(1)} m</output>
+          </span>
+          <input
+            type="range"
+            min="0.3"
+            max="4"
+            step="0.1"
+            value={section.medianWidthM}
+            aria-valuetext={`${section.medianWidthM.toFixed(1)} metres`}
+            disabled={disabled}
+            onChange={(event) => patch({ medianWidthM: Number(event.target.value) })}
+          />
+          <span className="field-scale" aria-hidden="true"><span>0.3 m</span><span>4.0 m</span></span>
+        </label>
+      )}
+
+      <label className="toggle-field" htmlFor="curb">
+        <span>
+          <span className="toggle-title">Curb</span>
+          <span className="toggle-detail">{section.curbHeightM.toFixed(2)} m high</span>
+        </span>
+        <input
+          id="curb"
+          type="checkbox"
+          role="switch"
+          checked={section.curbPresent}
+          disabled={disabled}
+          onChange={(event) => patch({ curbPresent: event.target.checked })}
+        />
+      </label>
+
+      {section.curbPresent && (
+        <label className="field">
+          <span className="field-heading">
+            <span>Curb height</span>
+            <output aria-hidden="true">{section.curbHeightM.toFixed(2)} m</output>
+          </span>
+          <input
+            type="range"
+            min="0.05"
+            max="0.3"
+            step="0.01"
+            value={section.curbHeightM}
+            aria-valuetext={`${section.curbHeightM.toFixed(2)} metres`}
+            disabled={disabled}
+            onChange={(event) => patch({ curbHeightM: Number(event.target.value) })}
+          />
+          <span className="field-scale" aria-hidden="true"><span>0.05 m</span><span>0.30 m</span></span>
+        </label>
+      )}
+    </>
+  );
+}
+
+function FacilityToggles({ section, idPrefix, disabled, patch }: FieldsProps & { idPrefix: string }) {
   return (
     <>
       <label className="toggle-field" htmlFor={`${idPrefix}bus-lane`}>
@@ -188,14 +285,14 @@ function FacilityToggles({ section, idPrefix, disabled, update }: FieldsProps & 
           role="switch"
           checked={section.busLane}
           disabled={disabled}
-          onChange={(event) => update('busLane', event.target.checked)}
+          onChange={(event) => patch({ busLane: event.target.checked })}
         />
       </label>
 
       <label className="toggle-field" htmlFor={`${idPrefix}bike-lane`}>
         <span>
           <span className="toggle-title"><Icon name="bike" size={17} /> Bicycle lane</span>
-          <span className="toggle-detail">1.8 m · both directions</span>
+          <span className="toggle-detail">{BIKE_LANE_WIDTH_M.toFixed(1)} m · both directions</span>
         </span>
         <input
           id={`${idPrefix}bike-lane`}
@@ -203,9 +300,51 @@ function FacilityToggles({ section, idPrefix, disabled, update }: FieldsProps & 
           role="switch"
           checked={section.bikeLane}
           disabled={disabled}
-          onChange={(event) => update('bikeLane', event.target.checked)}
+          onChange={(event) => patch({ bikeLane: event.target.checked })}
         />
       </label>
+
+      {section.bikeLane && (
+        <label className="field">
+          <span className="field-heading"><span>Bike facility</span></span>
+          <select
+            value={section.bikeFacility}
+            disabled={disabled}
+            onChange={(event) => {
+              const bikeFacility = event.target.value as BikeFacility;
+              // A buffered lane needs a buffer, so it starts with one.
+              patch({
+                bikeFacility,
+                ...(bikeFacility === 'buffered' && section.bikeBufferM <= 0 ? { bikeBufferM: BIKE_BUFFER_M } : {}),
+              });
+            }}
+          >
+            <option value="painted">Painted lane</option>
+            <option value="buffered">Buffered lane</option>
+            <option value="separated">Separated</option>
+          </select>
+        </label>
+      )}
+
+      {section.bikeLane && section.bikeFacility !== 'painted' && (
+        <label className="field">
+          <span className="field-heading">
+            <span>Buffer width</span>
+            <output aria-hidden="true">{section.bikeBufferM.toFixed(1)} m</output>
+          </span>
+          <input
+            type="range"
+            min="0.3"
+            max={BIKE_LANE_WIDTH_M}
+            step="0.1"
+            value={section.bikeBufferM > 0 ? section.bikeBufferM : BIKE_BUFFER_M}
+            aria-valuetext={`${section.bikeBufferM.toFixed(1)} metres`}
+            disabled={disabled}
+            onChange={(event) => patch({ bikeBufferM: Number(event.target.value) })}
+          />
+          <span className="field-scale" aria-hidden="true"><span>0.3 m</span><span>{BIKE_LANE_WIDTH_M.toFixed(1)} m</span></span>
+        </label>
+      )}
     </>
   );
 }

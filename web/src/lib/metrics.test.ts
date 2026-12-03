@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baselineScenario, experimentScenario } from '../data/scenarioFixtures';
-import { BIKE_LANE_WIDTH_M, BUS_LANE_WIDTH_M, roadWidthM } from './crossSection';
+import { BIKE_LANE_WIDTH_M, BUS_LANE_WIDTH_M, bikeBufferM, roadWidthM } from './crossSection';
 import { binTimeDomain, chartPoints, metricDomain } from './metrics';
 import { formatClock, formatDelta, formatMetric, metricUnit } from './format';
 import type { MetricBin } from './results';
@@ -17,7 +17,7 @@ describe('design cross-section', () => {
     expect(roadWidthM(experimentScenario.crossSection)).toBeCloseTo(
       experimentScenario.crossSection.lanesPerDirection * experimentScenario.crossSection.laneWidthM * 2 +
         BUS_LANE_WIDTH_M * 2 +
-        BIKE_LANE_WIDTH_M * 2,
+        (BIKE_LANE_WIDTH_M + bikeBufferM(experimentScenario.crossSection)) * 2,
     );
   });
 });

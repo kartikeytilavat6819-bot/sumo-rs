@@ -169,6 +169,9 @@ class ScenarioTest(unittest.TestCase):
         west = next(edge for edge in self.document["road"]["edges"] if edge["id"] == "out3")
         # Primary: 4 lanes total, 2 per direction, plus the tagged cycle lane.
         self.assertEqual([lane["use"] for lane in north["lanes"]], ["bicycle", "general", "general"])
+        # `cycleway:right=lane` is a painted facility with no tagged buffer.
+        self.assertEqual(north["lanes"][0].get("facility"), "painted")
+        self.assertNotIn("buffer_width_m", north["lanes"][0])
         self.assertAlmostEqual(north["speed_limit_mps"], 30 * 0.44704, places=3)
         # Secondary: 2 lanes total, 1 per direction, no cycleway tag.
         self.assertEqual([lane["use"] for lane in west["lanes"]], ["general"])
@@ -312,6 +315,22 @@ class ContextTest(unittest.TestCase):
         features = {"buildings": [], "landuse": [("retail", ring)]}
         self.assertEqual(osm._area({"lat": LAT, "lon": LON}, None, features, "secondary"),
                          ("suburban_town_center", True))
+
+
+class BikeFacilityTest(unittest.TestCase):
+    def test_cycleway_tags_map_to_facility_classes(self):
+        self.assertEqual(osm._bike_facility({"cycleway:right": "lane"}), ("painted", None))
+        self.assertEqual(osm._bike_facility({"cycleway": "track"}), ("separated", None))
+        self.assertEqual(osm._bike_facility({"cycleway": "separate"}), ("separated", None))
+        self.assertEqual(
+            osm._bike_facility({"cycleway:right": "lane", "cycleway:right:buffer": "0.6"}),
+            ("buffered", 0.6))
+        # A buffer wider than the bike lane is a tagging error, not a buffer.
+        self.assertEqual(
+            osm._bike_facility({"cycleway:right": "lane", "cycleway:buffer": "3 m"}),
+            ("painted", None))
+        # Nothing tagged, nothing claimed.
+        self.assertEqual(osm._bike_facility({}), (None, None))
 
 
 class OnewayTest(unittest.TestCase):

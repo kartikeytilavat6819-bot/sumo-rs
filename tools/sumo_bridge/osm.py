@@ -4,7 +4,8 @@ The extract comes from the public OSM map API for a small bounding box, so no
 Overpass instance is needed. We keep drivable ways, pick the junction the user
 chose in the browser, and model each approach as its centrelines clipped to
 ``APPROACH_M`` metres. Lane counts, widths, speeds, one-way rules, cycle/bus
-tags and traffic signals come from the OSM tags.
+tags (including the bike facility class and a tagged buffer) and traffic
+signals come from the OSM tags.
 
 This is a simplified study network derived from real data, not a survey: the
 approach geometry is the real centreline, the junction is rebuilt by netconvert
@@ -442,6 +443,50 @@ def _has_cycleway(tags):
     return any(tags.get(key) not in (None, "no", "none", "separate") for key in keys)
 
 
+#: Bike lane width used when OSM does not carry one.
+BIKE_LANE_WIDTH_M = 1.8
+
+
+def _bike_facility(tags):
+    """(facility class, buffer metres) for the bicycle lane of a way, or (None, None).
+
+    `track` (and `separate`, a cycleway drawn as its own way along the corridor)
+    is physically separated from traffic; a painted `lane` is painted unless a
+    buffer width is tagged beside it. Only a tagged buffer is recorded: OSM
+    saying nothing about a buffer is not a zero, and it is never invented.
+    """
+    facility = None
+    for key in ("cycleway", "cycleway:left", "cycleway:right", "cycleway:both"):
+        value = tags.get(key)
+        if value in (None, "no", "none"):
+            continue
+        if value in ("track", "separate"):
+            facility = "separated"
+        elif facility is None:
+            facility = "painted"
+    if facility is None:
+        return None, None
+    buffer = _bike_buffer(tags)
+    if buffer is None:
+        return facility, None
+    # A painted lane with a tagged buffer is a buffered lane.
+    return ("buffered" if facility == "painted" else facility), buffer
+
+
+def _bike_buffer(tags):
+    """The tagged `cycleway*buffer` width in metres, or None when untagged or implausible.
+
+    A buffer wider than the bike lane itself is a tagging error the bridge
+    rejects, so it is left out rather than turned into an invalid scenario.
+    """
+    for key in ("cycleway:buffer", "cycleway:left:buffer", "cycleway:right:buffer",
+                "cycleway:both:buffer"):
+        width = _metres(tags.get(key))
+        if width is not None:
+            return width if width <= BIKE_LANE_WIDTH_M else None
+    return None
+
+
 def _has_busway(tags):
     keys = ("busway", "busway:left", "busway:right", "busway:both", "lanes:bus", "lanes:psv")
     return any(tags.get(key) not in (None, "no", "none") for key in keys)
@@ -461,7 +506,13 @@ def _lanes(approach):
     general = {"id": "", "use": "general", "direction": "forward", "width_m": _width(approach["tags"])}
     lanes = []
     if _has_cycleway(approach["tags"]):
-        lanes.append({**general, "use": "bicycle", "width_m": 1.8})
+        facility, buffer = _bike_facility(approach["tags"])
+        bike = {**general, "use": "bicycle", "width_m": BIKE_LANE_WIDTH_M}
+        if facility is not None:
+            bike["facility"] = facility
+        if buffer is not None:
+            bike["buffer_width_m"] = buffer
+        lanes.append(bike)
     if _has_busway(approach["tags"]):
         lanes.append({**general, "use": "bus", "width_m": 3.3})
     for _ in range(approach["lanes"]):
