@@ -126,6 +126,9 @@ def speed_factor(root, dist):
     return "normc(%.4f,%.4f,%.4f,%.4f)" % (mean / LANE_KMH, sd / LANE_KMH, lo / LANE_KMH, hi / LANE_KMH)
 
 
+# SUMO vClass per VISSIM vehicle type of the Project1 compositions (100 car, 190 LGV, 200 HGV); 300 buses are PT lines
+VCLASS = {"100": "passenger", "190": "delivery", "200": "truck"}
+
 W74_PARAMS = ('        <param key="vissimW74" value="true"/>\n'
               '        <param key="w74ax" value="2.0"/>\n'
               '        <param key="w74bxAdd" value="2.0"/>\n'
@@ -168,10 +171,11 @@ def vehicle_types(root, comp_nos):
                 length = sum(models[m] * w for m, w in ms) / sum(w for _, w in ms)
                 # SUMO has one `accel`: VISSIM's desired-acceleration function averaged over 0..mean desired speed
                 # shortcut: VISSIM's maximum-acceleration and deceleration functions are not mapped (SUMO defaults),
-                # nor is vClass (all passenger); map them if HGV braking or lane permissions matter
+                # so trucks keep the class's default decel; map them if HGV braking matters
                 accel = func_mean(root, "desAccelerationFunction", vt.get("desAccelFunc"), speed_dist(root, sd_no)[0])
-                types[tid] = ('    <vType id="%s" length="%.3f" accel="%.3f" speedFactor="%s" carFollowModel="Wiedemann">\n'
-                              '%s    </vType>' % (tid, length, accel, speed_factor(root, sd_no), W74_PARAMS))
+                types[tid] = ('    <vType id="%s" vClass="%s" length="%.3f" accel="%.3f" speedFactor="%s" carFollowModel="Wiedemann">\n'
+                              '%s    </vType>' % (tid, VCLASS.get(vt.get("no"), "passenger"), length, accel,
+                                                 speed_factor(root, sd_no), W74_PARAMS))
             members.append((tid, float(rf.get("relFlow"))))
         ids[vc.get("no")] = "vcomp_%s" % vc.get("no")
         dists.append('    <vTypeDistribution id="%s" vTypes="%s" probabilities="%s"/>'
