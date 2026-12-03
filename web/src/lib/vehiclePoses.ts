@@ -128,23 +128,27 @@ export class PoseBuffer {
 }
 
 export interface QueueSummary {
-  /** Vehicles at or below the halting speed in this snapshot. */
+  /** Vehicles queued in this snapshot: halted, or waiting long enough while creeping. */
   halted: number;
-  /** Road with the most halted vehicles, or null when nothing is queued. */
+  /** Road with the most queued vehicles, or null when nothing is queued. */
   worstRoadId: string | null;
   worstHalted: number;
 }
 
+/** A vehicle that has waited this long counts as queued even if it still creeps. */
+export const QUEUE_WAITING_S = 1;
+
 const queueCache = new WeakMap<Snapshot, QueueSummary>();
 
-/** Halted vehicles per road for one snapshot (cached; computed once per step). */
+/** Queued vehicles per road for one snapshot (cached; computed once per step). */
 export function queueSummary(snapshot: Snapshot): QueueSummary {
   const cached = queueCache.get(snapshot);
   if (cached) return cached;
   const perRoad = new Map<string, number>();
   let halted = 0;
   for (const vehicle of snapshot.vehicles) {
-    if (vehicle.speedMps > HALT_SPEED_MPS) continue;
+    // Without a waiting time (v1 payload) this is exactly the old speed test.
+    if (vehicle.speedMps > HALT_SPEED_MPS && (vehicle.waitingTimeS ?? 0) < QUEUE_WAITING_S) continue;
     halted += 1;
     perRoad.set(vehicle.roadId, (perRoad.get(vehicle.roadId) ?? 0) + 1);
   }

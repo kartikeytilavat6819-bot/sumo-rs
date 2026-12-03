@@ -28,6 +28,13 @@ const SNAPSHOT = JSON.stringify({
   trafficLights: [{ id: 'tls', phaseIndex: 0, phaseName: 'NS green', state: 'GGrr' }],
 });
 
+const WAITING_SNAPSHOT = JSON.stringify({
+  schemaVersion: 2,
+  simTimeMs: 2_500,
+  vehicles: [{ ...VEHICLE, waitingTimeS: 12.3 }],
+  trafficLights: [{ id: 'tls', phaseIndex: 0, phaseName: 'NS green', state: 'GGrr' }],
+});
+
 const SCENE = JSON.stringify({ type: 'scene', schemaVersion: 1, netXml: '<net/>' });
 
 const STATUS = JSON.stringify({
@@ -66,7 +73,7 @@ function handlers(overrides: Partial<BridgeHandlers> = {}): BridgeHandlers {
 }
 
 describe('bridge protocol', () => {
-  it('accepts a bare P11 snapshot frame and normalises its fields', () => {
+  it('accepts a bare v1 snapshot frame and normalises its fields', () => {
     const message = parseBridgeMessage(SNAPSHOT);
     if (message.kind !== 'snapshot') throw new Error('expected a snapshot');
     expect(message.snapshot).toEqual({
@@ -75,6 +82,15 @@ describe('bridge protocol', () => {
       vehicles: [VEHICLE],
       trafficLights: [{ id: 'tls', phaseIndex: 0, phaseName: 'NS green', state: 'GGrr' }],
     });
+  });
+
+  it('carries the schema 2 waiting time through to the snapshot', () => {
+    const message = parseBridgeMessage(WAITING_SNAPSHOT);
+    if (message.kind !== 'snapshot') throw new Error('expected a snapshot');
+    expect(message.snapshot.schemaVersion).toBe(2);
+    expect(message.snapshot.vehicles[0].waitingTimeS).toBe(12.3);
+    // A payload without one must not gain a fabricated zero.
+    expect(parseBridgeMessage(SNAPSHOT)).toMatchObject({ snapshot: { vehicles: [VEHICLE] } });
   });
 
   it('accepts a scene frame with the net.xml payload', () => {
@@ -105,8 +121,8 @@ describe('bridge protocol', () => {
   });
 
   it('rejects newer schema versions with a clear message', () => {
-    const newerSnapshot = JSON.stringify({ ...JSON.parse(SNAPSHOT), schemaVersion: 2 });
-    expect(() => parseBridgeMessage(newerSnapshot)).toThrow(/newer than the supported version 1/);
+    const newerSnapshot = JSON.stringify({ ...JSON.parse(WAITING_SNAPSHOT), schemaVersion: 3 });
+    expect(() => parseBridgeMessage(newerSnapshot)).toThrow(/newer than the supported version 2/);
     const newerScene = JSON.stringify({ type: 'scene', schemaVersion: 2, netXml: '<net/>' });
     expect(() => parseBridgeMessage(newerScene)).toThrow(/upgrade this frontend/);
   });
@@ -123,6 +139,11 @@ describe('bridge protocol', () => {
     expect(() => parseBridgeMessage(JSON.stringify({ type: 'metrics', schemaVersion: 1 }))).toThrow(
       /Unsupported bridge frame type/,
     );
+    expect(() =>
+      parseBridgeMessage(
+        JSON.stringify({ ...JSON.parse(SNAPSHOT), vehicles: [{ ...VEHICLE, waitingTimeS: 'lots' }] }),
+      ),
+    ).toThrow(/"waitingTimeS" must be a finite number/);
     expect(() => parseBridgeMessage(JSON.stringify({ type: 'scene', netXml: '<net/>' }))).toThrow(
       /schemaVersion/,
     );

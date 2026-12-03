@@ -18,6 +18,8 @@ export interface SnapshotVehicle {
   roadId: string;
   laneId: string;
   lanePositionM: number;
+  /** Accumulated waiting time in seconds (schema 2); absent when unknown. */
+  waitingTimeS?: number;
 }
 
 export interface SnapshotTrafficLight {
