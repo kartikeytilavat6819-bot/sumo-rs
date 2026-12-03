@@ -89,10 +89,14 @@ def main():
             links, _ = R.profile(rows)
             return [R.pair(links, VP[v]) for v in VP]
         with ThreadPoolExecutor(4) as ex:
-            return pooled_mae([p for r in ex.map(one, SEEDS) for p in r])
+            ps = [p for r in ex.map(one, SEEDS) for p in r]
+        perl = {l: st.mean(p[l][1] for p in ps if l in p) for l in sorted({l for p in ps for l in p}, key=str)}
+        return pooled_mae(ps), perl
 
-    base = run("base", R.NET, base_rou)
-    print("base: %.2f +- 0.2 (cal6 %.2f)" % (base, CAL6), flush=True)
+    LK = ("7", "13", "17", "18")
+    fmt = lambda pl: " ".join("L%s=%.2f" % (l, pl.get(l, float("nan"))) for l in LK)
+    base, bpl = run("base", R.NET, base_rou)
+    print("base: %.2f +- 0.2 (cal6 %.2f) %s" % (base, CAL6, fmt(bpl)), flush=True)
     if not 5.2 <= base <= 5.8:
         print("base outside 5.2-5.8: harness not reproduced, aborting")
         sys.exit(1)
@@ -109,8 +113,8 @@ def main():
         if only and name not in only:
             continue
         net, rou = mk()
-        m = run(name, net, rou)
-        print("variant %s: pooled link MAE %.2f mph (delta vs cal6 5.49: %+.2f)" % (name, m, m - CAL6), flush=True)
+        m, pl = run(name, net, rou)
+        print("variant %s: pooled link MAE %.2f mph (delta vs cal6 5.49: %+.2f, vs base run %+.2f) %s" % (name, m, m - CAL6, m - base, fmt(pl)), flush=True)
 
 
 if __name__ == "__main__":
