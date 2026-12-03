@@ -96,11 +96,12 @@ retrying without runtime decryption.
 
 ## Known red test
 
-`crates/vissim_w74/tests/slot13_fallback.rs` — `fallback_ratio_dense_mix`. It is now committed but
-`#[ignore]`d, because it is not stale: it measures a real gap. On a dense mix, **94.7 % of slot-13
-longitudinal calls take the fallback path** (`0(speed_limit<=p0 or p1<s5)=31848`, candidate `3=1362`,
-accel `4=430` out of 33,640 calls). The translated candidate path therefore barely executes, which is the
-same finding as `engine_performance.md` ("75 % of longitudinal calls took the Unsupported → fallback path").
+`crates/vissim_w74/tests/slot13_fallback.rs` — `fallback_ratio_dense_mix`. It is committed but `#[ignore]`d,
+because it measures a real gap. On a dense mix, slot-13 longitudinal calls take the fallback path:
+**94.7 % before, 61.9 % now** (33,640 calls). The drop came from setting `speed_limit` to 250 m (`+0xa8`,
+see `analysis/p2_slot13_fix.md`). Now `0(speed_limit<=p0 or p1<s5)=20830`, candidate `3=12380`, accel `4=430`.
+The remaining 61.9 % is the floor for this fix: the code-0 network/comfort-gap path (`slot13.rs:129`) is not
+ported, and it is taken whenever the follower is not faster than its leader (`p1 < s5`).
 
 The test asserts the ratio should be below 0.40. It is not a broken expectation — it is the target for P2.
-Un-ignore it once the fallback rate comes down.
+Un-ignore it once the code-0 network/comfort-gap path is ported (or the test's state mapping changes).

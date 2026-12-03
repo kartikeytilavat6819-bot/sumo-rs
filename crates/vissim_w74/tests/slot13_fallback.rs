@@ -1,7 +1,7 @@
 //! Fallback ratio of slot 13 on a dense-style call mix (STATUS.md section 2).
 //!
 //! The mix follows `mscf_model_wiedemann::vissim_sumo_input`: state =
-//! [gap+len, v-vl, safe_gap, dt, 0, vl, gap], speed_limit = max speed.
+//! [gap+len, v-vl, safe_gap, dt, 0, vl, gap], speed_limit = LOOK_AHEAD_MAX (+0xa8, metres).
 //! Per-reason counts use the selector of `FUN_1800433a0` (slot13.rs), so each
 //! `Unsupported` is attributed to the state code that routes it.
 
@@ -10,7 +10,8 @@ use vissim_w74::slot13::{Slot13Inputs, Slot13Outcome, slot13};
 use vissim_w74::state_fill::fill_six_double_state;
 
 const LEN: f64 = 5.0;
-const MAX_SPEED: f64 = 13.9;
+// CDrivingBehavior+0xa8 (LookAheadDistMax default, 250 m); see analysis/p2_slot13_fix.md.
+const LOOK_AHEAD_MAX: f64 = 250.0;
 
 fn state(v: f64, vl: f64, gap: f64) -> [f64; 7] {
     [gap + LEN, v - vl, 2.0 + 0.1 * v, 1.0, 0.0, vl, gap]
@@ -26,7 +27,7 @@ fn run(st: [f64; 7], v: f64, vl: f64, gap: f64) -> Slot13Outcome {
         callback_context: 0.0,
         subject: SubjectVehicle { route_coord: 50.0, min_acceleration: -9.0, direction_flag: 0 },
         other: OtherVehicle { vehicle_type: 1, route_coord: 50.0 + gap + LEN, speed: vl },
-        speed_limit: MAX_SPEED,
+        speed_limit: LOOK_AHEAD_MAX,
         zs: 1.0,
         recovery_flag: false,
     })
@@ -50,7 +51,7 @@ fn code(st: [f64; 7]) -> u8 {
     if p5 < p0 || p1 <= -2.0 {
         if six[0] < p0 {
             if six[4] < p0 {
-                if MAX_SPEED <= p0 || p1 < six[5] { 0 } else if p1 < six[1] { 1 } else { 3 }
+                if LOOK_AHEAD_MAX <= p0 || p1 < six[5] { 0 } else if p1 < six[1] { 1 } else { 3 }
             } else if p1 <= six[1] && six[1] != p1 { 1 } else { 3 }
         } else if six[2] <= p1 {
             if six[3] <= p1 { 3 } else { 2 }
@@ -63,8 +64,9 @@ fn code(st: [f64; 7]) -> u8 {
 }
 
 #[test]
-#[ignore = "documents a real gap: 94.7% of slot-13 calls still take the fallback path, so the \
-            translated candidate code barely runs. See GAPS.md P2 and engine_performance.md."]
+#[ignore = "documents a real gap: 61.9% of slot-13 calls still take the fallback path (was 94.7% at \
+            speed_limit = max speed). The rest is code 0 via the unported network/comfort-gap path \
+            (slot13.rs:129). See GAPS.md P2 and analysis/p2_slot13_fix.md."]
 fn fallback_ratio_dense_mix() {
     let mut by_code = [0usize; 5];
     let (mut total, mut fallback) = (0usize, 0usize);

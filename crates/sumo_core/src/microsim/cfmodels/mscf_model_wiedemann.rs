@@ -512,7 +512,7 @@ impl MSCFModel_Wiedemann {
     fn vissim_sumo_input<'a>(
         &self,
         speed: f64,
-        max_speed: f64,
+        _max_speed: f64,
         pos: f64,
         pred_pos: f64,
         gap2pred: f64,
@@ -567,7 +567,8 @@ impl MSCFModel_Wiedemann {
                 zs: 1.0,
                 recovery_flag: false,
             },
-            speed_limit: max_speed,
+            // shortcut: CDrivingBehavior+0xa8 is taken as LookAheadDistMax (250 m, Project1.inpx default), not read per behaviour; upgrade when the attribute is read from the scenario.
+            speed_limit: 250.0,
             lane_change: None,
             priority: None,
             conflict: None,
@@ -1268,7 +1269,7 @@ mod vissim_w74_tests {
         assert_eq!(si.subject.min_acceleration, -m.myEmergencyDecel);
         assert_eq!((si.subject.route_coord, si.other.route_coord), (50.0, 80.0));
         assert_eq!((si.other.speed, si.other.vehicle_type), (8.0, 1));
-        assert_eq!((si.speed_limit, si.max_accel), (13.9, m.myAccel));
+        assert_eq!((si.speed_limit, si.max_accel), (250.0, m.myAccel));
         assert_eq!(si.state[6], 25.0);
         assert_eq!((si.state[1], si.state[5]), (2.0, 8.0));
         assert!(si.behavior_flag && !si.recovery_flag);
@@ -1289,10 +1290,10 @@ mod vissim_w74_tests {
 
     #[test]
     fn vissim_full_model_unsupported_uses_sumo_fallback() {
-        // speed_limit 1.0 selects slot-13's unsupported path (see step.rs tests).
+        // A gap beyond speed_limit (+0xa8 = 250 m) selects slot-13's code-0 unsupported path.
         let m = full_model_vtype(true, true);
         let mut calls = 0;
-        let got = m.vissim_full_model_acceleration(10.0, 1.0, 50.0, 80.0, 25.0, 8.0, || {
+        let got = m.vissim_full_model_acceleration(10.0, 13.9, 50.0, 350.0, 300.0, 8.0, || {
             calls += 1;
             -0.5
         });
