@@ -1,5 +1,6 @@
-import type { BikeFacility, CrossSection, MedianType } from '../types';
+import type { BikeFacility, CrossSection, LaneMovement, MedianType } from '../types';
 import { BIKE_BUFFER_M, BIKE_LANE_WIDTH_M, BUS_LANE_WIDTH_M, roadWidthM } from '../lib/crossSection';
+import { LANE_MOVEMENT_LABELS, LANE_MOVEMENT_NAMES, cycleLaneMovement, laneUses, normalizeLaneMovements } from '../lib/laneMovements';
 import { approachLabel, approachSection, sameRoad, withApproach, type ApproachOverrides, type ScenarioEdge } from '../lib/runLoop';
 import { Icon } from './Icon';
 import './approaches.css';
@@ -13,11 +14,23 @@ interface CrossSectionPanelProps {
   edges?: ScenarioEdge[];
   overrides?: ApproachOverrides;
   onChangeOverrides?: (overrides: ApproachOverrides) => void;
+  /** Per-lane movement by approach edge id; without `onChangeLaneMovements` no picker is shown. */
+  laneMovements?: Record<string, LaneMovement[]>;
+  onChangeLaneMovements?: (laneMovements: Record<string, LaneMovement[]>) => void;
 }
 
 type Patch = (next: Partial<CrossSection>) => void;
 
-export function CrossSectionPanel({ value, disabled, onChange, edges = [], overrides = {}, onChangeOverrides }: CrossSectionPanelProps) {
+export function CrossSectionPanel({
+  value,
+  disabled,
+  onChange,
+  edges = [],
+  overrides = {},
+  onChangeOverrides,
+  laneMovements = {},
+  onChangeLaneMovements,
+}: CrossSectionPanelProps) {
   const patch: Patch = (next) => {
     onChange({ ...value, ...next });
   };
@@ -67,6 +80,14 @@ export function CrossSectionPanel({ value, disabled, onChange, edges = [], overr
                     patch={patchEdge}
                   />
                   <FacilityToggles section={section} idPrefix={`${edge.id}-`} disabled={disabled} patch={patchEdge} />
+                  {onChangeLaneMovements && (
+                    <LaneMovementPicker
+                      section={section}
+                      stored={laneMovements[edge.id]}
+                      disabled={disabled}
+                      onCycle={(lane) => onChangeLaneMovements(cycleLaneMovement(laneMovements, edge.id, section, lane))}
+                    />
+                  )}
                   <div className="derived-value">
                     <span>Road width, both directions</span>
                     <strong>{roadWidthM(section).toFixed(1)} m</strong>
@@ -157,6 +178,44 @@ function LaneFields({ section, maxLanes, disabled, patch }: FieldsProps & { maxL
         <span className="field-scale" aria-hidden="true"><span>2.7 m</span><span>4.2 m</span></span>
       </label>
     </>
+  );
+}
+
+interface LaneMovementPickerProps {
+  section: CrossSection;
+  stored: LaneMovement[] | undefined;
+  disabled: boolean;
+  onCycle: (laneIndex: number) => void;
+}
+
+/** One button per lane, rightmost first; a click moves that lane to the next movement. */
+function LaneMovementPicker({ section, stored, disabled, onCycle }: LaneMovementPickerProps) {
+  const uses = laneUses(section);
+  return (
+    <div className="field">
+      <span className="field-heading">
+        <span>Lane movements</span>
+        <output aria-hidden="true">rightmost lane first</output>
+      </span>
+      <div className="approach-actions" role="group" aria-label="Lane movements, rightmost lane first">
+        {normalizeLaneMovements(section, stored).map((movement, index) => {
+          const use = uses[index] === 'general' ? '' : ` (${uses[index]})`;
+          return (
+            <button
+              key={index}
+              type="button"
+              className="button secondary"
+              disabled={disabled}
+              title={`Lane ${index + 1}${use}`}
+              aria-label={`Lane ${index + 1}${use}: ${LANE_MOVEMENT_NAMES[movement]}`}
+              onClick={() => onCycle(index)}
+            >
+              {LANE_MOVEMENT_LABELS[movement]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

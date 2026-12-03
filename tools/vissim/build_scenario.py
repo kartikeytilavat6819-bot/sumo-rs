@@ -60,13 +60,16 @@ def pt_lines(root, net_root, edges, succ, end):
                   root.find(".//desSpeedDistribution[@no='%s']" % pl.get("desSpeedDistr")).iter("speedDistributionDataPoint")]
         # shortcut: maxSpeed is the mean of the line's desired-speed distribution, not a per-bus sample
         vmax = (speeds[0] + speeds[-1]) / 2 / 3.6
-        types.append('    <vType id="vissimBus_%s" vClass="bus" length="%.3f" maxSpeed="%.3f" carFollowModel="Wiedemann">\n'
+        # PT stop approach: VISSIM brakes with the type's desired deceleration (Bus: -0.85 m/s^2); SUMO's default 4.5
+        # stops the bus ~5 s earlier and starts its queue early (bus_stop_timing.md)
+        decel = abs(float(root.find(".//desDecelerationFunction[@no='%s']//decelerationFunctionDataPoint" % vt.get("desDecelFunc")).get("y")))
+        types.append('    <vType id="vissimBus_%s" vClass="bus" length="%.3f" maxSpeed="%.3f" decel="%.2f" carFollowModel="Wiedemann">\n'
                      '        <param key="vissimW74" value="true"/>\n'
                      '        <param key="w74ax" value="2.0"/>\n'
                      '        <param key="w74bxAdd" value="2.0"/>\n'
                      '        <param key="w74bxMult" value="3.0"/>\n'
                      '    </vType>'
-                     % (pl.get("no"), model_len[model_of[vt.get("model2D3DDistr")]], vmax))
+                     % (pl.get("no"), model_len[model_of[vt.get("model2D3DDistr")]], vmax, decel))
         keys = [r.get("key") for r in pl.findall("linkSeq/intObjectRef")]
         seq = route_seq(pl.get("entryLink"), [int(k) for k in keys if int(k) < 10000 and k in edges],
                         pl.get("destLink"), edges, succ)
@@ -85,8 +88,10 @@ def pt_lines(root, net_root, edges, succ, end):
                 # .inpx stop positions are metres like the net; clip to the lane (netconvert trims edges at junctions)
                 ln_len = lane_len[sl]
                 # dwellTmDef=CALCULATION with dwellTmIsAdd: clearance time + alighting (+ boarding) times
-                # shortcut: boarding and door delays ignored (50 pax/h -> <1 boarder in 60 s), add them for longer runs
-                dwell = float(vt.get("clearTmPT")) + float(dt.get("occup")) * float(pls.get("alightPerc")) * float(vt.get("alightTm"))
+                # shortcut: boarding ignored (50 pax/h -> <1 boarder in 60 s), add it for longer runs
+                # + doorClosDur: the oracle buses dwell 48.6-52.7 s, mean 50.0 = 8 + 40 + 2
+                dwell = (float(vt.get("clearTmPT")) + float(dt.get("occup")) * float(pls.get("alightPerc")) * float(vt.get("alightTm"))
+                         + float(vt.get("doorClosDur")))
                 stop_lines.append('        <stop lane="%s_0" startPos="%.2f" endPos="%.2f" duration="%.1f"/>'
                                   % (sl, min(pos, ln_len), min(pos + stop_len, ln_len), dwell))
             vehs.append((dep, '    <vehicle id="pt_%s_%s" type="vissimBus_%s" depart="%.1f" departLane="best" departSpeed="max">\n'
@@ -230,8 +235,10 @@ def split_passive_nodes(netconvert, nodes):
         for c in cons:
             f, t, ln = c.get("from"), c.get("to"), lanes[c.get("via")]
             cid = "c%s_%s" % (f, t)
+            pts = [tuple(map(float, q.split(","))) for q in ln.get("shape").split()]
+            clen = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))  # VISSIM connector length (junction trimming would cut ~20 m)
             ET.SubElement(edg, "edge", {"id": cid, "from": "d" + f, "to": "m" + t, "priority": "-1", "numLanes": "1",
-                                        "speed": ln.get("speed"), "shape": ln.get("shape"), "spreadType": "center",
+                                        "speed": ln.get("speed"), "shape": ln.get("shape"), "spreadType": "center", "length": "%.2f" % clen,
                                         "width": ln.get("width")})
             # connection speeds keep the internal lane's curve speed (netconvert would re-limit the new short turns)
             ET.SubElement(con, "connection", {"from": f, "to": cid, "fromLane": c.get("fromLane"), "toLane": "0",
