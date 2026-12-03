@@ -56,6 +56,7 @@ pub mod sumo_signal_adapter;
 pub mod thresholds;
 pub mod vap;
 pub mod vap_runtime;
+pub mod vtable_lifecycle;
 pub mod z_sample;
 
 /// Model ids stored in `CDrivingBehavior + 0x30`.

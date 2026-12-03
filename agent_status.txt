@@ -1,5 +1,4 @@
 ACTIVE
 priority crossing oracle   Meghana   running
-plan next work             Meghana   running
 
-QUEUED: 0   DONE: 122   FAILED: 0   ACCOUNT: Meghana
+QUEUED: 0   DONE: 147   FAILED: 0   ACCOUNT: Meghana
