@@ -27,9 +27,10 @@ for the browser. The engine does not check them.
    results it has shown. The engine only computes.
 5. **UI**: Each engine panel has at most one request in flight. Disable the stepping controls
    while one is pending. Never send a second request to overlap the first.
-6. **engine/UI**: The JSON field names are not final (see "Status" in `docs/engine-api.md`).
-   Keep every request and reply in one adapter module per engine, so a rename touches one file.
-   Send every field; don't count on defaults.
+6. **engine/UI**: The `vissim-engine` binary fixes the field names (see "Status" in
+   `docs/engine-api.md`). Keep every request and reply in one adapter module per engine, so a
+   rename touches one file. **engine**: every field is required; a missing one gives `422`, for
+   example `` bad request: request: missing field `steps` ``.
 
 Transport: `POST <bridge>/vap | /rbc | /pedestrians` with a JSON object body and
 `Content-Type: application/json`. The bridge default is `http://127.0.0.1:8765`. CORS is open
@@ -162,6 +163,10 @@ The reply is a **bare JSON array** of `RbcStepResponse = { time, outputs: [Signa
   "motion": [ { "vel": [vx, vy], "goal": [gx, gy] }, ... ],
   "request": { "params": [...], "walls": [...], "config": StepConfig, "steps": N } }
 ```
+- `request.steps` is **required**: an integer (u32), the number of `config.dt` steps the engine
+  runs before it replies. It is a count, not a list of step inputs as in VAP and RBC.
+  Example: the `docs/engine-api.md` fixture with `"steps": 10` replies
+  `{"agents":[{"id":7,"pos":[0.8615525617664002,0.0],"vel":[1.196118595584,0.0],"cell":[5,5]}]}`.
 - `motion[i]` belongs to `agents[i]`. **engine**: the two lists must have the same length.
 - Send the agent fields whose meaning is unconfirmed as `value_0x30: 0`, `group_0x70: 0`,
   `flag_0x108: false`, `ctor_scale: 1.0`, `kind: 0`. Never send `cells` or `neighbor_cells`
@@ -180,7 +185,8 @@ final state only, not one frame per step.
 - Speed for display: `sqrt(vx² + vy²)`. This matches `PedestrianFrame.speeds`.
 - **UI**: if Run N should animate every step, send N requests with `steps: 1` instead of one
   request with `steps: N`.
-- `steps: 0` changes nothing and echoes the state back. Use it for Validate.
+- `steps: 0` echoes `pos` and `vel` back unchanged, with `cell` recomputed from `pos`. Use it
+  for Validate.
 
 ## 6. Step and polling cadence
 
@@ -222,6 +228,8 @@ The bridge sends every error it produces as
 | Prefix check fails | (UI) `desync` | `error` | §3 reply handling. Offer Reset. | No |
 
 Typical `engine_rejected` messages (full list in `docs/engine-api.md`):
+- Any route, body does not decode: `bad request: <path>: <what>`, for example
+  `` bad request: request: missing field `steps` ``. This is a UI bug, like a 400.
 - VAP: `VAP line N: ...`, `PUA line N: ...`, `VAP runtime error: detector port 7 is not defined`
 - RBC, in Rust `Debug` text: `RingOutOfRange { sg_id: 1, ring: 4 }`, `DuplicateSignalGroup(3)`
 - Pedestrians: `N motion entries for M agents`, `agent <id> uses parameter set <k> of <n>`,

@@ -12,18 +12,19 @@ Sources:
 
 ## Status: read this first
 
-- **The JSON field names are not final yet.** `engine_api.rs` has no serialization, and the repo
-  has no engine binary yet. `engine_routes.py` sends each request to the program named by
-  `$VISSIM_ENGINE_BIN` (or `--engine-bin`). Until that program exists, every call returns
-  `503 engine_unavailable`.
+- The engine binary is `vissim-engine` (`crates/vissim_w74/src/bin/vissim-engine.rs`). The
+  bridge uses `--engine-bin`, else `$VISSIM_ENGINE_BIN`, else it searches next to `$SUMO_BIN`,
+  then `$CARGO_TARGET_DIR/debug` and `/release`, then `PATH` (`engine_bin.py`). If none is found,
+  every call returns `503 engine_unavailable`.
 - The JSON shapes below copy the Rust structs field for field, using serde's default rules:
   - field names are kept as they are, including `as_`;
   - enums become their variant name as a string (`"Green"`, `"RedClearance"`);
   - maps keyed by number get string keys (`{"1": ...}`);
   - tuples and fixed-size arrays become JSON arrays.
 
-  The engine binary should follow these rules. If it differs, update this page.
-- **Send every field.** Don't count on the binary filling in defaults.
+  The binary decodes exactly these shapes. Every example on this page was checked against it.
+- **Every field is required.** A missing field is rejected with `422 engine_rejected`, for
+  example `` bad request: request: missing field `steps` ``. Unknown fields are ignored.
 
 ## Transport
 
@@ -250,9 +251,11 @@ come from the `engine_routes.py` docstring.
   - `value_0x30`, `group_0x70`, `flag_0x108`, `ctor_scale`, `kind`: carried through as given.
     Their meaning is unconfirmed; send `0`, `0`, `false`, `1.0`, `0`.
 
-The engine must rebuild the population with `AgentPopulation::new(grid)` plus `add_agent` for each
-agent. The step reads the per-cell buckets that `add_agent` fills, so a population deserialized
-as-is, with empty `cells`, would crash the step. Don't send `cells` or `neighbor_cells`.
+`nx` and `ny` must each be at least 1, and `nx * ny` at most 4 194 304.
+
+The engine rebuilds the population with `AgentPopulation::new(grid)` plus `add_agent` for each
+agent, because the step reads the per-cell buckets that `add_agent` fills. Don't send `cells` or
+`neighbor_cells`; the engine ignores them.
 
 `motion`: one `{ "vel": [vx, vy], "goal": [gx, gy] }` per agent, in the same order as `agents`.
 
@@ -268,7 +271,7 @@ as-is, with empty `cells`, would crash the step. Don't send `cells` or `neighbor
 | `config.cutoff_distance` | f64 | Social-force cutoff (m) |
 | `config.max_speed_factor` | f64 | Speed is capped at `max_speed_factor * desired_speed` |
 | `config.goal_radius` | f64 | Inside this distance of its goal, an agent's desired velocity is 0 (m) |
-| `steps` | u32 | Number of steps to run. `0` returns the current state unchanged. |
+| `steps` | u32 | **Required.** How many steps of `config.dt` the engine runs before it replies with the final state. An integer, not a list as in `/vap` and `/rbc`. `0` returns `pos` and `vel` unchanged, with `cell` recomputed from `pos`. |
 
 Response `PedestrianStepResponse`: `agents`, in the same order as the request. Each entry has:
 - `id`;
@@ -323,6 +326,18 @@ walks from the origin toward (10, 0).
 { "agents": [ { "id": 7, "pos": [0.026800000000000004, 0.0], "vel": [0.268, 0.0], "cell": [5, 5] } ] }
 ```
 
+The same request with `"steps": 10` runs 1 s and replies:
+
+```json
+{ "agents": [ { "id": 7, "pos": [0.8615525617664002, 0.0], "vel": [1.196118595584, 0.0], "cell": [5, 5] } ] }
+```
+
+Without `steps`, the bridge replies `422`:
+
+```json
+{ "error": { "code": "engine_rejected", "message": "bad request: request: missing field `steps`" } }
+```
+
 A `PedestrianFrame` for the same state looks like this:
 
 ```json
@@ -351,6 +366,12 @@ Other failures come from tornado, not from the bridge, and are not JSON: an unkn
 
 `ApiError` message texts, which appear as `message` in `engine_rejected` errors:
 
+- **All routes**, a request that does not decode: `bad request: <path>: <what>`, where `<path>`
+  is the dotted location in the body. For example:
+  - `` bad request: request: missing field `steps` ``
+  - `bad request: request.steps: expected an integer (u32)`
+  - `` bad request: motion[0]: missing field `vel` ``
+  - `bad request: population.grid: nx and ny must be at least 1, got 0 x 10`
 - **VAP** (`VapError`'s `Display`):
   - `VAP line N: <msg>`: syntax error
   - `line N: unsupported construct: <c>`

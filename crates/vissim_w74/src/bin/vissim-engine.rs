@@ -455,6 +455,8 @@ fn step_config(v: &Json, p: &str) -> R<StepConfig> {
         cutoff_distance: field(v, p, "cutoff_distance", float)?,
         max_speed_factor: field(v, p, "max_speed_factor", float)?,
         goal_radius: field(v, p, "goal_radius", float)?,
+        // shortcut: the JSON protocol has no Viswalk mean-force block yet; add an optional key when a client needs it.
+        mean_force: None,
     })
 }
 

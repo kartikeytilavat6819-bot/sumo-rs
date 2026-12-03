@@ -143,6 +143,7 @@ mod tests {
             cutoff_distance: 3.0,
             max_speed_factor: 1.3,
             goal_radius: 0.1,
+            mean_force: None,
         }
     }
 
@@ -218,9 +219,9 @@ mod tests {
 
     #[test]
     fn weak_repulsion_lets_head_on_agents_overlap() {
-        // Agents 0/1 meet almost head-on (seed 42); with ap = 2 the goal force wins.
+        // Agents 0/1 meet almost head-on (seed 7, re-picked after the MathBase seed mixer); with ap = 2 the goal force wins.
         assert!(matches!(
-            validate_run(&seeded_with(42, 4, P), &cfg(), 100, 0.1),
+            validate_run(&seeded_with(7, 4, P), &cfg(), 100, 0.1),
             Err(Violation::Overlap { i: 0, j: 1, .. })
         ));
     }

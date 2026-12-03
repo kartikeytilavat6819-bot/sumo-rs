@@ -163,7 +163,8 @@ def link_key_vissim(link):
 
 
 def link_key_sumo(lane):
-    if lane.startswith(":"):
+    # c<from>_<to> edges are the VISSIM connectors of a split passive node (build_scenario.split_passive_nodes)
+    if lane.startswith(":") or re.match(r"c\d+_\d+_\d+$", lane):
         return CONNECTORS
     return lane.rsplit("_", 1)[0]
 

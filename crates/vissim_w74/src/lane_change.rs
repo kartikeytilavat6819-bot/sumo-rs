@@ -4,6 +4,11 @@
 //! Ported:
 //! - `WunschSpwRichtung` @0x1801db2a0 (decision tail) with its helpers
 //!   `FUN_1801d1f00` (can reach lane at offset) and `FUN_1801daff0` (finalise direction).
+//! - `FUN_180387760` (platoon lane-change reserve read by `WunschSpwRichtung`).
+//! - Lane-info building for `pos_limit` (2025 build, analysis/lane_info_pos_limit.md):
+//!   `CVehicleLaneInfoConcretizer::Concretize` @0x1801453b0, the `AktSpurInfo` step
+//!   `FUN_1801c8d70` (2027 `FUN_180211380`), and Op.dll `CLaneChangePositionDistribution`,
+//!   `LaneChangeDistanceScaleFactor` @0x180042b20 and the lane-info builder @0x180041fd0.
 //! - `RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes` @0x1801ab9f0
 //!   (identified by its inlined assert lambdas 0x1801abca0/cc0/ce0).
 //!
@@ -153,16 +158,210 @@ pub fn finalize_direction(
     }
 }
 
-/// One `CConcreteLaneInformation`-like result of the lane-info concretizer (vtable call on
-/// vehicle `+0x9c8`, refined by `FUN_180211380` along the route). Computing it is NOT ported.
+/// One `CConcreteLaneInformation`: what [`concretize`] makes of a [`LaneInformation`], refined by
+/// [`refine_lane_info`] along the route (`AktSpurInfo`, struktur.cpp). Layout is the 2025 one
+/// (`+0`, `+8`, `+0x10`); 2027 inserts a field at `+8` and moves `pos_limit` to `+0x10`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LaneInfo {
-    /// `+0x00`. UNPROVEN: lane quality / reachable distance on this lane (bigger is better).
+    /// `+0x00`: latest position (link coordinate) at which the lane must be left (the emergency
+    /// stop position before the connector, see [`non_connecting_lane_info`]). Bigger is better.
     pub value: f64,
-    /// `+0x10`. UNPROVEN: position after which the lane must be left / decision position.
+    /// `+0x08` (2027 `+0x10`): position from which the vehicle wants to leave the lane
+    /// (connector start minus the lane-change distance, see [`concretize`]).
     pub pos_limit: f64,
-    /// `+0x18` byte. UNPROVEN: tie-break direction (only read from the current lane).
+    /// `+0x10` byte (2027 `+0x18`): direction towards the connector's from-lanes
+    /// (`CLaneInformation +0x29`: -1 when the lane is left of them, else 1).
     pub tie_dir: Direction,
+}
+
+/// VISSIM connector default `lnChgDist` (all 49 connectors of Project1.inpx, not per lane).
+pub const DEFAULT_LN_CHG_DIST: f64 = 200.0;
+
+/// Op.dll `CDistanceDistribution`, only what the lane-change position reads.
+#[derive(Clone, Copy, Debug)]
+pub struct DistanceDistribution {
+    /// `QuantileFunction(p)`.
+    pub quantile: fn(f64) -> f64,
+    /// `GetInfimumOfMaximizingArgs()`: the largest distance of the distribution.
+    pub max: f64,
+}
+
+/// Op.dll `CLaneChangePositionDistribution` (24 bytes): `+0` distribution (null = fixed value),
+/// `+8` base position, `+0x10` scale.
+#[derive(Clone, Copy, Debug)]
+pub struct LaneChangePositionDistribution {
+    pub dist: Option<DistanceDistribution>,
+    pub base: f64,
+    pub scale: f64,
+}
+
+impl LaneChangePositionDistribution {
+    /// `CreateFromFixedValue(dist, pos, scale)` @Op 0x180056bb0: `{null, pos - dist*scale, 1.0}`.
+    pub fn create_from_fixed_value(dist: f64, pos: f64, scale: f64) -> Self {
+        Self { dist: None, base: pos - dist * scale, scale: 1.0 }
+    }
+
+    /// `CreateFromDistanceDistribution(d, pos, scale)` @Op 0x180056be0.
+    pub fn create_from_distance_distribution(d: DistanceDistribution, pos: f64, scale: f64) -> Self {
+        Self { dist: Some(d), base: pos, scale }
+    }
+
+    /// `GetPositionForPercentile(p)` @Op 0x180056d30: `base - Quantile(1 - p) * scale`, or `base`.
+    pub fn get_position_for_percentile(&self, p: f64) -> f64 {
+        match self.dist {
+            None => self.base,
+            Some(d) => self.base - (d.quantile)(1.0 - p) * self.scale,
+        }
+    }
+}
+
+/// Op.dll `CLaneInformation`: `+0` value, `+8` default distribution, `+0x29` direction byte.
+/// shortcut: the per-vehicle-type distributions (`+0x20`, filled by Op 0x180041b70 from the
+/// link's per-class `LaneChangeDistanceDistributionElements`) are not ported; Project1 has none.
+#[derive(Clone, Copy, Debug)]
+pub struct LaneInformation {
+    pub value: f64,
+    pub dist: LaneChangePositionDistribution,
+    pub tie_dir: Direction,
+}
+
+/// `CVehicleLaneInfoConcretizer::Concretize` @0x1801453b0 (2025; 2027 @0x180189990).
+/// `stochastic_mode` is the `std::function` (called only for a distribution), `percentile` the
+/// concretizer's `+0x10`. 2025 takes the fixed position as `dist.base`; 2027 calls
+/// `ComputeFixedLaneChangePosition` instead (not in the 2025 Op.dll, not decoded).
+pub fn concretize(
+    info: &LaneInformation,
+    stochastic_mode: impl FnOnce() -> i32,
+    percentile: f64,
+) -> LaneInfo {
+    let d = &info.dist;
+    let pos_limit = if d.dist.is_none() {
+        d.base
+    } else {
+        let p = if stochastic_mode() == 1 { 0.5 } else { percentile };
+        let pos = d.get_position_for_percentile(p);
+        let v = info.value - 5.0;
+        if pos <= v { pos } else { v }
+    };
+    LaneInfo { value: info.value, pos_limit, tie_dir: info.tie_dir }
+}
+
+/// `FUN_1801c8d70` (2025; 2027 `FUN_180211380`): one `AktSpurInfo` step onto the next route
+/// element. `next` is the concretized lane info of the lane the current one continues into
+/// (`GetLaneIdx1BasedOnFinalLink`); `None` when there is no such lane or it exceeds the next
+/// element's lane count. `carry` is param_7 (`+0x18` of the result, 0.1 from WunschSpwRichtung).
+/// `dynamic` is param_8: `None` = false (WunschSpwRichtung always passes false), otherwise the
+/// result of `FUN_1801c8980` (not decompiled; `Some(None)` = it reported invalid).
+/// `acc_offset` is param_5, `elem_offset` the current element's `+0x18`.
+/// Returns `None` where the C++ clears the valid byte (`+0x20`).
+pub fn refine_lane_info(
+    cur: &LaneInfo,
+    carry: f64,
+    dynamic: Option<Option<f64>>,
+    next: Option<LaneInfo>,
+    acc_offset: f64,
+    elem_offset: f64,
+) -> Option<(LaneInfo, f64)> {
+    let carry = match dynamic {
+        None => carry,
+        Some(v) => v?,
+    };
+    let next = next?;
+    let d10 = next.value - (acc_offset + elem_offset);
+    if d10 < cur.value {
+        let mut v = d10;
+        // dVar11 = dyn; if (dyn <= d10) dVar11 = d10
+        if dynamic.is_some() && !(carry <= d10) {
+            v = carry;
+        }
+        let x = v - (next.value - next.pos_limit);
+        let pos_limit = if x <= cur.pos_limit { x } else { cur.pos_limit };
+        return Some((LaneInfo { value: v, pos_limit, tie_dir: next.tie_dir }, carry));
+    }
+    Some((*cur, carry))
+}
+
+/// Connector (`CLink`) data read by [`non_connecting_lane_info`]. Offset names UNPROVEN, but
+/// their order and Project1's values (5 / 200 / false) match the `.inpx` attributes.
+#[derive(Clone, Copy, Debug)]
+pub struct ConnectorLaneChange {
+    /// `GetFromLinkEndPointPosition()`: connector start on the from-link.
+    pub from_pos: f64,
+    /// `+0x128`: `emergStopDist`.
+    pub emerg_stop_dist: f64,
+    /// `+0x130`: `lnChgDist`.
+    pub ln_chg_dist: f64,
+    /// `+0x138`: `lnChgDistIsPerLn`.
+    pub per_lane: bool,
+    /// `+0x140`: lane-change distance distribution, `None` for a fixed distance.
+    pub ln_chg_dist_distr: Option<DistanceDistribution>,
+    /// `GetFirstFromLaneIndex` / `GetLastFromLaneIndex` (1-based).
+    pub first_from_lane: u32,
+    pub last_from_lane: u32,
+    /// `GetNumLeftLanesWithNoToLanes` / `GetNumRightLanesWithNoToLanes`.
+    pub num_left_no_to: u32,
+    pub num_right_no_to: u32,
+}
+
+/// `LaneChangeDistanceScaleFactor(Side, CLink const&, unsigned)` @Op 0x180042b20. `left` is
+/// `Side == 2` (the caller passes 2 when the lane is above the first from-lane).
+pub fn lane_change_distance_scale_factor(left: bool, link: &ConnectorLaneChange, lane: u32) -> f64 {
+    if !link.per_lane {
+        return 1.0;
+    }
+    if left {
+        link.num_left_no_to.wrapping_add(lane.wrapping_sub(link.last_from_lane)) as f64
+    } else {
+        link.first_from_lane.wrapping_add(link.num_right_no_to.wrapping_sub(lane)) as f64
+    }
+}
+
+/// Op.dll 0x180041fd0 (name not recovered): `CLaneInformation` of lane `lane` of the from-link
+/// that the connector does not start from. `toward` is the lane next to it on the connector
+/// side; UNPROVEN that param 4 (distribution source) and the value source (`lane -/+ 1`) are
+/// the same lane. Not ported: the `+0x28` flag and the `+0x2a` lane-offset word (not read by
+/// `WunschSpwRichtung`), and the per-class 0x180041b70 call (see [`LaneInformation`]).
+pub fn non_connecting_lane_info(
+    link: &ConnectorLaneChange,
+    lane: u32,
+    toward: &LaneInformation,
+) -> LaneInformation {
+    let first = link.first_from_lane;
+    let left = first < lane;
+    let stagger = (lane & 1) as f64 * 2.5;
+    let mut x6 = link.from_pos - link.emerg_stop_dist;
+    if lane > first {
+        x6 = x6 - lane.wrapping_sub(link.last_from_lane).wrapping_sub(1) as f64 * 5.0;
+    } else {
+        x6 = x6 - first.wrapping_add(u32::MAX.wrapping_sub(lane)) as f64 * 5.0;
+    }
+    x6 = x6 - stagger;
+    let t = toward.value - 5.0;
+    let value = if t < x6 { t } else { x6 };
+
+    let scale = lane_change_distance_scale_factor(left, link, lane);
+    let from = link.from_pos;
+    let (own, mut x6) = match link.ln_chg_dist_distr {
+        None => {
+            let own = LaneChangePositionDistribution::create_from_fixed_value(link.ln_chg_dist, from, scale);
+            (own, own.base)
+        }
+        Some(d) => (
+            LaneChangePositionDistribution::create_from_distance_distribution(d, from, scale),
+            from,
+        ),
+    };
+    let td = &toward.dist;
+    let x8 = match td.dist {
+        Some(d) => td.base - d.max * td.scale,
+        None => td.base,
+    };
+    if let Some(d) = own.dist {
+        x6 = x6 - d.max * scale;
+    }
+    // Keep the more upstream position: the neighbour's only when it is a fixed one.
+    let dist = if td.dist.is_none() && x6 > x8 { *td } else { own };
+    LaneInformation { value, dist, tie_dir: if lane > first { -1 } else { 1 } }
 }
 
 /// Inputs of `WunschSpwRichtung(TEchtesFahrzeug&, bool, bool*, bool*)`.
@@ -184,7 +383,7 @@ pub struct WunschInput<'a> {
     pub cur: LaneInfo,
     pub left: LaneInfo,
     pub right: LaneInfo,
-    /// `FUN_180387760(veh, !param_2)`. UNPROVEN: platoon/stopping distance reserve (>= 0).
+    /// `FUN_180387760(veh, !param_2)`: see [`reserve`]. 0 unless the vehicle follows in a platoon.
     pub reserve: f64,
     /// param_3 / param_4 non-null (caller wants the out-flags).
     pub want_left_flag: bool,
@@ -283,6 +482,78 @@ pub fn wunsch_spw_richtung(v: &WunschInput) -> WunschOutput {
         left_bad,
         right_bad,
     )
+}
+
+/// The member ahead in the platoon (vehicle of the previous 40-byte entry). [`reserve`] needs
+/// all five checks to pass. Only `+0x20` (lane) and `+0x40` have known meanings.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlatoonFront {
+    /// `+0x148` byte, must be 0.
+    pub b148: bool,
+    /// `+0x20` (`CLane*` list) non-null.
+    pub has_lane: bool,
+    /// `+0x149` byte, must be 0.
+    pub b149: bool,
+    /// `+0x30` non-null.
+    pub has_30: bool,
+    /// `+0x38` (i32), must be non-zero.
+    pub i38: i32,
+    /// `+0x40`. UNPROVEN: vehicle length. `FUN_180387bf0` subtracts it and the reserve adds it back.
+    pub length: f64,
+}
+
+/// Inputs of `FUN_180387760(veh, param_2)`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReserveInput {
+    /// `+0x14c`: platooning state. `PlatoonCreationConditions::*PlatooningState*` @0x180387290
+    /// and @0x1803872b0 read it. Only states 2..=4 give a reserve.
+    pub platoon_state: u8,
+    /// Own index in the member vector of the platoon `*(veh+0x9b0)` (40-byte entries `+8..+0x10`).
+    /// `None` = not found, `Some(0)` = first member. Both give 0.
+    pub index: Option<usize>,
+    pub front: PlatoonFront,
+    /// Own entry `+8`. UNPROVEN: current gap to the member ahead.
+    pub entry_gap: f64,
+    /// Result of the car-following model's vtable `+0x10` call (`*(behaviour+0x488)+8`) inside
+    /// `FUN_180387bf0`. It is built with `GetActiveSafetyDistFactorLaneChg` (Network.dll 0x180098690:
+    /// behaviour `+0xc8` unless the model at `+0x30` is 4 (ACC), then 1.0) and the flag
+    /// `param_2 != 1`. UNPROVEN: lane-change safety distance to `front`.
+    pub safety_distance: f64,
+    /// `+0x190`. UNPROVEN: braking deceleration (< 0).
+    pub decel: f64,
+    /// `+0xd8`: speed.
+    pub speed: f64,
+}
+
+/// `FUN_180387760` @0x180387760: the distance that `WunschSpwRichtung` moves the lane-change
+/// point forward (`pos_limit - reserve < pos`). It is non-zero only for a platoon follower whose
+/// gap is short of its lane-change safety distance. In that case it is the excess-braking
+/// distance `b/2 t² + v t`, with `t = sqrt(2 excess / -b)`. `param_2` is only passed to
+/// `FUN_180387b90` (edx is untouched until that call), so it is folded into `safety_distance`.
+pub fn reserve(i: &ReserveInput) -> f64 {
+    // (byte)(state - 2) < 3
+    if 3 <= i.platoon_state.wrapping_sub(2) {
+        return 0.0;
+    }
+    if matches!(i.index, None | Some(0)) {
+        return 0.0;
+    }
+    let f = &i.front;
+    if f.b148 || !f.has_lane || f.b149 || !f.has_30 || f.i38 == 0 {
+        return 0.0;
+    }
+    // FUN_180387b90 -> FUN_180387bf0 tail: `dVar1 - *(front + 0x40)`
+    let b90 = i.safety_distance - f.length;
+    let excess = (b90 + f.length) - i.entry_gap;
+    // comisd/jbe: NaN also gives 0
+    if !(0.0 < excess) {
+        return 0.0;
+    }
+    // sqrt of a negative (decel >= 0) is NaN, which the maxsd below turns into 0.
+    let t = ((excess + excess) / -i.decel).sqrt();
+    let r = i.decel * 0.5 * t * t + t * i.speed;
+    // maxsd r, 0
+    if r > 0.0 { r } else { 0.0 }
 }
 
 /// Inputs of `RearAdjacentVehicleReachesFrontVehicleEarlierThanRealVehicleDoes` @0x1801ab9f0.
@@ -554,6 +825,185 @@ mod tests {
             gross_distance: 6.0,
             ..i
         }));
+    }
+
+    fn follower() -> ReserveInput {
+        ReserveInput {
+            platoon_state: 2,
+            index: Some(1),
+            front: PlatoonFront {
+                b148: false,
+                has_lane: true,
+                b149: false,
+                has_30: true,
+                i38: 1,
+                length: 4.5,
+            },
+            entry_gap: 12.0,
+            safety_distance: 21.0,
+            decel: -2.0,
+            speed: 10.0,
+        }
+    }
+
+    #[test]
+    fn reserve_platoon_follower() {
+        // excess = (21 - 4.5 + 4.5) - 12 = 9, t = sqrt(18 / 2) = 3, -2*0.5*9 + 3*10 = 21
+        assert_eq!(reserve(&follower()), 21.0);
+        // state 4, v = 5: -9 + 15 = 6
+        let i = ReserveInput { platoon_state: 4, speed: 5.0, ..follower() };
+        assert_eq!(reserve(&i), 6.0);
+        // v = 2: -9 + 6 < 0 -> 0
+        assert_eq!(reserve(&ReserveInput { speed: 2.0, ..follower() }), 0.0);
+        // gap 25 >= safety distance 21: no excess
+        assert_eq!(reserve(&ReserveInput { entry_gap: 25.0, ..follower() }), 0.0);
+        // decel 0: 18 / -0 = -inf, sqrt -> NaN, maxsd -> 0
+        assert_eq!(reserve(&ReserveInput { decel: 0.0, ..follower() }), 0.0);
+    }
+
+    #[test]
+    fn reserve_zero_outside_platoon() {
+        for s in [0u8, 1, 5, 255] {
+            assert_eq!(reserve(&ReserveInput { platoon_state: s, ..follower() }), 0.0);
+        }
+        assert_eq!(reserve(&ReserveInput { index: Some(0), ..follower() }), 0.0); // first member
+        assert_eq!(reserve(&ReserveInput { index: None, ..follower() }), 0.0);
+        let f = follower().front;
+        for front in [
+            PlatoonFront { b148: true, ..f },
+            PlatoonFront { has_lane: false, ..f },
+            PlatoonFront { b149: true, ..f },
+            PlatoonFront { has_30: false, ..f },
+            PlatoonFront { i38: 0, ..f },
+        ] {
+            assert_eq!(reserve(&ReserveInput { front, ..follower() }), 0.0);
+        }
+    }
+
+    /// Uniform 0..100 m lane-change distance.
+    const UNIFORM_100: DistanceDistribution = DistanceDistribution { quantile: |q| 100.0 * q, max: 100.0 };
+
+    fn fixed_info(value: f64, base: f64) -> LaneInformation {
+        LaneInformation {
+            value,
+            dist: LaneChangePositionDistribution { dist: None, base, scale: 1.0 },
+            tie_dir: 1,
+        }
+    }
+
+    #[test]
+    fn concretize_fixed_takes_base() {
+        // Project1 defaults: connector at 300 m, lnChgDist 200, not per lane -> base 100.
+        let d = LaneChangePositionDistribution::create_from_fixed_value(200.0, 300.0, 1.0);
+        assert_eq!((d.base, d.scale), (100.0, 1.0));
+        let per_lane = LaneChangePositionDistribution::create_from_fixed_value(200.0, 300.0, 2.0);
+        assert_eq!((per_lane.base, per_lane.scale), (-100.0, 1.0));
+        let info = LaneInformation { value: 292.5, dist: d, tie_dir: -1 };
+        // The stochastic callback is not called for a fixed value.
+        let c = concretize(&info, || panic!("called"), 0.9);
+        assert_eq!(c, LaneInfo { value: 292.5, pos_limit: 100.0, tie_dir: -1 });
+    }
+
+    #[test]
+    fn concretize_distribution_percentile() {
+        let d = LaneChangePositionDistribution::create_from_distance_distribution(UNIFORM_100, 300.0, 1.0);
+        let info = |value| LaneInformation { value, dist: d, tie_dir: 1 };
+        // mode 1 -> p 0.5 -> 300 - 50 = 250; below value - 5 = 255.
+        assert_eq!(concretize(&info(260.0), || 1, 0.9).pos_limit, 250.0);
+        // value 250 -> capped at 245.
+        assert_eq!(concretize(&info(250.0), || 1, 0.9).pos_limit, 245.0);
+        // other mode -> percentile 0.9 -> Quantile(0.1) = 10 -> 290, capped at 255.
+        assert_eq!(concretize(&info(260.0), || 0, 0.9).pos_limit, 255.0);
+        // percentile 0.2 -> Quantile(0.8) = 80 -> 220; scale 2 -> 140.
+        assert_eq!(concretize(&info(260.0), || 0, 0.2).pos_limit, 220.0);
+        let d2 = LaneChangePositionDistribution { scale: 2.0, ..d };
+        let i2 = LaneInformation { value: 260.0, dist: d2, tie_dir: 1 };
+        assert_eq!(concretize(&i2, || 0, 0.2).pos_limit, 140.0);
+    }
+
+    #[test]
+    fn refine_takes_more_restrictive_downstream() {
+        let cur = LaneInfo { value: 1000.0, pos_limit: 800.0, tie_dir: 0 };
+        let next = LaneInfo { value: 400.0, pos_limit: 200.0, tie_dir: -1 };
+        // 400 - (50 + 100) = 250 < 1000; pos_limit = min(800, 250 - (400 - 200)) = 50.
+        let r = refine_lane_info(&cur, 0.1, None, Some(next), 50.0, 100.0);
+        assert_eq!(r, Some((LaneInfo { value: 250.0, pos_limit: 50.0, tie_dir: -1 }, 0.1)));
+        // own pos_limit already further upstream
+        let cur30 = LaneInfo { pos_limit: 30.0, ..cur };
+        assert_eq!(refine_lane_info(&cur30, 0.1, None, Some(next), 50.0, 100.0).unwrap().0.pos_limit, 30.0);
+        // downstream less restrictive (1050 >= 1000): unchanged
+        let far = LaneInfo { value: 1200.0, ..next };
+        assert_eq!(refine_lane_info(&cur, 0.1, None, Some(far), 50.0, 100.0), Some((cur, 0.1)));
+        // param_8: value = max(dyn, 250) = 300, pos_limit 100, carry = dyn
+        let r = refine_lane_info(&cur, 0.1, Some(Some(300.0)), Some(next), 50.0, 100.0).unwrap();
+        assert_eq!(r, (LaneInfo { value: 300.0, pos_limit: 100.0, tie_dir: -1 }, 300.0));
+        let r = refine_lane_info(&cur, 0.1, Some(Some(200.0)), Some(next), 50.0, 100.0).unwrap();
+        assert_eq!(r, (LaneInfo { value: 250.0, pos_limit: 50.0, tie_dir: -1 }, 200.0));
+        assert_eq!(refine_lane_info(&cur, 0.1, Some(None), Some(next), 50.0, 100.0), None);
+        assert_eq!(refine_lane_info(&cur, 0.1, None, None, 50.0, 100.0), None);
+    }
+
+    fn connector() -> ConnectorLaneChange {
+        ConnectorLaneChange {
+            from_pos: 500.0,
+            emerg_stop_dist: 5.0,
+            ln_chg_dist: DEFAULT_LN_CHG_DIST,
+            per_lane: false,
+            ln_chg_dist_distr: None,
+            first_from_lane: 2,
+            last_from_lane: 2,
+            num_left_no_to: 0,
+            num_right_no_to: 0,
+        }
+    }
+
+    #[test]
+    fn scale_factor_counts_lanes_when_per_lane() {
+        let c = connector();
+        assert_eq!(lane_change_distance_scale_factor(true, &c, 4), 1.0);
+        let p = ConnectorLaneChange { per_lane: true, last_from_lane: 3, ..c };
+        assert_eq!(lane_change_distance_scale_factor(true, &p, 5), 2.0); // 5 - 3 + 0
+        assert_eq!(lane_change_distance_scale_factor(false, &p, 1), 1.0); // 2 + (0 - 1)
+        let q = ConnectorLaneChange { num_left_no_to: 1, num_right_no_to: 2, ..p };
+        assert_eq!(lane_change_distance_scale_factor(true, &q, 5), 3.0);
+        assert_eq!(lane_change_distance_scale_factor(false, &q, 1), 3.0);
+    }
+
+    #[test]
+    fn non_connecting_lane_project1_defaults() {
+        let c = connector();
+        // Lane 1, right of from-lane 2: 500 - 5 - (2 - 1 - 1)*5 - 2.5 (odd lane) = 492.5.
+        let i = non_connecting_lane_info(&c, 1, &fixed_info(1000.0, 800.0));
+        assert_eq!(i.value, 492.5);
+        assert_eq!((i.dist.dist.is_none(), i.dist.base, i.dist.scale), (true, 300.0, 1.0));
+        assert_eq!(i.tie_dir, 1);
+        // neighbour's fixed position further upstream (250 < 300) wins; its value - 5 caps.
+        let i = non_connecting_lane_info(&c, 1, &fixed_info(480.0, 250.0));
+        assert_eq!((i.value, i.dist.base), (475.0, 250.0));
+        // Lane 4, two left of it: 495 - (4 - 2 - 1)*5 = 490, even lane; per lane: 500 - 2*200.
+        let p = ConnectorLaneChange { per_lane: true, ..c };
+        let i = non_connecting_lane_info(&p, 4, &fixed_info(1000.0, 800.0));
+        assert_eq!((i.value, i.dist.base, i.tie_dir), (490.0, 100.0, -1));
+        // Chained through the concretizer: pos_limit = base.
+        assert_eq!(concretize(&i, || 0, 0.5).pos_limit, 100.0);
+    }
+
+    #[test]
+    fn non_connecting_lane_with_distribution() {
+        let c = ConnectorLaneChange { ln_chg_dist_distr: Some(UNIFORM_100), ..connector() };
+        // own {dist, 500, 1}; compare 500 - 100 = 400 with the neighbour's fixed 450: keep own.
+        let i = non_connecting_lane_info(&c, 1, &fixed_info(1000.0, 450.0));
+        assert_eq!((i.dist.dist.is_some(), i.dist.base, i.dist.scale), (true, 500.0, 1.0));
+        // neighbour fixed at 350 < 400: take it.
+        let i = non_connecting_lane_info(&c, 1, &fixed_info(1000.0, 350.0));
+        assert_eq!((i.dist.dist.is_none(), i.dist.base), (true, 350.0));
+        // neighbour has a distribution: always own.
+        let t = LaneInformation {
+            value: 1000.0,
+            dist: LaneChangePositionDistribution::create_from_distance_distribution(UNIFORM_100, 0.0, 1.0),
+            tie_dir: 1,
+        };
+        assert_eq!(non_connecting_lane_info(&c, 1, &t).dist.base, 500.0);
     }
 
     #[test]

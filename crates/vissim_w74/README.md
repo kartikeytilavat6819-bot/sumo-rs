@@ -34,6 +34,10 @@ Readable Rust translations from VISSIM 2027 `Simulation.dll` decompilation.
 | `0x1800422b0` | shared W74/W99 distance formula | `thresholds::distance_formula` |
 | `0x180385db0` | `ComputeAccelerationOfPlatoonFollowerVehicle` | `platoon::compute_acceleration_of_platoon_follower_vehicle` |
 | `0x180386360` | `CMotionCalculatorForLastVehicleOfPlatoonPartImpl::ComputeAccelerationOfLastVehicleTowardsDesiredGap` | `platoon::compute_acceleration_of_last_vehicle_towards_desired_gap` |
+| `0x180387760` | lane-change reserve of a platoon follower (`WunschSpwRichtung`), with the `0x180387b90`/`0x180387bf0` tail | `lane_change::reserve` |
+| 2025 `0x1801453b0` / `0x1801c8d70` (2027 `0x180189990` / `0x180211380`), Op.dll 2025 `CLaneChangePositionDistribution`, `0x180042b20`, `0x180041fd0` | `LaneInfo::pos_limit`: `Concretize`, `AktSpurInfo` step, lane-change position, `LaneChangeDistanceScaleFactor`, non-connecting lane info | `lane_change::{concretize, refine_lane_info, non_connecting_lane_info}`, `sumo_adapters::sumo_pos_limit` |
+| MathBase.dll `0x18001eed0` / `0x18001f190`, Utilities.dll `0x180042560`, `0x18002d340`/`0x18002ce00`/`0x18002d280` | `RNGs::xoshiro256plusplus` seeding, `CSimulationRNG::CreateFromRNG`, uniform/normal/neg-exp `Sample` | `rng::Xoshiro256pp` |
+| Network.dll `CDrivingBehaviorBase::Set*` | behaviour offsets read by Winner ALC `0x1801abd00` (ALC/ACC attributes) | `lane_change_gap::GapParams::VISSIM_DEFAULT` |
 
 ## SUMO integration
 

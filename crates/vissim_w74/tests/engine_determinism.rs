@@ -136,15 +136,15 @@ fn different_seed_gives_different_trajectories() {
 
 #[test]
 fn rng_stream_is_pinned() {
-    // Golden values from an independent integer re-implementation of from_seed + xoshiro256++.
+    // Golden values from the Python reference of the MathBase decompile (analysis/rng_mathbase.md).
     let mut r = Xoshiro256pp::from_seed(42);
-    assert_eq!(r.next_u64(), 0xAF0B_E1A1_BF23_9DCC);
-    assert_eq!(r.next_u64(), 0xA029_520B_6D69_53F2);
-    assert_eq!(r.next_u64(), 0xAC3E_117B_9123_BFD5);
-    assert_eq!(r.next_u64(), 0x6CB1_80C7_5814_07A9);
+    assert_eq!(r.next_u64(), 0xC757_960B_442B_0AC3);
+    assert_eq!(r.next_u64(), 0x4BB2_2A7F_77FF_8C6C);
+    assert_eq!(r.next_u64(), 0x0495_0439_D3C5_EAFE);
+    assert_eq!(r.next_u64(), 0xB769_FB44_902F_2DC2);
     assert_eq!(
         Xoshiro256pp::from_seed(42).next_f64().to_bits(),
-        0.6837750453843355_f64.to_bits()
+        0.7786802079682894_f64.to_bits()
     );
 }
 

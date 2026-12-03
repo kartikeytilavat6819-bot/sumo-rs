@@ -129,17 +129,17 @@ fn sample_program_through_signal_engine_steps_stages() {
         let want = if g == 2 || g == 6 { Green } else { Red };
         assert_eq!(sg(1, g), want, "sg {g} at tick 1");
     }
-    // Min green 5 s, then both gap out: amber for 3 s, then red.
-    assert_eq!((sg(49, 2), sg(49, 6)), (Green, Green));
-    assert_eq!((sg(50, 2), sg(50, 6)), (Amber, Amber));
-    assert_eq!(sg(79, 2), Amber);
-    assert_eq!((sg(80, 2), sg(80, 6)), (Red, Red));
-    // Intergreen K2->K4 (5 s after green end at tick 100) plus the 4 s LPI timer.
-    assert_eq!(sg(139, 4), Red);
-    assert_eq!(sg(140, 4), Green);
-    // K8 shares the LPI timer, restarted by K4 at tick 140.
-    assert_eq!(sg(179, 8), Red);
-    assert_eq!(sg(180, 8), Green);
+    // Min green 5 s (counted from the first call), then both gap out: amber for 3 s, then red.
+    assert_eq!((sg(50, 2), sg(50, 6)), (Green, Green));
+    assert_eq!((sg(51, 2), sg(51, 6)), (Amber, Amber));
+    assert_eq!(sg(80, 2), Amber);
+    assert_eq!((sg(81, 2), sg(81, 6)), (Red, Red));
+    // Intergreen K2->K4 (5 s after green end at tick 101) plus the 4 s LPI timer.
+    assert_eq!(sg(140, 4), Red);
+    assert_eq!(sg(141, 4), Green);
+    // K8 shares the LPI timer, restarted by K4 at tick 141.
+    assert_eq!(sg(180, 8), Red);
+    assert_eq!(sg(181, 8), Green);
     assert_eq!(
         (sg(200, 4), sg(200, 8), sg(200, 2), sg(200, 1)),
         (Green, Green, Red, Red)
@@ -247,8 +247,10 @@ fn sg_requests_respect_min_times_and_transition_displays() {
     );
     let mut e = SignalEngine::vap(&p, pua, config).unwrap();
     // (K1, K2, Current_state(1, green), T_green(2), Stage_active(1), Stage_active(2))
+    // Timers read 0 at the first call (the starting displays begin there).
     let expected = [
         (Green, Red, 1.0, 0.0, 1.0, 0.0), // both requests held by min green / min red
+        (Green, Red, 1.0, 0.0, 1.0, 0.0), // still held: K2 red 1 s, K1 green 1 s
         (Green, RedAmber, 1.0, 0.0, 0.0, 0.0), // K2 min red over
         (Amber, Green, 0.0, 0.0, 0.0, 1.0), // K1 min green over, K2 red-amber over
         (Red, Green, 0.0, 1.0, 0.0, 1.0),

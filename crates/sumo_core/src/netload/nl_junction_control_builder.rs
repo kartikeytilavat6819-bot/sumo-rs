@@ -860,6 +860,14 @@ impl NLJunctionControlBuilder {
         let mut tlLogic: Ptr<MSTrafficLightLogic> = Ptr::null();
         // build the tls-logic in dependence to its type
         match self.myLogicType {
+            // not in C++: the VISSIM VAP/RBC engine, selected by programID whatever the type
+            _ if crate::microsim::traffic_lights::ms_vissim_w74_traffic_light_logic::is_vissim_w74_program(&self.myActiveProgram) => {
+                use crate::microsim::traffic_lights::ms_vissim_w74_traffic_light_logic::MSVissimW74TrafficLightLogic;
+                let w74 = leak_box(MSVissimW74TrafficLightLogic::new(self.get_tl_logic_control_to_use(), &self.myActiveKey, &self.myActiveProgram, self.myOffset, &self.myActivePhases, step, &self.myAdditionalParameter, basePath));
+                let first = if w74.uses_engine() { now + utils::common::time::delta_t() } else { firstEventOffset };
+                w74.m().base.schedule_initial_switch(self.get_tl_logic_control_to_use(), first);
+                tlLogic = w74.cast::<MSTrafficLightLogic>();
+            }
             TrafficLightType::SWARM_BASED => {
                 firstEventOffset = utils::common::time::delta_t(); // this is needed because swarm needs to update the pheromone on the lanes at every step
                 let swarm = leak_box(MSSwarmTrafficLightLogic::new(self.get_tl_logic_control_to_use(), &self.myActiveKey, &self.myActiveProgram, &self.myActivePhases, step, firstEventOffset, &self.myAdditionalParameter));

@@ -144,6 +144,22 @@ impl Controller {
         ticks as f64 / self.freq as f64
     }
 
+    /// Vissim's SimSec at the end of `tick`: exact on whole seconds, `+ 1/freq` (rounded) in between.
+    // shortcut: assumes simulation resolution == VAP_Frequency (Project1: 10), pass the sim resolution if they differ.
+    fn clock(&self, tick: u64) -> f64 {
+        let mut t = (tick / self.freq) as f64;
+        for _ in 0..tick % self.freq {
+            t += 1.0 / self.freq as f64;
+        }
+        t
+    }
+
+    /// Seconds since a display began `ticks` ago, as Vissim gives T_green/T_red to the logic:
+    /// a SimSec difference, so it can fall 1 ulp short (vap_timing_gap.md).
+    fn elapsed(&self, ticks: u64) -> f64 {
+        self.clock(self.tick) - self.clock(self.tick - ticks)
+    }
+
     fn label_idx(&self, label: &str) -> usize {
         self.pua
             .signal_groups
@@ -226,26 +242,28 @@ impl Controller {
         }
     }
 
-    /// Manual 3.6: time until group `i` may show red-amber/green. Conflicting
+    /// Manual 3.6: seconds until group `i` may show red-amber/green. Conflicting
     /// open groups count their full intergreen, closed ones the rest of it.
-    fn remaining_intergreen(&self, i: usize) -> u64 {
+    /// Vissim 2025 times the part after the amber from the red start on SimSec
+    /// (vap_timing_gap.md: 130/130 intergreen ends in 5 runs), the amber itself in whole ticks.
+    fn remaining_intergreen(&self, i: usize) -> f64 {
         let Some(m) = &self.pua.intergreen else {
-            return 0;
+            return 0.0;
         };
-        let mut rest: i64 = 0;
+        let mut rest = 0.0f64;
         for (j, row) in m.iter().enumerate() {
             let ig = row[i];
             if j == i || ig == -127 {
                 continue;
             }
             let h = &self.groups[j];
-            let mut r = ig as i64 * self.freq as i64 - self.groups[i].red_amber as i64;
+            let mut r = ig as f64 - self.secs(self.groups[i].red_amber);
             if !is_open(h.display) {
-                r -= h.side_ticks as i64;
+                r = r - self.secs(h.side_ticks - h.display_ticks) - self.elapsed(h.display_ticks);
             }
             rest = rest.max(r);
         }
-        rest as u64
+        rest
     }
 
     // ------------------------------------------------------------ stages
@@ -344,9 +362,14 @@ impl Controller {
     /// Advance the controller clock by one tick before the logic runs.
     fn advance(&mut self, inputs: &BTreeMap<u32, DetectorInput>) -> Result<(), VapError> {
         self.tick += 1;
+        // The starting displays begin at the first call, which sees them at 0 ticks: VISSIM 2025
+        // signals-on traces (seeds 1-3) end the first 2+6 min green at 8.1 s, not 8.0 s.
+        let first = self.tick == 1;
         for g in &mut self.groups {
-            g.display_ticks += 1;
-            g.side_ticks += 1;
+            if !first {
+                g.display_ticks += 1;
+                g.side_ticks += 1;
+            }
             let next = match g.display {
                 Amber if g.display_ticks >= g.amber => Some(Red),
                 RedAmber if g.display_ticks >= g.red_amber => Some(Green),
@@ -410,8 +433,10 @@ impl VapEnv for Controller {
             "occupancy" => self.det(args)?.input.occupancy,
             "occupancy10" => self.det(args)?.input.occupancy * 10.0,
             "occup_rate" => self.det(args)?.input.occup_rate,
-            "headway" => self.det(args)?.input.headway,
-            "headway10" => self.det(args)?.input.headway * 10.0,
+            // VISSIM 2025 traces: gaps of 3.001 s and 3.002 s do not pass `Headway10 > 30`, 3.013 s does,
+            // so the logic sees the gap in 1/100 s (vap_timing_gap.md; truncation fits the traces equally).
+            "headway" => (self.det(args)?.input.headway * 100.0).round() / 100.0,
+            "headway10" => (self.det(args)?.input.headway * 100.0).round() / 10.0,
             "velocity" => self.det(args)?.input.velocity,
             "veh_length" => self.det(args)?.input.veh_length,
             "front_ends" => self.det(args)?.front_ends as f64,
@@ -457,17 +482,17 @@ impl VapEnv for Controller {
                     "t_free" => (matches!(g.display, RedAmber | Green), g.side_ticks),
                     _ => (matches!(g.display, Amber | Red), g.side_ticks),
                 };
-                if shown { self.secs(t) } else { 0.0 }
+                if shown { self.elapsed(t) } else { 0.0 }
             }
             "t_green_min" => self.groups[self.sg(args)?].timing.min_green,
             "t_red_min" => self.groups[self.sg(args)?].timing.min_red,
             "remaining_intergreen" => {
                 let i = self.sg(args)?;
-                self.secs(self.remaining_intergreen(i))
+                self.remaining_intergreen(i)
             }
             "test_intergreen" => {
                 let i = self.sg(args)?;
-                truth(self.remaining_intergreen(i) == 0)
+                truth(self.remaining_intergreen(i) == 0.0)
             }
             "intergreen" => {
                 let i = self.sg(args)?;
@@ -557,7 +582,7 @@ pub struct VapRuntime<'p> {
 
 impl<'p> VapRuntime<'p> {
     /// Groups of the first `$STARTING_STAGE`s show green, all others red.
-    // shortcut: every display starts its timers at t=0 (Vissim's pre-start history is unknown), so min red / intergreen count from 0.
+    // Starting displays have no pre-start history: min red / intergreen count from the first call (see advance).
     pub fn new(
         program: &'p VapProgram,
         pua: Pua,
@@ -690,21 +715,67 @@ mod tests {
         let at = |tick: usize, sg: u32| out[tick - 1].displays[&sg];
 
         assert_eq!(out[0].time, 0.1);
-        // Starting stages 2 and 6 hold green until min green (5 s), then gap out together.
+        // Starting stages 2 and 6 hold green until min green (5 s, counted from the first call), then gap out together.
         assert_eq!((at(1, 2), at(1, 6), at(1, 4)), (Green, Green, Red));
-        assert_eq!(at(49, 2), Green);
-        assert_eq!((at(50, 2), at(50, 6)), (Amber, Amber));
-        assert_eq!(at(79, 2), Amber);
-        assert_eq!((at(80, 2), at(80, 6)), (Red, Red));
-        // Intergreen 2->4 is 5 s after green end (tick 100), then the 4 s LPI timer runs.
-        assert_eq!(at(139, 4), Red);
-        assert_eq!(at(140, 4), Green);
-        // 8 shares the LPI timer, which 4 reset at tick 140: another 4 s.
-        assert_eq!(at(179, 8), Red);
-        assert_eq!(at(180, 8), Green);
+        assert_eq!(at(50, 2), Green);
+        assert_eq!((at(51, 2), at(51, 6)), (Amber, Amber));
+        assert_eq!(at(80, 2), Amber);
+        assert_eq!((at(81, 2), at(81, 6)), (Red, Red));
+        // Intergreen 2->4 is 5 s after green end (tick 101), then the 4 s LPI timer runs.
+        assert_eq!(at(140, 4), Red);
+        assert_eq!(at(141, 4), Green);
+        // 8 shares the LPI timer, which 4 reset at tick 141: another 4 s.
+        assert_eq!(at(180, 8), Red);
+        assert_eq!(at(181, 8), Green);
         assert_eq!((at(200, 4), at(200, 2), at(200, 1)), (Green, Red, Red));
         // Deterministic: same inputs, same outputs.
         assert_eq!(run(), out);
+    }
+
+    /// Proj1 with empty detectors against VISSIM 2025 (zero-demand Project1, `sigon_seed9_sg.csv`):
+    /// the late 2+6 greens (582, 2904), min green (663) and 4 green (3075) come from SimSec timing.
+    #[test]
+    fn idle_proj1_matches_vissim_trace() {
+        let p = parse_vap(fixture("PROJ1_VAP")).unwrap();
+        let pua = parse_pua(fixture("PROJ1_PUA")).unwrap();
+        let ports = [11, 21, 31, 41, 51, 61, 71, 81];
+        let config = ControllerConfig {
+            timings: (1..=8)
+                .map(|n| {
+                    let (amber, min_green) = if n % 2 == 0 { (3.5, 8.0) } else { (3.0, 6.0) };
+                    (n, SgTiming { amber, min_green, ..SgTiming::default() })
+                })
+                .collect(),
+            detectors: ports.into_iter().collect(),
+        };
+        let mut rt = VapRuntime::new(&p, pua, config).unwrap();
+        let mut seen = Vec::new();
+        let mut last = BTreeMap::new();
+        for n in 1..=3300u32 {
+            let inputs = ports
+                .iter()
+                .map(|&q| (q, DetectorInput { headway: n as f64 / 10.0, ..DetectorInput::default() }))
+                .collect();
+            let out = rt.step(&inputs).unwrap();
+            for sg in [2, 4, 8] {
+                let d = out.displays[&sg];
+                if last.insert(sg, d).is_some_and(|p| p != d) {
+                    seen.push((n, sg, d));
+                }
+            }
+        }
+        let vissim = [
+            (81, 2, Amber), (116, 2, Red), (171, 4, Green), (211, 8, Green), (531, 4, Amber), (531, 8, Amber),
+            (566, 4, Red), (566, 8, Red), (582, 2, Green), (663, 2, Amber), (698, 2, Red), (753, 4, Green),
+            (793, 8, Green), (1113, 4, Amber), (1113, 8, Amber), (1148, 4, Red), (1148, 8, Red), (1163, 2, Green),
+            (1243, 2, Amber), (1278, 2, Red), (1333, 4, Green), (1373, 8, Green), (1693, 4, Amber), (1693, 8, Amber),
+            (1728, 4, Red), (1728, 8, Red), (1743, 2, Green), (1823, 2, Amber), (1858, 2, Red), (1913, 4, Green),
+            (1953, 8, Green), (2273, 4, Amber), (2273, 8, Amber), (2308, 4, Red), (2308, 8, Red), (2323, 2, Green),
+            (2403, 2, Amber), (2438, 2, Red), (2493, 4, Green), (2533, 8, Green), (2853, 4, Amber), (2853, 8, Amber),
+            (2888, 4, Red), (2888, 8, Red), (2904, 2, Green), (2984, 2, Amber), (3019, 2, Red), (3075, 4, Green),
+            (3115, 8, Green),
+        ];
+        assert_eq!(seen, vissim);
     }
 
     #[test]
@@ -796,6 +867,15 @@ mod tests {
             rt.step(&BTreeMap::new()).unwrap();
         }
         assert_eq!(rt.machine().var("d"), 0.0); // ended after second 10
+
+        // Gap values from VISSIM seed 2 (67.2 s, 224.4 s) and seed 1 (43.5 s): only 3.013 s gaps out.
+        let p = parse_vap("PROGRAM p; a := Headway10(5) > 30; h := Headway(5).").unwrap();
+        for (gap, out, h) in [(3.0009898677, 0.0, 3.0), (3.0020427151, 0.0, 3.0), (3.013, 1.0, 3.01)] {
+            let mut rt = VapRuntime::new(&p, pua.clone(), config.clone()).unwrap();
+            let d = DetectorInput { headway: gap, ..DetectorInput::default() };
+            rt.step(&[(5, d)].into_iter().collect()).unwrap();
+            assert_eq!((rt.machine().var("a"), rt.machine().var("h")), (out, h), "gap {gap}");
+        }
 
         let err = |src: &str| {
             let p = parse_vap(src).unwrap();
