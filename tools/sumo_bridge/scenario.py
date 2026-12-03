@@ -42,6 +42,18 @@ MEDIAN_TYPES = ("painted", "raised")
 BUFFERED_FACILITIES = ("buffered", "separated")
 
 
+#: Lane movement name -> the turns a lane may make. `road.lane_movements` lists one name per
+#: lane of an approach edge, index 0 = rightmost lane (SUMO lane-index convention).
+LANE_MOVEMENTS = {
+    "through": ("through",),
+    "left": ("left",),
+    "right": ("right",),
+    "left_through": ("left", "through"),
+    "through_right": ("through", "right"),
+    "all": ("left", "through", "right"),
+}
+
+
 class CompileError(RuntimeError):
     """The scenario cannot be compiled or a tool exited with an error."""
 
@@ -235,6 +247,38 @@ def _signal_plan_issues(plan, path, node_positions, edges, issue):
             issue(path + ".phases", "cycle length must be finite")
         elif sum(durations) > MAX_CYCLE_S:
             issue(path + ".phases", "cycle length must not exceed %g s" % MAX_CYCLE_S)
+
+
+def _lane_movement_issues(document):
+    """Issues of the optional `road.lane_movements` map (edge id -> one movement per lane)."""
+    road = document.get("road")
+    movements = road.get("lane_movements") if isinstance(road, dict) else None
+    if movements is None:
+        return []
+    if not isinstance(movements, dict):
+        return [{"path": "road.lane_movements", "message": "must be an object"}]
+    found = []
+    edges = road.get("edges")
+    lane_counts = {}
+    if isinstance(edges, list):
+        for edge in edges:
+            if isinstance(edge, dict) and isinstance(edge.get("lanes"), list):
+                lane_counts[edge.get("id")] = len(edge["lanes"])
+    for edge_id, names in movements.items():
+        path = "road.lane_movements.%s" % edge_id
+        if edge_id not in lane_counts:
+            found.append({"path": path, "message": "must name an edge of the road"})
+        if not isinstance(names, list):
+            found.append({"path": path, "message": "must be a list with one movement per lane"})
+            continue
+        if edge_id in lane_counts and len(names) != lane_counts[edge_id]:
+            found.append({"path": path, "message": "must have one movement per lane (%d)"
+                          % lane_counts[edge_id]})
+        for index, name in enumerate(names):
+            if not isinstance(name, str) or name not in LANE_MOVEMENTS:
+                found.append({"path": "%s[%d]" % (path, index),
+                              "message": "must be one of %s" % ", ".join(LANE_MOVEMENTS)})
+    return found
 
 
 def validate_scenario(document):
@@ -451,6 +495,7 @@ def validate_scenario(document):
         seed = simulation.get("random_seed")
         if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
             issue("simulation.random_seed", "must be an integer >= 0")
+    issues.extend(_lane_movement_issues(document))
     return issues
 
 
@@ -529,6 +574,77 @@ def edges_xml(scenario):
     return "\n".join(lines) + "\n"
 
 
+def _turn_targets(edge, scenario):
+    """Outgoing edges at the end of an approach edge, grouped by turn: {turn: [edge, ...]}.
+
+    The turn is the heading change from the approach's last segment to the target's first
+    segment (x east, y north, so a positive change is a left turn). A target that returns
+    to the approach's own from-node, or turns back by 150 degrees or more, is a U-turn
+    and is not a movement a lane can be assigned.
+    """
+    nodes = {node["id"]: node["position"] for node in scenario["road"]["nodes"]}
+    incoming = _edge_heading(edge, True, nodes)
+    targets = {"left": [], "through": [], "right": []}
+    for other in scenario["road"]["edges"]:
+        if other["from_node"] != edge["to_node"] or other["to_node"] == edge["from_node"]:
+            continue
+        outgoing = _edge_heading(other, False, nodes)
+        if incoming is None or outgoing is None:
+            continue
+        change = (outgoing - incoming + 180.0) % 360.0 - 180.0
+        if abs(change) <= HEADING_TOLERANCE_DEG:
+            targets["through"].append(other)
+        elif HEADING_TOLERANCE_DEG < change < 180.0 - HEADING_TOLERANCE_DEG:
+            targets["left"].append(other)
+        elif -(180.0 - HEADING_TOLERANCE_DEG) < change < -HEADING_TOLERANCE_DEG:
+            targets["right"].append(other)
+    return targets
+
+
+def connections_xml(scenario):
+    """Explicit `<connection>` entries for `road.lane_movements`, or None when there are none.
+
+    Lane index 0 is the rightmost lane. Every lane of a listed approach gets one connection
+    per target edge of each turn it allows; netconvert then builds no other connection from
+    that edge. Target lane: a left turn takes the target's leftmost lane, a right turn its
+    rightmost, a through movement the same lane index (clamped to the target's lanes).
+    A turn with no target edge at this node is skipped; a lane left with no connection at
+    all would strand its vehicles, so that is a CompileError.
+    """
+    movements = scenario["road"].get("lane_movements")
+    if not movements:
+        return None
+    problems = _lane_movement_issues(scenario)
+    if problems:
+        raise CompileError("lane_movements: %s %s" % (problems[0]["path"], problems[0]["message"]))
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<connections>"]
+    # determinism: edges in document order, targets in document order.
+    for edge in scenario["road"]["edges"]:
+        names = movements.get(edge["id"])
+        if names is None:
+            continue
+        targets = _turn_targets(edge, scenario)
+        for lane_index, name in enumerate(names):
+            written = 0
+            for turn in LANE_MOVEMENTS[name]:
+                for target in targets[turn]:
+                    count = len(target["lanes"])
+                    if turn == "left":
+                        to_lane = count - 1
+                    elif turn == "right":
+                        to_lane = 0
+                    else:
+                        to_lane = min(lane_index, count - 1)
+                    lines.append('  <connection from="%s" to="%s" fromLane="%d" toLane="%d"/>'
+                                 % (edge["id"], target["id"], lane_index, to_lane))
+                    written += 1
+            if written == 0:
+                raise CompileError("lane %d of edge '%s' is '%s' but no edge allows that movement"
+                                   % (lane_index, edge["id"], name))
+    lines.append("</connections>")
+    return "\n".join(lines) + "\n"
+
+
 def routes_xml(scenario):
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<routes>"]
     for name, extra in VTYPES.items():
@@ -578,8 +694,14 @@ def compile_network(scenario, netconvert_bin, out_dir):
     net_path = os.path.join(out_dir, "net.net.xml")
     write_file(node_path, nodes_xml(scenario))
     write_file(edge_path, edges_xml(scenario))
-    run_tool([netconvert_bin, "--node-files", node_path, "--edge-files", edge_path,
-              "--output-file", net_path])
+    command = [netconvert_bin, "--node-files", node_path, "--edge-files", edge_path,
+               "--output-file", net_path]
+    connections = connections_xml(scenario)
+    if connections is not None:
+        connection_path = os.path.join(out_dir, "connections.con.xml")
+        write_file(connection_path, connections)
+        command += ["--connection-files", connection_path]
+    run_tool(command)
     if not os.path.exists(net_path):
         raise CompileError("netconvert wrote no network to %s" % net_path)
     return net_path

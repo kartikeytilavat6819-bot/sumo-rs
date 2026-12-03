@@ -336,7 +336,8 @@ impl MSCFModel_Wiedemann {
                 let vnext = self.v(veh, predSpeed, gap2pred, pred.get_acceleration());
                 (vnext - veh.get_speed()) / ts()
             };
-            if let Some(accel) = self.vissim_full_model_acceleration(
+            let foes = self.vissim_priority_foes(veh);
+            if let Some(accel) = self.vissim_full_model_acceleration_prio(
                 veh.get_speed(),
                 veh.get_max_speed(),
                 veh.get_position_on_lane(),
@@ -344,6 +345,7 @@ impl MSCFModel_Wiedemann {
                 gap2pred,
                 predSpeed,
                 fallback,
+                foes.as_deref(),
             ) {
                 // gap_guard in full_model.rs only keeps the next step's gap >= 0, which is too late to stop
                 // within the decel limits (Project1 19_0 collisions); cap by SUMO's stopping-distance-safe speed.
@@ -434,8 +436,70 @@ impl MSCFModel_Wiedemann {
         predSpeed: f64,
         fallback: impl FnMut() -> f64,
     ) -> Option<f64> {
-        let input =
+        self.vissim_full_model_acceleration_prio(
+            speed, max_speed, pos, pred_pos, gap2pred, predSpeed, fallback, None,
+        )
+    }
+
+    /// Foe links of the junction link `veh` approaches, when that link is a minor one
+    /// (`!havePriority()` with foes); `None` for major links, no link, or models without
+    /// `vissimW74FullModel`. Each foe carries the numerical ids of its approaching vehicles.
+    pub fn vissim_priority_foes(
+        &self,
+        veh: Ptr<MSVehicle>,
+    ) -> Option<Vec<vissim_w74::sumo_adapters::SumoFoeLink>> {
+        if !self.vissimFullModel {
+            return None;
+        }
+        let next = veh.succ_edge(1);
+        if next.is_null() {
+            return None;
+        }
+        let lane = veh.get_lane();
+        let link = lane
+            .get_link_cont()
+            .iter()
+            .find(|l| std::ptr::eq(l.get_lane().get_edge() as *const _, next.as_raw() as *const _))?;
+        if link.have_priority() || !link.has_foes() {
+            return None;
+        }
+        // determinism: foe links in MSLink::myFoeLinks order, approaching vehicles in numerical-id order (BTreeMap)
+        Some(
+            link.get_foe_links()
+                .iter()
+                .map(|foe| vissim_w74::sumo_adapters::SumoFoeLink {
+                    // shortcut: marker thresholds are UNPROVEN in priority_real.rs; 0 never blocks, upgrade with the gap eval
+                    threshold_b: 0.0,
+                    threshold_a: 0.0,
+                    link_key: foe.get_index() as u64,
+                    approaching: foe.myApproachingVehicles.keys().map(|k| k.0 as u64).collect(),
+                })
+                .collect(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn vissim_full_model_acceleration_prio(
+        &self,
+        speed: f64,
+        max_speed: f64,
+        pos: f64,
+        pred_pos: f64,
+        gap2pred: f64,
+        predSpeed: f64,
+        fallback: impl FnMut() -> f64,
+        foes: Option<&[vissim_w74::sumo_adapters::SumoFoeLink]>,
+    ) -> Option<f64> {
+        let mut input =
             self.vissim_sumo_input(speed, max_speed, pos, pred_pos, gap2pred, predSpeed)?;
+        input.priority = foes.map(|foes| vissim_w74::sumo_adapters::SumoPriority {
+            rule: vissim_w74::priority_real::PriorityRuleInput {
+                use_sc_condition: false,
+                sc_condition: 0,
+                sc_state: 0,
+            },
+            foes,
+        });
         let out = vissim_w74::sumo_adapters::decide_sumo_step(
             input,
             &mut WiedemannNetwork { fallback, gap: None },
@@ -445,7 +509,7 @@ impl MSCFModel_Wiedemann {
 
     /// Map SUMO follower/leader values onto the adapter input (longitudinal only:
     /// SUMO's Wiedemann has no lane-change/priority/conflict/signal inputs here).
-    fn vissim_sumo_input(
+    fn vissim_sumo_input<'a>(
         &self,
         speed: f64,
         max_speed: f64,
@@ -453,15 +517,21 @@ impl MSCFModel_Wiedemann {
         pred_pos: f64,
         gap2pred: f64,
         predSpeed: f64,
-    ) -> Option<vissim_w74::sumo_adapters::SumoStepInput<'static, impl Fn(f64) -> f64 + use<>>>
+    ) -> Option<vissim_w74::sumo_adapters::SumoStepInput<'a, impl Fn(f64) -> f64 + use<'a>>>
     {
         use vissim_w74::sumo_adapters::{SumoLeader, SumoStepInput, SumoVehicle, W74Driver};
         let behavior = self.vissimBehavior.as_ref()?;
         let dt = ts();
         let safe_gap = self.vissim_secure_gap(speed);
 
-        // shortcut: SUMO-to-VISSIM state mapping is approximate; the exact
-        // VISSIM state iterator and edge objects are not ported yet.
+        // shortcut: SUMO-to-VISSIM state mapping is approximate; the exact VISSIM state iterator and edge
+        // objects (0x180042d40 / 0x180043990) are not ported yet. Decompile hints (state_helpers.md,
+        // slot14_layout.md): state[5] is compared with state[0] and enters `(state[5]-state[0])*0.4/state[3]`, so it
+        // is a distance ("total"), and state[1] is a "gap"; but no formula for either is decompiled. Tried with
+        // tools/vissim/queue_start_check.py (seeds 1 2, FullModel pos 2 / pos 3 delay - VISSIM, base +1.0 / +2.6 s):
+        // state[5] = state[0] +0.6 / +2.45 s (but then slot 13 always takes code 4, the fallback is unreachable);
+        // state[1] = distance - safe_gap or gap2pred, state[3] = 1, state[4] = 1: queues stall (pos 2 +4.7..+6.2 s).
+        // None is derivable from the decompile, so the mapping is unchanged. Upgrade when those helpers are ported.
         let state = [
             gap2pred + self.myType.get_length(),
             speed - predSpeed,

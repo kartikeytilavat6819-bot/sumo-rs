@@ -32,6 +32,9 @@ export interface DemandSettings {
   busesPerHour: number;
 }
 
+/** Turn movements one lane may make. */
+export type LaneMovement = 'through' | 'left' | 'right' | 'left_through' | 'through_right' | 'all';
+
 export interface ScenarioPreset {
   id: string;
   name: string;
@@ -41,6 +44,12 @@ export interface ScenarioPreset {
   crossSection: CrossSection;
   /** Per-approach cross-section overrides, keyed by edge id. */
   approaches?: Record<string, CrossSection>;
+  /**
+   * Per-lane movement of an approach edge, keyed by edge id: one entry per lane, index 0 =
+   * rightmost lane (SUMO convention). Absent = netconvert infers connections (every lane
+   * may make every movement). Compiled to `road.lane_movements` in the scenario document.
+   */
+  laneMovements?: Record<string, LaneMovement[]>;
   demand: DemandSettings;
 }
 
