@@ -150,25 +150,28 @@ fn effective_behavior(
 
 /// Translate `CWiedemann74InteractionModel::GetW74axAddInternal`.
 ///
-/// The first argument is speed. The per-class `ax` replaces the behavior's
-/// default when an override exists.
+/// The first argument is the per-vehicle safety factor `z` (VISSIM default
+/// 0.5), not speed: it returns `2*z + ax - 1`. The per-class `ax` replaces the
+/// behavior's default when an override exists.
 pub fn get_w74_ax_add_internal(
-    speed: f64,
+    z: f64,
     behavior: &FollowingBehavior,
     class_override: Option<&FollowingBehavior>,
 ) -> f64 {
     let behavior = effective_behavior(behavior, class_override);
-    speed + speed + (behavior.ax - 1.0)
+    z + z + (behavior.ax - 1.0)
 }
 
 /// Translate `CWiedemann74InteractionModel::ApproximateGrossSafetyDistance`.
 ///
-/// The decompiled method has an unused leading double parameter; it is omitted
-/// here. `scale` is the trailing stack argument that multiplies the comfort
-/// term and is returned unchanged.
+/// Argument order per the 2025 decompile (simulation_build_mismatch.md §4.5):
+/// `(z, v, len, type)` — `z` is the per-vehicle safety factor (VISSIM default
+/// 0.5), `v` the speed in m/s. The decompiled method has an unused leading
+/// double parameter; it is omitted here. `scale` is the trailing stack
+/// argument that multiplies the comfort term and is returned unchanged.
 pub fn approximate_gross_safety_distance(
+    z: f64,
     speed: f64,
-    vfactor: f64,
     vehicle_length: f64,
     behavior: &FollowingBehavior,
     class_override: Option<&FollowingBehavior>,
@@ -176,15 +179,15 @@ pub fn approximate_gross_safety_distance(
 ) -> SafetyDistances {
     let behavior = effective_behavior(behavior, class_override);
 
-    let mut min_gap = speed + speed + (behavior.ax - 1.0);
+    let mut min_gap = z + z + (behavior.ax - 1.0);
     if min_gap <= 0.0 {
         min_gap = 0.0;
     }
     min_gap += vehicle_length;
 
-    let vfactor = if vfactor <= 0.1 { 0.1 } else { vfactor };
+    let speed = if speed <= 0.1 { 0.1 } else { speed };
 
-    let mut comfort = vfactor.sqrt() * (behavior.speed_coef * speed + behavior.const_term) * scale;
+    let mut comfort = speed.sqrt() * (behavior.speed_coef * z + behavior.const_term) * scale;
     if comfort <= 0.0 {
         comfort = 0.0;
     }

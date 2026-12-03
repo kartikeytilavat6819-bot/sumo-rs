@@ -665,9 +665,13 @@ impl MSCFModel_Wiedemann {
             .vissimBehavior
             .as_ref()
             .expect("vissim_secure_gap called without VISSIM behavior");
+        // VISSIM calls ApproximateGrossSafetyDistance(z, v, len, type): the first
+        // argument is the per-vehicle safety factor z (default 0.5, same as
+        // following_band), the second the speed. Passing speed as z inflated the
+        // gap ~4x (simulation_build_mismatch.md §4.5).
         let sd = vissim_w74::approximate_gross_safety_distance(
+            0.5,
             speed,
-            1.0,
             self.myType.get_length(),
             behavior,
             None,
@@ -1308,7 +1312,12 @@ mod vissim_w74_tests {
         vtp.set_parameter("w74bxMult", "3.0");
         let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
         let model = MSCFModel_Wiedemann::new(vtype);
-        assert_eq!(model.vissim_secure_gap(10.0), 53.0);
+        // z = 0.5: min = 2z + ax - 1 = 2, comfort = (bxAdd + bxMult*z)*sqrt(v)
+        let gap = model.vissim_secure_gap(10.0);
+        assert!(
+            (gap - (2.0 + 3.5 * 10.0_f64.sqrt())).abs() <= 1e-12,
+            "gap {gap}"
+        );
     }
 
     /// A length-5 m passenger vType, with or without `vissimW74` and its default W74 params.
@@ -1368,18 +1377,26 @@ mod vissim_w74_tests {
 
     #[test]
     fn w74_params_change_dispatched_secure_gap() {
+        // The dispatched gap is max(W74 safety distance, Wiedemann band, brake base).
+        // W74 safety distance at z = 0.5 is `ax + (bxMult*0.5 + bxAdd)*sqrt(v)`;
+        // the Wiedemann band (abx, length cancels) is `2 + 4.5*sqrt(v)`.
+        let sqrt10 = 10.0_f64.sqrt();
+        let band = 2.0 + 4.5 * sqrt10;
+        let expect = |ax: f64, bx_add: f64, bx_mult: f64| {
+            max2(band, ax + (bx_mult * 0.5 + bx_add) * sqrt10)
+        };
         let base = [("vissimW74", "true"), ("w74ax", "2.0"), ("w74bxAdd", "2.0"), ("w74bxMult", "3.0")];
-        let g0 = dispatched_gap(&w74_model(&base), 10.0);
-        assert_eq!(g0, 53.0);
+        assert_eq!(dispatched_gap(&w74_model(&base), 10.0), expect(2.0, 2.0, 3.0));
         let with = |k: &str, v: &str| {
             let mut p = base.to_vec();
             p.retain(|(pk, _)| *pk != k);
             p.push((k, v));
             dispatched_gap(&w74_model(&p), 10.0)
         };
-        assert_eq!(with("w74ax", "5.0"), 56.0);
-        assert_eq!(with("w74bxAdd", "6.0"), 57.0);
-        assert_eq!(with("w74bxMult", "4.0"), 63.0);
+        assert_eq!(with("w74ax", "5.0"), expect(5.0, 2.0, 3.0));
+        assert_eq!(with("w74bxAdd", "6.0"), expect(2.0, 6.0, 3.0));
+        assert_eq!(with("w74bxMult", "4.0"), expect(2.0, 2.0, 4.0));
+        assert!(with("w74bxAdd", "6.0") > dispatched_gap(&w74_model(&base), 10.0));
     }
 
     #[test]

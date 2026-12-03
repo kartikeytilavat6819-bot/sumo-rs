@@ -134,7 +134,7 @@ const BEHAVIOR: FollowingBehavior = FollowingBehavior {
 
 #[test]
 fn secure_gap_reference_values() {
-    // min = 2v + (ax - 1) + L; comfort = sqrt(vf) * (coef*v + c) * scale.
+    // min = 2*z + (ax - 1) + L; comfort = sqrt(v) * (coef*z + c) * scale.
     let d = approximate_gross_safety_distance(10.0, 0.25, 4.5, &BEHAVIOR, None, 1.0);
     assert_eq!((d.min, d.comfort, d.max, d.scale), (25.5, 8.5, 34.0, 1.0));
     assert_eq!(get_w74_ax_add_internal(10.0, &BEHAVIOR, None), 21.0);
