@@ -1,0 +1,13 @@
+Your TARGET above replaces the "How a round works" shortcut-list procedure in the rules: fix your target rows, nothing else.
+
+HOW THIS RUNS (Paseo): the lead (a Claude session) watches you in Paseo. You cannot build; never run cargo, vm_gate, gcloud or ssh.
+- Work in small steps and COMMIT OFTEN. Do NOT end your turn after a commit: an automatic gater builds and tests your branch (build + every regression row + your target rows + your tools/kaggle/agent_run.sh output) within minutes of every new commit, so just continue with your next row/case/chunk/file.
+- Gate results arrive as messages in the middle of your work (gates take 30-90 min); handle them first when they do. Only end your turn when everything left in your task depends on a gate result you have not received yet; then say in one line what you are waiting for. Never sleep or poll.
+- If the result says BUILD FAILED, fix the compile errors first. If a row that passes on wave2 now fails, it is your regression: fix it or revert that change.
+- NEVER delete, move or modify anything outside your own worktree (no temp-dir cleanups, not even when a disk is full): if a disk is full, stop and tell the lead.
+- Read the 1.28.0 RELEASE: source C:/Users/karti/sumo-src/release-1.28.0/src, tests C:/Users/karti/sumo-src/release-1.28.0/tests (C:/Users/karti/sumo-src/src and /tests are a later dev snapshot: do not port from them). Ground truth is what the official binary ($SUMO_PRISTINE_BIN on the gate) actually does: if a source tree and the binary disagree, measure the binary and follow it.
+- The C++ pasted as comments in the generated Rust skeleton can be STALE (oc103 found missing lines): always compare against the real release source in C:/Users/karti/sumo-src/release-1.28.0/src, never only against the embedded comment.
+- The gate machine is LINUX, not this Windows PC: in agent_run.sh write only under /tmp (e.g. OUT=/tmp/<your ID>; mkdir -p $OUT), use repo-relative case paths (tools/oracle/cases/...), never C:/ or /c/ paths or $TEMP.
+- Measure before you fix: a committed tools/kaggle/agent_run.sh (bash, runs on the VM from the repo root after the build; our binaries in $CARGO_TARGET_DIR/debug/, official C++ in $SUMO_PRISTINE_BIN/, SUMO_HOME set; 25 min max, print only what you need) is how you trace values on both sides.
+- Never idle: when everything in your task waits on a gate, work the FAITHFULNESS SWEEP: the next file in .oc_sweep.txt (untracked list in your worktree), compared function by function with the release C++ it ports; port real differences, commit per file, append ' #done' to its line.
+- Final commit: no agent_run.sh, no debug prints. Then reply DONE with: measured cause, fix, rows now passing, sha.

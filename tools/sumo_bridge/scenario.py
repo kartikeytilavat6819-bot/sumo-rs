@@ -18,6 +18,7 @@ the network would claim kerbside space the traffic never uses.
 """
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -57,6 +58,183 @@ ID_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]+$")
 
 def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+#: Longest cycle a fixed-time plan may declare (MVP spec section 5).
+MAX_CYCLE_S = 240.0
+
+#: Headings within this angle are the same travel direction (a straight-through
+#: movement); headings within `180 - this` of each other face each other (opposing
+#: approaches).
+HEADING_TOLERANCE_DEG = 30.0
+
+
+def _heading(start, end):
+    """Travel heading from one point to another in degrees (x east, y north)."""
+    dx, dy = end["x"] - start["x"], end["y"] - start["y"]
+    if dx == 0 and dy == 0:
+        return None
+    return math.degrees(math.atan2(dy, dx))
+
+
+def _edge_heading(edge, at_end, node_positions):
+    """Travel heading of an edge at its end (last segment) or start (first segment).
+
+    A document that omits `geometry` falls back to the direction between its nodes, which
+    is the same heading for a two-node edge.
+    """
+    geometry = edge.get("geometry")
+    pair = None
+    if isinstance(geometry, list):
+        points = [point for point in geometry if isinstance(point, dict)]
+        pair = points[-2:] if at_end else points[:2]
+        pair = pair if len(pair) == 2 and all(_is_number(point.get(axis))
+                                              for point in pair for axis in ("x", "y")) else None
+    if pair:
+        return _heading(pair[0], pair[1])
+    start = node_positions.get(edge.get("from_node"))
+    end = node_positions.get(edge.get("to_node"))
+    return None if start is None or end is None else _heading(start, end)
+
+
+def _approach_heading(edge_by_id, edge_id, node_positions):
+    edge = edge_by_id.get(edge_id)
+    return None if edge is None else _edge_heading(edge, True, node_positions)
+
+
+def _heading_gap(first, second):
+    """Angle between two headings in degrees, in [0, 180]."""
+    gap = abs(first - second) % 360.0
+    return 360.0 - gap if gap > 180.0 else gap
+
+
+def _green_conflict(first, second, edge_by_id, node_positions):
+    """The conservative conflict rule for two movements that are green in one phase.
+
+    Only which edges meet the plan's node is known, not lane-level turn permissions, so
+    anything that shares an approach or an exit is treated as a physical conflict:
+    - two movements leaving the same approach towards different exits;
+    - two movements entering the same exit from different approaches;
+    - two opposing left turns (their approaches face each other).
+    Straight-through movements on different approaches, and a movement against its
+    reverse, do not conflict.
+    """
+    if first.get("from_edge") == second.get("from_edge") \
+            and first.get("to_edge") != second.get("to_edge"):
+        return "conflicts with another green movement leaving the same approach"
+    if first.get("to_edge") == second.get("to_edge") \
+            and first.get("from_edge") != second.get("from_edge"):
+        return "conflicts with another green movement entering the same exit"
+    if first.get("turn") == "left" and second.get("turn") == "left":
+        approach = _approach_heading(edge_by_id, first.get("from_edge"), node_positions)
+        opposing = _approach_heading(edge_by_id, second.get("from_edge"), node_positions)
+        if approach is not None and opposing is not None \
+                and _heading_gap(approach, opposing) >= 180.0 - HEADING_TOLERANCE_DEG:
+            return "conflicts with an opposing left turn that is also green"
+    return None
+
+
+def _through_pairs(plan, edge_by_id, node_positions):
+    """Straight-through movements the network around the plan's node implies.
+
+    An inbound edge is paired with an outbound edge whose travel headings differ by at
+    most `HEADING_TOLERANCE_DEG`, without the U-turn back along the approach. Left and
+    right turns are not inferred: the scenario carries no lane-level turn permissions, so
+    treating every pair of edges meeting at the node as a movement would reject normal
+    plans. Returns None when the geometry cannot be derived (no inbound or no outbound
+    edge), so coverage is skipped instead of guessed.
+    """
+    node_id = plan.get("node_id")
+    inbound = sorted((edge for edge in edge_by_id.values() if edge.get("to_node") == node_id),
+                     key=lambda edge: edge.get("id"))
+    outbound = sorted((edge for edge in edge_by_id.values() if edge.get("from_node") == node_id),
+                      key=lambda edge: edge.get("id"))
+    if not inbound or not outbound:
+        return None
+    pairs = []
+    for approach_edge in inbound:
+        approach = _edge_heading(approach_edge, True, node_positions)
+        if approach is None:
+            continue
+        for exit_edge in outbound:
+            if exit_edge is approach_edge \
+                    or exit_edge.get("to_node") == approach_edge.get("from_node"):
+                continue
+            exit_heading = _edge_heading(exit_edge, False, node_positions)
+            if exit_heading is not None \
+                    and _heading_gap(approach, exit_heading) <= HEADING_TOLERANCE_DEG:
+                pairs.append((approach_edge.get("id"), exit_edge.get("id")))
+    return pairs
+
+
+def _signal_plan_issues(plan, path, node_positions, edges, issue):
+    """Signal-plan semantics from MVP spec section 5: duplicate greens, green movements
+    that conflict in one phase, movements the plan never covers, and phase sanity."""
+    phases = plan.get("phases")
+    if not isinstance(phases, list):
+        return
+    edge_by_id = {}
+    for edge in edges:
+        if isinstance(edge, dict) and isinstance(edge.get("id"), str):
+            edge_by_id[edge["id"]] = edge
+    declares_movements = any(
+        isinstance(phase, dict) and isinstance(phase.get("movements"), list) and phase["movements"]
+        for phase in phases)
+    first_green = {}
+    green_pairs = set()
+    for phase_index, phase in enumerate(phases):
+        if not isinstance(phase, dict):
+            continue
+        phase_path = "%s.phases[%d]" % (path, phase_index)
+        duration = phase.get("duration_s")
+        if isinstance(duration, float) and not math.isfinite(duration):
+            issue(phase_path + ".duration_s", "must be finite")
+            if duration <= 0:
+                issue(phase_path + ".duration_s", "must be greater than zero")
+        elif not _is_number(duration) or duration <= 0:
+            issue(phase_path + ".duration_s", "must be greater than zero")
+        movements = phase.get("movements") if isinstance(phase.get("movements"), list) else []
+        # The model has no phase-level indication, so a phase is "green" only by name: a
+        # movement-less phase whose name says green controls nothing it announces.
+        name = phase.get("name")
+        if declares_movements and not movements and isinstance(name, str) \
+                and "green" in name.lower():
+            issue(phase_path + ".movements", "a green phase must list the movements it controls")
+        greens = [(index, movement) for index, movement in enumerate(movements)
+                  if isinstance(movement, dict) and movement.get("indication") == "green"
+                  and isinstance(movement.get("from_edge"), str)
+                  and isinstance(movement.get("to_edge"), str)]
+        for index, movement in greens:
+            key = (movement.get("from_edge"), movement.get("to_edge"), movement.get("turn"))
+            if key in first_green and first_green[key] != phase_index:
+                issue("%s.movements[%d]" % (phase_path, index),
+                      "is already green in phases[%d] of this plan" % first_green[key])
+            else:
+                first_green.setdefault(key, phase_index)
+            green_pairs.add((movement.get("from_edge"), movement.get("to_edge")))
+        for position, (_, movement) in enumerate(greens):
+            for index, other in greens[position + 1:]:
+                message = _green_conflict(movement, other, edge_by_id, node_positions)
+                if message:
+                    issue("%s.movements[%d]" % (phase_path, index), message)
+    # A plan that lists no movements gets its programs from the compiler (the OSM import
+    # emits empty green/clearance phases), so its coverage cannot be judged here.
+    if declares_movements:
+        pairs = _through_pairs(plan, edge_by_id, node_positions)
+        if pairs is not None:
+            uncovered = ["'%s' -> '%s'" % pair for pair in pairs if pair not in green_pairs]
+            if uncovered:
+                issue(path + ".phases",
+                      "no phase gives a green indication to the through movement %s"
+                      % ", ".join(uncovered))
+    durations = [phase.get("duration_s") for phase in phases if isinstance(phase, dict)]
+    if durations and all(_is_number(duration) or
+                         (isinstance(duration, float) and duration != duration)
+                         for duration in durations):
+        if not all(map(math.isfinite, durations)):
+            issue(path + ".phases", "cycle length must be finite")
+        elif sum(durations) > MAX_CYCLE_S:
+            issue(path + ".phases", "cycle length must not exceed %g s" % MAX_CYCLE_S)
 
 
 def validate_scenario(document):
@@ -167,6 +345,7 @@ def validate_scenario(document):
     nodes = road.get("nodes") if isinstance(road, dict) else None
     edges = road.get("edges") if isinstance(road, dict) else None
     node_ids = set()
+    node_positions = {}
     if not isinstance(nodes, list) or not nodes:
         issue("road.nodes", "must be a non-empty list")
         nodes = []
@@ -181,8 +360,11 @@ def validate_scenario(document):
         if not isinstance(position, dict) or not all(
                 _is_number(position.get(axis)) for axis in ("x", "y")):
             issue(path + ".position", "needs numeric x and y")
-        elif "z" in position and position["z"] is not None and not _is_number(position["z"]):
-            issue(path + ".position.z", "must be a number")
+        else:
+            if "z" in position and position["z"] is not None and not _is_number(position["z"]):
+                issue(path + ".position.z", "must be a number")
+            if node.get("id") in node_ids:
+                node_positions[node["id"]] = {"x": position["x"], "y": position["y"]}
     edge_ids = set()
     if not isinstance(edges, list) or not edges:
         issue("road.edges", "must be a non-empty list")
@@ -247,8 +429,14 @@ def validate_scenario(document):
         issue("signals.plans", "must be a list")
         plans = []
     for index, plan in enumerate(plans):
-        if not isinstance(plan, dict) or plan.get("node_id") not in node_ids:
-            issue("signals.plans[%d].node_id" % index, "must name a node in road.nodes")
+        path = "signals.plans[%d]" % index
+        if not isinstance(plan, dict):
+            issue(path + ".node_id", "must name a node in road.nodes")
+            continue
+        if plan.get("node_id") not in node_ids:
+            issue(path + ".node_id", "must name a node in road.nodes")
+        _signal_plan_issues(plan, path, node_positions,
+                            edges if isinstance(edges, list) else [], issue)
 
     simulation = document.get("simulation")
     if not isinstance(simulation, dict):
