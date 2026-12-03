@@ -31,6 +31,18 @@ pub struct PedestrianScenario {
     pub steps: u32,
 }
 
+/// Sink: an agent is gone once it crosses the ±25 m line on the goal side (E/W: |x| ≥ 25, N: y ≥ 25),
+/// as Viswalk's `IBehaviorAtGoal` removes it. Spawns sit beyond the line on their own side, so only the
+/// goal side counts. shortcut: the sink is a fixed ±25 m line on the goal's dominant axis.
+fn at_sink(pos: [f64; 2], goal: [f64; 2]) -> bool {
+    const SINK: f64 = 25.0;
+    if goal[0].abs() >= goal[1].abs() {
+        (goal[0] > 0.0 && pos[0] >= SINK) || (goal[0] < 0.0 && pos[0] <= -SINK)
+    } else {
+        (goal[1] > 0.0 && pos[1] >= SINK) || (goal[1] < 0.0 && pos[1] <= -SINK)
+    }
+}
+
 /// Run the scenario. Before each step every pending spawn with `time <= t` is added (t = sum of
 /// the previous `dt`s, starting at 0), so an agent first appears in that step's frame.
 /// Agents due after the last step never enter.
@@ -67,6 +79,19 @@ pub fn run_scenario(sc: &PedestrianScenario) -> Result<Vec<PedestrianFrame>, Api
             motion.push(s.motion);
         }
         handle_pedestrian_step(&mut pop, &mut motion, &req)?;
+        if pop.agents.iter().zip(&motion).any(|(a, m)| at_sink(a.pos, m.goal)) {
+            // Rebuild the population without the arrivals: cell buckets hold agent indices.
+            let mut kept = AgentPopulation::new(sc.grid.clone());
+            let mut kept_motion = Vec::with_capacity(motion.len());
+            for (a, m) in std::mem::take(&mut pop.agents).into_iter().zip(motion) {
+                if !at_sink(a.pos, m.goal) {
+                    kept.add_agent(a);
+                    kept_motion.push(m);
+                }
+            }
+            pop = kept;
+            motion = kept_motion;
+        }
         time += sc.config.dt;
         frames.push(PedestrianFrame {
             time,
@@ -176,6 +201,21 @@ mod tests {
         assert!(f[0].speeds[0] > 0.0);
         // Late agents move during their first frame.
         assert_ne!(f[2].positions[1], [0.0, 2.0]);
+    }
+
+    #[test]
+    fn arrivals_leave_the_population() {
+        // Agent 1 is 0.1 m short of the +25 m line on its goal side and crosses it in the first step.
+        let sc = scenario(
+            vec![
+                spawn(0.0, 1, [24.9, 0.0], [1000.0, 0.0]),
+                spawn(0.0, 2, [0.0, 0.0], [-1000.0, 0.0]),
+            ],
+            2,
+        );
+        let f = run_scenario(&sc).unwrap();
+        assert_eq!(f[0].ids, vec![2]);
+        assert_eq!(f[1].ids, vec![2]);
     }
 
     #[test]
