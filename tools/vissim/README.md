@@ -5,7 +5,8 @@ cap matching its 48–58 km/h desired-speed distributions.
 
 ```powershell
 # 1-2. Import the network, generate SUMO routes/flows (cars, PT buses with their stops, VISSIM W74 mode on)
-#      and make the PASSIVE-conflict merge/crossing junctions unregulated (nobody yields).
+#      and split the PASSIVE-conflict junction into connector edges c<from>_<to> that meet at small merge
+#      junctions (nobody yields, merge foes only), so connector queues stand side by side as in VISSIM.
 #      .inpx geometry is metres (unitLenShort="FEET" is only VISSIM's display unit), as netconvert reads it.
 python tools\vissim\build_scenario.py --netconvert C:\Users\karti\sumo-rs-target\debug\netconvert.exe
 

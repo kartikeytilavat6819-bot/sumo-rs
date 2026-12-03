@@ -72,8 +72,9 @@ The source still has about 189 `UNPROVEN`/`ASSUMPTION`/"not decompiled" markers 
   open loop, and the SUMO net has no TLS, so signals-on SUMO runs have not been compared.
 - **Pedestrians** (`pedestrian*.rs`): only the parameter getters are from the decompile. `viswalk_compare.py` has only
   run against its own synthetic baseline.
-- **RNG** (`rng.rs`): xoshiro256++ is inferred. `MATHBASE.DLL` is not decompiled, and no VISSIM random stream has been
-  reproduced.
+- **RNG** (`rng.rs`): xoshiro256++, seeding and uniform/normal/neg-exp are now taken from the MathBase/Utilities 2025
+  decompile (`analysis/rng_mathbase.md`). No VISSIM random stream has been reproduced: the per-vehicle seed vectors
+  and draw schedule are not recovered.
 - **The `vissimW74FullModel` state mapping** (`mscf_model_wiedemann.rs:436`, `shortcut:`) and the FullModel collision
   fix: both have been checked only against SUMO runs.
 - **Slot 13 candidate path**: 75 % of the longitudinal calls in the dense perf harness take the `Unsupported` →

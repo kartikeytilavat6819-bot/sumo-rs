@@ -561,9 +561,10 @@ impl MSLCM_LC2013 {
                 allowed: q.lane.allows_vehicle_class(vclass),
                 change_left: q.lane.allows_changing_left(vclass),
                 change_right: q.lane.allows_changing_right(vclass),
-                // LaneQ::length and the end of the usable distance, both from the lane start.
+                // LaneQ::length (from the lane start) is the end of the usable distance; W74
+                // wants to leave lnChgDist before it (vissim_w74 analysis/lane_info_pos_limit.md).
                 best_length: q.length,
-                leave_by: q.length,
+                leave_by: vissim_w74::sumo_adapters::sumo_pos_limit(q.length),
             })
             .collect();
         w.vissim_lane_change_state(laneOffset, veh.get_lane_index() as u8, veh.get_position_on_lane(), veh.get_speed(), veh.is_stopped(), &lanes)

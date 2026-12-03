@@ -21,7 +21,10 @@ use crate::conflict_handlers::{
     handle_crossing_state5, handle_crossing_with_right_of_way, handle_merging,
 };
 use crate::full_model::{Decision, Network, Request, decide};
-use crate::lane_change::{Direction, LaneFlags, LaneInfo, LinkLanes, WunschInput, WunschOutput};
+use crate::lane_change::{
+    DEFAULT_LN_CHG_DIST, Direction, LaneChangePositionDistribution, LaneFlags, LaneInfo,
+    LaneInformation, LinkLanes, WunschInput, WunschOutput, concretize,
+};
 use crate::lane_change_gap::{GapAcceptInput, winner_alc_gap_accept};
 use crate::priority_real::{ConflictMarker, MarkerItem, PriorityRuleInput};
 use crate::signal_controller::TwoStageController;
@@ -92,8 +95,19 @@ pub struct SumoLane {
     pub change_right: bool,
     /// `LaneQ::length` (bigger is better). ASSUMPTION: maps to `LaneInfo::value`.
     pub best_length: f64,
-    /// Position after which this lane must be left. ASSUMPTION: maps to `LaneInfo::pos_limit`.
+    /// Position after which W74 wants to leave this lane (`LaneInfo::pos_limit`); see
+    /// [`sumo_pos_limit`].
     pub leave_by: f64,
+}
+
+/// `LaneInfo::pos_limit` of a SUMO lane whose `LaneQ::length` is `length`: the fixed
+/// lane-change position Op.dll 0x180041fd0 builds with Project1's connector defaults
+/// (`lnChgDist` 200 m, not per lane, so scale 1), concretized like VISSIM (`dist.base`).
+/// UNPROVEN mapping: `length` stands for `GetFromLinkEndPointPosition` of the connector the
+/// lane ends at, in the same coordinate as the vehicle position (both from the lane start).
+pub fn sumo_pos_limit(length: f64) -> f64 {
+    let dist = LaneChangePositionDistribution::create_from_fixed_value(DEFAULT_LN_CHG_DIST, length, 1.0);
+    concretize(&LaneInformation { value: length, dist, tie_dir: 0 }, || 0, 0.0).pos_limit
 }
 
 /// Lane-change request in SUMO terms.
@@ -662,6 +676,26 @@ mod tests {
             want_left_flag: false,
             want_right_flag: false,
         }
+    }
+
+    #[test]
+    fn pos_limit_is_lane_change_distance_before_lane_end() {
+        assert_eq!(sumo_pos_limit(300.0), 100.0);
+        assert_eq!(sumo_pos_limit(150.0), -50.0);
+        // Lane 0 ends at 300 m, lane 1 continues: W74 wishes left after 100 m, not 300 m.
+        let mut l = lanes();
+        for (lane, len) in l.iter_mut().zip([300.0, 2000.0, 2000.0]) {
+            lane.best_length = len;
+            lane.leave_by = sumo_pos_limit(len);
+        }
+        let flags = lane_flags(&l);
+        let mut c = lc(&l, None);
+        c.on_route = true;
+        let dir = |pos| {
+            let v = SumoVehicle { pos, lane_index: 0, ..vehicle() };
+            wunsch_spw_richtung(&wunsch_input(&v, &c, &flags)).dir
+        };
+        assert_eq!((dir(100.0), dir(100.5)), (0, 1));
     }
 
     #[test]

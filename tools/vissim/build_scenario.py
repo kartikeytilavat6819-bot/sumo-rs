@@ -91,7 +91,7 @@ def pt_lines(root, net_root, edges, succ, end):
                                   % (sl, min(pos, ln_len), min(pos + stop_len, ln_len), dwell))
             vehs.append((dep, '    <vehicle id="pt_%s_%s" type="vissimBus_%s" depart="%.1f" departLane="best" departSpeed="max">\n'
                               '        <route edges="%s"/>\n%s    </vehicle>'
-                         % (pl.get("no"), dt.get("dep"), pl.get("no"), dep, " ".join(map(str, seq)),
+                         % (pl.get("no"), dt.get("dep"), pl.get("no"), dep, " ".join(with_connectors(seq, edges)),
                             "".join(s + "\n" for s in stop_lines))))
     return types, [v for _, v in sorted(vehs)]
 
@@ -184,23 +184,127 @@ def passive_nodes(root, net_root):
             if j.get("type") not in ("internal", "dead_end") and len(j.get("incLanes", "").split()) > 1]
 
 
-def passive_node_files(net_root, nodes):
-    """(nod.xml, con.xml) text for passive nodes: right_before_left (no internal junctions) with pass on every
-    connection, so nobody yields. Not `unregulated`: that leaves links without foes, so vehicles merging into one
-    lane from different internal lanes never see each other and overlap (node1_collisions.md)."""
-    vias = {":%s_" % n for n in nodes}
-    cons = [c for c in net_root.iter("connection")
-            if not c.get("from").startswith(":") and c.get("via", "").rsplit("_", 2)[0] + "_" in vias]
-    nod = "<nodes>\n%s</nodes>\n" % "".join('    <node id="%s" type="right_before_left"/>\n' % n for n in nodes)
-    con = "<connections>\n%s</connections>\n" % "".join(
-        '    <connection from="%s" to="%s" fromLane="%s" toLane="%s" pass="true"/>\n'
-        % (c.get("from"), c.get("to"), c.get("fromLane"), c.get("toLane")) for c in cons)
-    return nod, con
+# options netconvert records when it loads a .net.xml; the plain round trip in split_passive_nodes() must repeat them
+NET_OPTS = ["--offset.disable-normalization", "true", "--no-turnarounds", "true", "--geometry.avoid-overlap", "false",
+            "--geometry.min-radius.fix.railways", "false", "--geometry.max-grade.fix", "false"]
+
+
+def split_passive_nodes(netconvert, nodes):
+    """Rebuild NET with each passive node replaced by diverge nodes d<from>, one connector edge c<from>_<to> per
+    connection (shape and speed of its internal lane) and merge nodes m<to> (right_before_left + pass: nobody yields,
+    and every foe merges into the same lane). VISSIM connectors become normal edges, so queues on two connectors stand
+    side by side as in VISSIM, and SUMO's sameTarget logic only couples vehicles on the short merge internal lanes.
+    Kept as one junction, a queue on one 20-40 m internal lane holds every merging lane single file
+    (node1_poisson_collisions.md). Returns the merge node ids."""
+    prefix = os.path.join(OUTDIR, "Project1_split")
+    # connector shapes from an unregulated node: no internal junction splits a left turn, and it is the geometry the
+    # adopted demand was calibrated on (project1_demand.md)
+    with open(prefix + "_unreg.nod.xml", "w", encoding="utf-8") as f:
+        f.write("<nodes>\n%s</nodes>\n" % "".join('    <node id="%s" type="unregulated"/>\n' % n for n in nodes))
+    subprocess.run([netconvert, "-s", NET, "-n", prefix + "_unreg.nod.xml", "-o", NET, "--plain-output-prefix", prefix,
+                    "--offset.disable-normalization", "true"], check=True)
+    net = ET.parse(NET).getroot()
+    lanes = {ln.get("id"): ln for ln in net.iter("lane")}
+    nod, edg, con = (ET.parse("%s.%s.xml" % (prefix, k)).getroot() for k in ("nod", "edg", "con"))
+    shape = {e.get("id"): e.get("shape", "").split() for e in edg.iter("edge")}
+    merges = []
+    for node in nodes:
+        cons = [c for c in net.iter("connection")
+                if c.get("via", "").startswith(":%s_" % node) and not c.get("from").startswith(":")]
+        assert not any(c.get("from").startswith(":%s_" % node) and c.get("via") for c in net.iter("connection")),             "passive node %s: a connection continues over an internal junction" % node
+        froms, tos = {c.get("from") for c in cons}, {c.get("to") for c in cons}
+        nod.remove(next(n for n in nod.iter("node") if n.get("id") == node))
+        for c in list(con):
+            if c.get("from") in froms and c.get("to") in tos:
+                con.remove(c)
+        for e in edg.iter("edge"):
+            if e.get("to") == node:
+                e.set("to", "d" + e.get("id"))
+            if e.get("from") == node:
+                e.set("from", "m" + e.get("id"))
+        for ids, kind, end in ((sorted(froms), "d", -1), (sorted(tos), "m", 0)):
+            for e in ids:
+                x, y = shape[e][end].split(",")  # the node sits where the VISSIM link ends / starts
+                ET.SubElement(nod, "node", id=kind + e, x=x, y=y, type="priority" if kind == "d" else "right_before_left")
+        merges += ["m" + t for t in sorted(tos)]
+        for c in cons:
+            f, t, ln = c.get("from"), c.get("to"), lanes[c.get("via")]
+            cid = "c%s_%s" % (f, t)
+            ET.SubElement(edg, "edge", {"id": cid, "from": "d" + f, "to": "m" + t, "priority": "-1", "numLanes": "1",
+                                        "speed": ln.get("speed"), "shape": ln.get("shape"), "spreadType": "center",
+                                        "width": ln.get("width")})
+            # connection speeds keep the internal lane's curve speed (netconvert would re-limit the new short turns)
+            ET.SubElement(con, "connection", {"from": f, "to": cid, "fromLane": c.get("fromLane"), "toLane": "0",
+                                              "speed": ln.get("speed")})
+            ET.SubElement(con, "connection", {"from": cid, "to": t, "fromLane": "0", "toLane": c.get("toLane"),
+                                              "pass": "true", "speed": ln.get("speed")})
+    for k, r in (("nod", nod), ("edg", edg), ("con", con)):
+        ET.ElementTree(r).write("%s.%s.xml" % (prefix, k), encoding="utf-8", xml_declaration=True)
+    subprocess.run([netconvert, "-n", prefix + ".nod.xml", "-e", prefix + ".edg.xml", "-x", prefix + ".con.xml",
+                    "-o", NET] + NET_OPTS, check=True)
+    return merges
+
+
+def with_connectors(seq, edges):
+    """route edge ids with the connector edge c<a>_<b> of a split passive node between a and b"""
+    out = [str(seq[0])]
+    for a, b in zip(seq, seq[1:]):
+        if "c%s_%s" % (a, b) in edges:
+            out.append("c%s_%s" % (a, b))
+        out.append(str(b))
+    return out
+
+
+def curve_speed(pts, radius):
+    """VISSIM curve-speed function (x radius m, y km/h, linear between points, clamped at the ends) at `radius`."""
+    if radius <= pts[0][0]:
+        return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if radius <= x1:
+            return y0 + (y1 - y0) * (radius - x0) / (x1 - x0)
+    return pts[-1][1]
+
+
+def curve_caps(root, veh_type="100"):
+    """{connector link no: km/h}: the car curve-speed function at the smallest radius of the connector's BRAKE
+    polyline points (radiusEffect="BRAKE"; points without `rad` are straight)."""
+    fno = root.find(".//vehicleType[@no='%s']" % veh_type).get("desCurveSpeedFunc")
+    pts = [(float(p.get("x")), float(p.get("y"))) for p in
+           root.find(".//curvSpeedFunc[@no='%s']" % fno).iter("curvSpeedFuncDataPt")]
+    caps = {}
+    for ln in root.iter("link"):
+        if ln.find("fromLinkEndPt") is None:
+            continue  # not a connector
+        rads = [float(p.get("rad")) for p in ln.iter("linkPolyPoint") if p.get("radiusEffect") == "BRAKE" and p.get("rad")]
+        if rads:
+            caps[ln.get("no")] = curve_speed(pts, min(rads))
+    return caps
+
+
+def apply_curve_caps(net_text, root, lane_kmh):
+    """Cap the speed of each connector's lane (SUMO internal lane of its connection, or the c<from>_<to> edge of a
+    split passive node) at its curve speed when that is below the lane speed. Returns (net_text, {link: km/h})."""
+    net = ET.fromstring(net_text)
+    lanes = {ln.get("id"): ln for ln in net.iter("lane")}
+    ends = {ln.get("no"): (ln.find("fromLinkEndPt").get("link"), ln.find("toLinkEndPt").get("link"))
+            for ln in root.iter("link") if ln.find("fromLinkEndPt") is not None and ln.find("toLinkEndPt") is not None}
+    applied = {}
+    for no, kmh in curve_caps(root).items():
+        f, t = ends[no]
+        ids = [c.get("via") + "" for c in net.iter("connection") if c.get("from") == f and c.get("to") == t and c.get("via")]
+        ids += ["c%s_%s_0" % (f, t)] if "c%s_%s_0" % (f, t) in lanes else []
+        if kmh < lane_kmh and ids:
+            for i in ids:
+                text = re.search(r'(<lane id="%s" [^>]*?speed=")[^"]*"' % re.escape(i), net_text)
+                net_text = net_text[:text.start()] + text.group(1) + "%.2f\"" % (kmh / 3.6) + net_text[text.end():]
+            applied[no] = kmh
+    return net_text, applied
 
 
 def merge_only_foes(net_text, nodes):
     """Keep only foes that merge into the same lane at passive nodes. VISSIM vehicles do not enter an occupied
-    merge (no side-by-side pairs at a connector end in the oracle) but ignore crossers on a passive area."""
+    merge (no side-by-side pairs at a connector end in the oracle) but ignore crossers on a passive area. On the merge
+    nodes of split_passive_nodes() every foe already merges, so this only checks that nobody yields."""
     target = {m.group(3): (m.group(1), m.group(2)) for m in re.finditer(
         r'<connection from="[^:"][^"]*" to="([^"]+)" fromLane="\d+" toLane="(\d+)"[^>]*via="([^"]+)"', net_text)}
     for node in nodes:
@@ -224,17 +328,27 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--netconvert", help="netconvert exe: re-import NET from INPX first, then apply passive nodes")
     args = parser.parse_args()
+    assert round(curve_speed([(5, 8.603621), (10, 16.407384)], 5), 6) == 8.603621  # VISSIM car curve function 1
+    assert abs(curve_speed([(5, 8.603621), (10, 16.407384)], 8.8569156815727315) / 3.6 * 2.2369362920544 - 9.08) < 0.02
+    inpx_tree = ET.parse(INPX)
+    root = inpx_tree.getroot()
+    passive = []
     if args.netconvert:
         import_net(args.netconvert)
+        passive = passive_nodes(root, ET.parse(NET).getroot())
+        merges = split_passive_nodes(args.netconvert, passive)
+        with open(NET, encoding="utf-8") as f:
+            net_text = merge_only_foes(f.read(), merges)
+        net_text, caps = apply_curve_caps(net_text, root, LANE_KMH)
+        print("curve caps [km/h]:", {k: round(v, 2) for k, v in caps.items()})
+        with open(NET, "w", encoding="utf-8") as f:
+            f.write(net_text)
 
     # edges present in SUMO net
     net_tree = ET.parse(NET)
     edges = set()
     for e in net_tree.getroot().iter("edge"):
         edges.add(e.get("id"))
-
-    inpx_tree = ET.parse(INPX)
-    root = inpx_tree.getroot()
 
     # vehicle inputs
     inputs = []
@@ -295,7 +409,7 @@ def main():
             rid = "r_%s_%d" % (link, i)
             route_lines.append(
                 '        <route id="%s" edges="%s" probability="%s"/>'
-                % (rid, " ".join(str(e) for e in edges_seq), w)
+                % (rid, " ".join(with_connectors(edges_seq, edges)), w)
             )
         dist_blocks.append(
             '    <routeDistribution id="%s">\n%s\n    </routeDistribution>'
@@ -315,7 +429,6 @@ def main():
         )
 
     pt_types, pt_vehs = pt_lines(root, net_tree.getroot(), edges, succ, 60)
-    passive = passive_nodes(root, net_tree.getroot())
 
     if not args.check:
         os.makedirs(OUTDIR, exist_ok=True)
@@ -346,26 +459,12 @@ def main():
             f.write("    </output>\n")
             f.write("</configuration>\n")
 
-        # applied with --netconvert: `netconvert -s NET -n Project1_passive.nod.xml -x Project1_passive.con.xml`, then
-        # merge_only_foes() on its output (netconvert alone keeps crossing foes, and SUMO brakes for crossers)
-        nod_path = os.path.join(OUTDIR, "Project1_passive.nod.xml")
-        con_path = os.path.join(OUTDIR, "Project1_passive.con.xml")
-        nod, con = passive_node_files(net_tree.getroot(), passive)
-        for path, text in ((nod_path, nod), (con_path, con)):
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
-        if args.netconvert:
-            subprocess.run([args.netconvert, "-s", NET, "-n", nod_path, "-x", con_path, "-o", NET], check=True)
-            with open(NET, encoding="utf-8") as f:
-                net_text = merge_only_foes(f.read(), passive)
-            with open(NET, "w", encoding="utf-8") as f:
-                f.write(net_text)
 
     print("inputs: %d" % len(inputs))
     print("routes emitted: %d" % routes_emitted)
     print("skipped inputs: %d" % skipped)
     print("pt vehicles: %d" % len(pt_vehs))
-    print("passive nodes (no yielding, merge foes only): %s" % " ".join(passive))
+    print("passive nodes split into connector edges (no yielding, merge foes only): %s" % " ".join(passive))
 
 
 if __name__ == "__main__":

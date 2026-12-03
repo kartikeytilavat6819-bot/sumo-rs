@@ -699,6 +699,26 @@ impl MSCFModel_Wiedemann {
         )
     }
 
+    /// Gross `ax` and the `sqrt(v)` coefficient `bx` of the ABX/SDX following band at speed
+    /// `v`: `ABX = ax + bx`, `SDX = ax + (2 - estimation) * bx`.
+    ///
+    /// Plain Wiedemann: `ax = myAX`, `bx = (1 + 7 * mySecurity) * sqrt(v)`.
+    /// `vissimW74` (without `vissimW74FullModel`): W74's `ABX = L + ax + (bxAdd + bxMult*z)*sqrt(v)`
+    /// with the vType's net standstill distance `ax` and W74's `z`.
+    fn following_band(&self, v: f64) -> (f64, f64) {
+        match self.vissimBehavior.as_ref() {
+            Some(b) if !self.vissimFullModel => {
+                // shortcut: z is fixed at W74's mean 0.5; no per-vehicle z is drawn on this path
+                let bx = (b.const_term + b.speed_coef * 0.5) * v.sqrt();
+                (self.myType.get_length() + b.ax, bx)
+            }
+            _ => {
+                let bx = (1. + 7. * self.mySecurity) * v.sqrt();
+                (self.myAX, bx)
+            }
+        }
+    }
+
     /// C++: `double MSCFModel_Wiedemann::_v(const MSVehicle *, double, double, double) const` [const, private]
     // double
     // MSCFModel_Wiedemann::_v(const MSVehicle* veh, double predSpeed, double gap, double predAccel) const {
@@ -774,10 +794,10 @@ impl MSCFModel_Wiedemann {
         let vpref = veh.get_max_speed();
         let dv = v - predSpeed;
         // desired minimum following distance at low speed difference
-        let bx = (1. + 7. * self.mySecurity) * v.sqrt(); // Harding propose a factor of  *.8 here
-        let abx = self.myAX + bx; // Harding propose a factor of  *.8 here
+        let (ax, bx) = self.following_band(v); // Harding propose a factor of  *.8 here
+        let abx = ax + bx; // Harding propose a factor of  *.8 here
         let ex = 2. - self.myEstimation; // + RandHelper::randNorm(0.5, 0.15)
-        let sdx = self.myAX + ex * bx; // the distance at which we drift out of following
+        let sdx = ax + ex * bx; // the distance at which we drift out of following
         let sdv_root = (dx - self.myAX) / self.myCX;
         let sdv = sdv_root * sdv_root;
         let cldv = sdv * ex * ex;
@@ -1221,6 +1241,44 @@ mod vissim_w74_tests {
         assert_eq!(model.vissim_secure_gap(10.0), 53.0);
     }
 
+    /// A length-5 m passenger vType, with or without `vissimW74` and its default W74 params.
+    fn band_model(w74: bool) -> MSCFModel_Wiedemann {
+        let mut vtp = SUMOVTypeParameter::new(
+            "passenger",
+            utils::common::sumo_vehicle_class::SVC_PASSENGER,
+        );
+        vtp.length = 5.0;
+        if w74 {
+            vtp.set_parameter("vissimW74", "true");
+            vtp.set_parameter("w74ax", "2.0");
+            vtp.set_parameter("w74bxAdd", "2.0");
+            vtp.set_parameter("w74bxMult", "3.0");
+        }
+        let vtype = Ptr::from_mut(Box::leak(Box::new(MSVehicleType::new(&vtp))));
+        MSCFModel_Wiedemann::new(vtype)
+    }
+
+    fn band_abx(m: &MSCFModel_Wiedemann, v: f64) -> f64 {
+        let (ax, bx) = m.following_band(v);
+        ax + bx
+    }
+
+    #[test]
+    fn vissim_following_band_uses_w74_sqrt_term() {
+        // W74 ABX = L + ax + (bxAdd + bxMult*z)*sqrt(v), z = 0.5: 5 + 2 + 3.5*sqrt(14) = 20.096
+        let abx = band_abx(&band_model(true), 14.0);
+        assert_eq!(abx, 5.0 + 2.0 + 3.5 * 14.0_f64.sqrt());
+        // FullModel keeps its own path: the band stays SUMO's.
+        assert_eq!(band_abx(&full_model_vtype(true, true), 14.0), 7.0 + 4.5 * 14.0_f64.sqrt());
+    }
+
+    #[test]
+    fn plain_following_band_keeps_wiedemann_security_term() {
+        // myAX + (1 + 7*security)*sqrt(v), security 0.5: 7 + 4.5*sqrt(14) = 23.837
+        let abx = band_abx(&band_model(false), 14.0);
+        assert_eq!(abx, 7.0 + 4.5 * 14.0_f64.sqrt());
+    }
+
     fn w74_model(params: &[(&str, &str)]) -> MSCFModel_Wiedemann {
         let mut vtp = SUMOVTypeParameter::new(
             "passenger",
@@ -1263,14 +1321,14 @@ mod vissim_w74_tests {
     }
 
     /// Lane 0 ends at 300 m (turn-off), lane 1 continues. W74 wishes left once
-    /// `pos > 300 - reserve`, and reserve is 0 outside a platoon.
+    /// `pos > pos_limit - reserve`: pos_limit = 300 - lnChgDist 200, reserve 0 outside a platoon.
     fn weave_lanes() -> [vissim_w74::sumo_adapters::SumoLane; 2] {
         let l = |best_length| vissim_w74::sumo_adapters::SumoLane {
             allowed: true,
             change_left: true,
             change_right: true,
             best_length,
-            leave_by: best_length,
+            leave_by: vissim_w74::sumo_adapters::sumo_pos_limit(best_length),
         };
         [l(300.0), l(2000.0)]
     }
@@ -1292,14 +1350,15 @@ mod vissim_w74_tests {
         let m = w74_model(&[("vissimW74", "true"), ("vissimW74LaneChange", "true")]);
         let lanes = weave_lanes();
         let ask = |offset, pos| m.vissim_lane_change_state(offset, 0, pos, 10.0, false, &lanes);
-        // WunschSpwRichtung threshold 300 - 0: no wish up to 300 m, SUMO keeps its answer.
-        assert_eq!(ask(1, 250.0), None);
-        assert_eq!(ask(1, 300.0), None);
+        // WunschSpwRichtung threshold 100 - 0: no wish up to 100 m, SUMO keeps its answer.
+        assert_eq!(ask(1, 50.0), None);
+        assert_eq!(ask(1, 100.0), None);
         let want_left = LCA_LEFT | LCA_STRATEGIC | LCA_URGENT;
-        assert_eq!(ask(1, 300.5), Some(want_left));
+        assert_eq!(ask(1, 100.5), Some(want_left));
+        assert_eq!(ask(1, 250.0), Some(want_left));
         // Asked about the other side: stay.
-        assert_eq!(ask(-1, 300.5), Some(LCA_STAY | LCA_STRATEGIC));
+        assert_eq!(ask(-1, 100.5), Some(LCA_STAY | LCA_STRATEGIC));
         // Stopped at a stop (dwelling): W74 never wishes.
-        assert_eq!(m.vissim_lane_change_state(1, 0, 300.5, 10.0, true, &lanes), None);
+        assert_eq!(m.vissim_lane_change_state(1, 0, 100.5, 10.0, true, &lanes), None);
     }
 }

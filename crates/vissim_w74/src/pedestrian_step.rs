@@ -5,9 +5,14 @@
 //! (`SocialForceParams` A/B/lambda getters, `get_social_force_cutoff`, the population grid).
 //! shortcut: force formulas, relaxation and speed clamp are Helbing's, not the binary's; replace
 //! each function once the PTV step / force routines are decompiled.
-//! Exception: with `StepConfig::mean_force` set, the fellow forces follow the decompiled
-//! `ComputeForcesWithFellow` (0x18002c5e0), fellow selection follows `CalculateDistances`
-//! (0x18002bf80) and the interaction cap follows their caller (0x18002a790).
+//! Exception: with `StepConfig::mean_force` set, the step follows the installed PedestrianModel.dll
+//! 2025 (`D:\ptv-re\decomp\PedestrianModel2025`): fellow forces `ComputeForcesWithFellow`
+//! (0x18002c8e0), fellow selection `CalculateDistances` (0x18002c300), force assembly and cap
+//! 0x18002ad00, wall force `Layer::GetForce` (0x180019740), driving force `CalculateDrivingForce`
+//! (0x18002ce40) and the integrator 0x18002bb90 (no speed clamp).
+//! shortcut: noise (`CalculateNervousness`, Agent+0x148), the wall-facing slow-down (0x180021590,
+//! only for directional objects, none in plain walls) and the heading update are not ported;
+//! port them once a scenario has those objects or a noise reference.
 
 use crate::pedestrian::{SocialForceParams, get_social_force_cutoff};
 use crate::pedestrian_population::AgentPopulation;
@@ -27,23 +32,30 @@ pub struct StepConfig {
     pub max_speed_factor: f64,
     /// Within this distance of the goal the desired velocity is zero (m).
     pub goal_radius: f64,
-    /// Viswalk's velocity-dependent fellow term; `None` keeps the plain Helbing step.
+    /// Parameters of the 2025 binary step; `None` keeps the plain Helbing step.
     pub mean_force: Option<MeanForce>,
 }
 
-/// Fields of the PedestrianModel `Parameters` block used by `ComputeForcesWithFellow` beyond
-/// `SocialForceParams` (library defaults from `Parameters::Parameters`, 0x18001b3a0).
+/// Fields of the PedestrianModel `Parameters` block used by the 2025 step beyond
+/// `SocialForceParams` (library defaults from `Parameters::Parameters`, 2025 0x18001be50).
+/// In this mode `SocialForceParams` keeps its binary meaning: `ap`/`bp` (+0x08/+0x10, defaults
+/// 0/10) are the fellow body-contact cap/stiffness, `as_`/`bs` (+0x20/+0x28, Vissim
+/// ASocMean/BSocMean) the elliptical term, `lambda` (+0x58) the anisotropy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeanForce {
-    /// `+0x20`, Vissim ASocMean (default 1.0).
-    pub a: f64,
-    /// `+0x28`, Vissim BSocMean in m (default 0.5).
-    pub b: f64,
+    /// `+0xa0`, Vissim ASocIso (default 3.0): isotropic term strength.
+    pub iso_a: f64,
+    /// `+0xa8`, Vissim BSocIso in m (default 0.2): isotropic term range.
+    pub iso_b: f64,
+    /// `+0x40` (default 100.0): wall contact stiffness, force per m of overlap.
+    pub wall_stiffness: f64,
+    /// `+0x38` (default 999.0): cap of one wall's contact force.
+    pub wall_cap: f64,
     /// `+0x70`, Vissim VD in s (default 2.0): look-ahead applied to the relative velocity.
     pub vd: f64,
     /// `+0xb0`, Vissim ReactToN (default 8).
     pub react_to_n: u32,
-    /// `+0x30` (default 10.0): cap on |fellow forces + wall forces|.
+    /// `+0x30` (default 10.0): cap on |fellow forces + noise|; walls and drive are added after it.
     pub max_interaction: f64,
 }
 
@@ -129,7 +141,7 @@ pub fn neighbor_force(
 
 /// Elliptical term of `ComputeForcesWithFellow` (Johansson et al. 2007, specification II):
 /// `y = VD (v_j - v_i)`, `w = max(d, 0.1) n - y`, `2b = sqrt(max((|w| + max(d, 0.1))^2 - |y|^2, 0.001))`,
-/// `f = A exp(-b / B) cutoff(d) (|w| + max(d, 0.1)) / (4b) (w / |w| + n)`.
+/// `f = A exp(-b / B) cutoff(d) (|w| + max(d, 0.1)) / (4b) (w / |w| + n)`, `A`/`B` = `p.as_`/`p.bs`.
 /// Only for a fellow ahead of the own velocity; a standing agent gets none (0/0 compares false).
 /// The side-preference rotation (`Parameters+0xb8`) is left out: its default angle 0 disables it.
 pub fn mean_force(
@@ -137,6 +149,7 @@ pub fn mean_force(
     vi: [f64; 2],
     pj: [f64; 2],
     vj: [f64; 2],
+    p: &SocialForceParams,
     m: &MeanForce,
     cfg: &StepConfig,
 ) -> [f64; 2] {
@@ -158,7 +171,7 @@ pub fn mean_force(
     let s = wn + dd;
     let b2 = (s * s - dot(y, y)).max(0.001).sqrt();
     let k = s / (b2 * 0.5 * 4.0);
-    let e = (-(b2 * 0.5) / m.b).exp() * cut * m.a;
+    let e = (-(b2 * 0.5) / p.bs).exp() * cut * p.as_;
     [k * (w[0] / wn + n[0]) * e, k * (w[1] / wn + n[1]) * e]
 }
 
@@ -289,7 +302,7 @@ pub fn step(
                 for (k, &j) in fellows.iter().enumerate() {
                     if d2[k] < thr {
                         let pj = pop.agents[j].pos;
-                        inter = add(inter, mean_force(a.pos, m.vel, pj, motion[j].vel, mf, cfg));
+                        inter = add(inter, mean_force(a.pos, m.vel, pj, motion[j].vel, p, mf, cfg));
                         inter = add(inter, neighbor_force(a.pos, pj, e, p, cfg));
                     }
                 }
@@ -544,9 +557,10 @@ mod tests {
 
     #[test]
     fn mean_force_matches_elliptical_closed_form() {
-        let m = MeanForce { a: 0.4, b: 2.8, vd: 3.0, react_to_n: 8, max_interaction: 10.0 };
+        let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.4, bs: 2.8, lambda: 0.0 };
+        let m = MeanForce { iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0, vd: 3.0, react_to_n: 8, max_interaction: 10.0 };
         let (pi, vi, pj, vj) = ([0.0, 0.0], [1.0, 0.1], [2.0, 0.5], [-0.8, 0.0]);
-        let f = mean_force(pi, vi, pj, vj, &m, &cfg());
+        let f = mean_force(pi, vi, pj, vj, &p, &m, &cfg());
         // Johansson et al. (2007) spec II with dt = VD, written independently of mean_force.
         let d = sub(pi, pj);
         let y = scale(sub(vj, vi), 3.0);
@@ -557,10 +571,10 @@ mod tests {
         assert!((f[0] - want[0]).abs() < 1e-12 && (f[1] - want[1]).abs() < 1e-12, "{f:?} vs {want:?}");
         assert!(f[1] < 0.0, "fellow up-right pushes i down: {f:?}");
         // Fellow behind the own velocity, or a standing agent: no mean force.
-        assert_eq!(mean_force(pi, [-1.0, 0.0], pj, vj, &m, &cfg()), [0.0, 0.0]);
-        assert_eq!(mean_force(pi, [0.0, 0.0], pj, vj, &m, &cfg()), [0.0, 0.0]);
+        assert_eq!(mean_force(pi, [-1.0, 0.0], pj, vj, &p, &m, &cfg()), [0.0, 0.0]);
+        assert_eq!(mean_force(pi, [0.0, 0.0], pj, vj, &p, &m, &cfg()), [0.0, 0.0]);
         // Beyond the cutoff.
-        assert_eq!(mean_force(pi, vi, [3.5, 0.0], vj, &m, &cfg()), [0.0, 0.0]);
+        assert_eq!(mean_force(pi, vi, [3.5, 0.0], vj, &p, &m, &cfg()), [0.0, 0.0]);
     }
 
     #[test]
