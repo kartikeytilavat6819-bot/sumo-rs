@@ -58,6 +58,10 @@ pub struct MeanForce {
     pub react_to_n: u32,
     /// `+0x30` (default 10.0): cap on |fellow forces + noise|; walls and drive are added after it.
     pub max_interaction: f64,
+    /// Heading mode of `CalculateDrivingForce` (0x18002ce40): `Agent+0x108 & 3 == 0`, the library
+    /// default after the constructor, uses the straight line to the target and ignores the potential.
+    /// `false` keeps the potential for every agent (the earlier port behaviour).
+    pub straight_heading: bool,
 }
 
 /// Straight wall segment `a`-`b`.
@@ -153,7 +157,8 @@ pub fn neighbor_force(
 pub fn body_contact(pi: [f64; 2], pj: [f64; 2], rsum: f64, p: &SocialForceParams) -> [f64; 2] {
     let d = sub(pi, pj);
     let dist = norm(d);
-    let overlap = rsum - dist;
+    // The binary floors the distance at 0.1 m in the overlap (0x18002c8e0.c:110-111), as in `neighbor_force`.
+    let overlap = rsum - dist.max(0.1);
     if dist == 0.0 || overlap <= 0.0 {
         return [0.0, 0.0];
     }
@@ -420,9 +425,10 @@ pub fn step(
 
     // One distance potential per distinct goal. Without walls the straight line to the goal is used
     // (the binary's flags&3 == 0 branch; the two agree in open space).
+    let straight = cfg.mean_force.as_ref().is_some_and(|mf| mf.straight_heading);
     let mut fields: Vec<([f64; 2], DistancePotential)> = Vec::new();
     for m in motion.iter() {
-        if !walls.is_empty() && !fields.iter().any(|(g, _)| *g == m.goal) {
+        if !straight && !walls.is_empty() && !fields.iter().any(|(g, _)| *g == m.goal) {
             if let Some(f) = DistancePotential::new(walls, cfg.radius, m.goal) {
                 fields.push((m.goal, f));
             }
@@ -786,7 +792,7 @@ mod tests {
     #[test]
     fn mean_force_matches_elliptical_closed_form() {
         let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.4, bs: 2.8, lambda: 0.0 };
-        let m = MeanForce { iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0, vd: 3.0, react_to_n: 8, max_interaction: 10.0 };
+        let m = MeanForce { iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0, vd: 3.0, react_to_n: 8, max_interaction: 10.0, straight_heading: false };
         let (pi, vi, pj, vj) = ([0.0, 0.0], [1.0, 0.1], [2.0, 0.5], [-0.8, 0.0]);
         let f = mean_force(pi, vi, pj, vj, &p, &m, &cfg());
         // Johansson et al. (2007) spec II with dt = VD, written independently of mean_force.
@@ -815,6 +821,7 @@ mod tests {
                 vd: 3.0,
                 react_to_n: 8,
                 max_interaction: 10.0,
+                straight_heading: false,
             }),
             ..cfg()
         }
@@ -838,6 +845,36 @@ mod tests {
     }
 
     #[test]
+    fn body_contact_floors_distance_at_0_1_m() {
+        // Closed form: overlap = rsum - max(d, 0.1) = 0.5 - 0.1 = 0.4 (not 0.49); bp = 1 keeps min(ap, 0.4 * 1) = 0.4.
+        let p = SocialForceParams { ap: 2.0, bp: 1.0, as_: 0.0, bs: 1.0, lambda: 0.5 };
+        let f = body_contact([0.01, 0.0], [0.0, 0.0], 0.5, &p);
+        assert!((f[0] - 0.4).abs() < 1e-12 && f[1] == 0.0, "{f:?}");
+    }
+
+    #[test]
+    fn straight_heading_ignores_the_potential() {
+        // Walls with an obstacle directly between agent and goal. The potential bends the heading;
+        // straight_heading keeps the line from the agent to the goal.
+        let walls = [Wall { a: [0.0, -2.0], b: [0.0, 2.0] }, Wall { a: [-4.0, -4.0], b: [4.0, -4.0] }];
+        let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.0, bs: 1.0, lambda: 0.5 };
+        let run = |straight: bool| {
+            let mut pop = pop();
+            put(&mut pop, [-2.0, 0.3]);
+            let mut m = [Motion { vel: [0.0, 0.0], goal: [2.0, 0.0] }];
+            let mf = MeanForce { straight_heading: straight, ..mean_cfg().mean_force.unwrap() };
+            let c = StepConfig { mean_force: Some(mf), ..cfg() };
+            step(&mut pop, &mut m, &[p], &walls, &c);
+            m[0].vel
+        };
+        // Straight line from (-2, 0.3) to (2, 0): direction (4, -0.3), so vy/vx = -0.3/4.
+        let straight = run(true);
+        assert!((straight[1] / straight[0] + 0.3 / 4.0).abs() < 1e-12, "{straight:?}");
+        let bent = run(false);
+        assert!((bent[1] / bent[0] + 0.3 / 4.0).abs() > 1e-3, "potential should bend the heading: {bent:?}");
+    }
+
+    #[test]
     fn mean_mode_wall_is_contact_spring_outside_the_cap() {
         // Agent radius 0.25, 0.2 m above a wall: contact force (0.25 - 0.2) * 100 = 5 N/kg.
         let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.4, bs: 2.8, lambda: 0.176 };
@@ -853,7 +890,7 @@ mod tests {
         };
         let base = MeanForce {
             iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0,
-            vd: 3.0, react_to_n: 8, max_interaction: 10.0,
+            vd: 3.0, react_to_n: 8, max_interaction: 10.0, straight_heading: false,
         };
         let near = |v: [f64; 2], want: f64| {
             assert!(v[0].abs() < 1e-12 && (v[1] - want).abs() < 1e-12, "{v:?} vs {want}");
