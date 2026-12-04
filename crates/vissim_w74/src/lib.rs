@@ -18,6 +18,7 @@ pub mod action;
 pub mod cached_lookup;
 pub mod closing_threshold;
 pub mod comfort_gap;
+pub mod comfort_gap_2025;
 pub mod comfort_gap_real;
 pub mod conflict_gap;
 pub mod conflict_handlers;

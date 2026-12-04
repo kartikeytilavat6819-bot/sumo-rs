@@ -166,6 +166,7 @@ mod tests {
             recovery_flag: true,
             emergency_decel: 10.0,
             max_accel: 10.0,
+            code01: None,
         }
     }
 

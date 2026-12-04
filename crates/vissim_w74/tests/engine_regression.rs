@@ -53,6 +53,7 @@ fn step_inputs(
         recovery_flag: true,
         emergency_decel,
         max_accel,
+        code01: None,
     }
 }
 
@@ -68,6 +69,7 @@ fn slot_outcome(state: [f64; 7], speed_limit: f64) -> Slot13Outcome {
         speed_limit,
         zs: 1.0,
         recovery_flag: true,
+        code01: None,
     })
 }
 

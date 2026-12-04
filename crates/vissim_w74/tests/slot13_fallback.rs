@@ -30,6 +30,7 @@ fn run(st: [f64; 7], v: f64, vl: f64, gap: f64) -> Slot13Outcome {
         speed_limit: LOOK_AHEAD_MAX,
         zs: 1.0,
         recovery_flag: false,
+        code01: None,
     })
     .tap(v)
 }
@@ -65,9 +66,9 @@ fn code(st: [f64; 7]) -> u8 {
 
 #[test]
 #[ignore = "documents a real gap: 61.9% of slot-13 calls still take the fallback path (was 94.7% at \
-            speed_limit = max speed). The rest is code 0 via the unported network/comfort-gap path \
-            (slot13.rs:129). Still 0.619 after the 2025 disassembly. See GAPS.md P2 and
-            analysis/p2_code0_port.md."]
+            speed_limit = max speed). The rest is code 0: the 2025 builder runs only when Code01Inputs \
+            (distribution tables, 2025 vehicle fields) are supplied, and this mix supplies none. Still \
+            0.619. See analysis/p2_code0_port2.md."]
 fn fallback_ratio_dense_mix() {
     let mut by_code = [0usize; 5];
     let (mut total, mut fallback) = (0usize, 0usize);
@@ -86,6 +87,7 @@ fn fallback_ratio_dense_mix() {
                     }
                     Slot13Outcome::Candidate(_) => assert_eq!(c, 3),
                     Slot13Outcome::Acceleration(_) => assert_eq!(c, 4),
+                    Slot13Outcome::Builder2025 { .. } => assert!(c <= 1, "2025 builder for code {c}"),
                 }
             }
         }
@@ -114,6 +116,7 @@ fn supported_results_unchanged() {
             speed_limit: lim,
             zs: 1.0,
             recovery_flag: true,
+            code01: None,
         })
     };
     assert!(matches!(mk(cand, 30.0), Slot13Outcome::Candidate(_)));

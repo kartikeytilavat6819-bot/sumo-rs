@@ -1,6 +1,7 @@
 //! Compose the translated W74 pieces into one acceleration step.
 
 use crate::acceleration_builder::{OtherVehicle, SubjectVehicle};
+use crate::comfort_gap_2025::Code01Inputs;
 use crate::slot13::{Slot13Inputs, Slot13Outcome, slot13};
 
 /// Source of the acceleration produced by [`step`].
@@ -8,6 +9,7 @@ use crate::slot13::{Slot13Inputs, Slot13Outcome, slot13};
 pub enum StepSource {
     Candidate,
     Acceleration,
+    Builder2025,
     Fallback,
 }
 
@@ -34,6 +36,8 @@ pub struct StepInputs<F> {
     pub recovery_flag: bool,
     pub emergency_decel: f64,
     pub max_accel: f64,
+    /// 2025 code-0/1 inputs; `None` leaves codes 0/1 on the fallback.
+    pub code01: Option<Code01Inputs>,
 }
 
 /// Run one W74 acceleration step.
@@ -56,11 +60,13 @@ where
         speed_limit: inputs.speed_limit,
         zs: inputs.zs,
         recovery_flag: inputs.recovery_flag,
+        code01: inputs.code01,
     };
 
     let (mut acceleration, state_code, source) = match slot13(slot_inputs) {
         Slot13Outcome::Candidate(result) => (result.d_accel, 3u8, StepSource::Candidate),
         Slot13Outcome::Acceleration(result) => (result.acceleration, 4u8, StepSource::Acceleration),
+        Slot13Outcome::Builder2025 { code, acceleration } => (acceleration, code, StepSource::Builder2025),
         Slot13Outcome::Unsupported { .. } => (fallback(), 0u8, StepSource::Fallback),
     };
 
@@ -113,6 +119,7 @@ mod tests {
             recovery_flag: true,
             emergency_decel,
             max_accel,
+            code01: None,
         }
     }
 
@@ -128,6 +135,7 @@ mod tests {
             speed_limit,
             zs: 1.0,
             recovery_flag: true,
+            code01: None,
         }
     }
 

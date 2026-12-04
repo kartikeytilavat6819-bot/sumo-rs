@@ -42,6 +42,7 @@ fn source_byte(s: StepSource) -> u8 {
     match s {
         StepSource::Candidate => 0,
         StepSource::Acceleration => 1,
+        StepSource::Builder2025 => 3,
         StepSource::Fallback => 2,
     }
 }

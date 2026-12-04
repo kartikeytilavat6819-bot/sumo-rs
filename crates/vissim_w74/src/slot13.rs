@@ -3,13 +3,14 @@
 //! Outer step dispatcher: computes the six-double state via
 //! `fill_six_double_state`, selects a state code `cVar7` in {0..4}, and
 //! dispatches to either the acceleration-candidate builder (code 3), the
-//! slot-14 acceleration builder (code 4), or an unported
-//! network/comfort-gap/cached-speed path (codes 0, 1, 2).
+//! slot-14 acceleration builder (code 4), the 2025 builder (codes 0, 1, when
+//! `Code01Inputs` are supplied), or an unported cached-speed path (code 2).
 
 use crate::acceleration_builder::{OtherVehicle, Slot14Result, SubjectVehicle, build_acceleration};
 use crate::acceleration_candidates::{
     AccelerationCandidateInputs, AccelerationCandidateResult, acceleration_candidates,
 };
+use crate::comfort_gap_2025::{Code01Inputs, build_2025};
 use crate::state_fill::fill_six_double_state;
 
 /// Typed inputs for the slot-13 dispatcher.
@@ -33,17 +34,22 @@ pub struct Slot13Inputs<F> {
     pub zs: f64,
     /// Recovery/permission flag passed to the slot-14 builder.
     pub recovery_flag: bool,
+    /// 2025 builder inputs for codes 0 and 1. `None` when the caller has no
+    /// distribution tables or 2025 vehicle fields: those codes then stay Unsupported.
+    pub code01: Option<Code01Inputs>,
 }
 
 /// Outcome of the slot-13 dispatcher.
 #[derive(Debug)]
 pub enum Slot13Outcome {
-    /// Codes 0, 1 and 2: network/comfort-gap/cached-speed path not ported.
+    /// Codes 0, 1 (missing inputs) and 2: path not ported or inputs not supplied.
     Unsupported { reason: &'static str },
     /// Code 3: result of the acceleration-candidate builder.
     Candidate(AccelerationCandidateResult),
     /// Code 4: result of the slot-14 acceleration builder.
     Acceleration(Slot14Result),
+    /// Codes 0 and 1: trailing of the 2025 builder, used as the acceleration.
+    Builder2025 { code: u8, acceleration: f64 },
 }
 
 /// Translate `FUN_1800433a0`.
@@ -126,8 +132,19 @@ where
             );
             Slot13Outcome::Acceleration(acceleration)
         }
+        0 | 1 => match inputs.code01.as_ref() {
+            None => Slot13Outcome::Unsupported {
+                reason: "2025 code-0/1 inputs (distribution tables, vehicle fields) not supplied",
+            },
+            Some(c) => match build_2025(c) {
+                Some(acceleration) => Slot13Outcome::Builder2025 { code: c_var7, acceleration },
+                None => Slot13Outcome::Unsupported {
+                    reason: "2025 code-0/1 keyed map tree not ported",
+                },
+            },
+        },
         _ => Slot13Outcome::Unsupported {
-            reason: "network/comfort-gap/cached-speed path not ported",
+            reason: "code-2 cached-speed path not ported",
         },
     }
 }
@@ -164,6 +181,7 @@ mod tests {
             speed_limit,
             zs: 1.0,
             recovery_flag: true,
+            code01: None,
         }
     }
 
@@ -192,7 +210,7 @@ mod tests {
         let out = slot13(inputs(state, 1.0));
         match out {
             Slot13Outcome::Unsupported { reason } => {
-                assert_eq!(reason, "network/comfort-gap/cached-speed path not ported");
+                assert_eq!(reason, "2025 code-0/1 inputs (distribution tables, vehicle fields) not supplied");
             }
             _ => panic!("expected unsupported outcome"),
         }

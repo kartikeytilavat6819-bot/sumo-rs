@@ -240,6 +240,7 @@ pub fn step_inputs<F>(
         recovery_flag: d.recovery_flag,
         emergency_decel: v.emergency_decel,
         max_accel: v.accel,
+        code01: None,
     }
 }
 
