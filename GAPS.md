@@ -46,10 +46,13 @@ The attribute model has `LaneChangeDistanceDistribution`, `LaneChangeDurationDis
 
 ## P4 — pedestrians are not at Viswalk parity
 
-`pedestrian_validation_real.md`: max density 1.41–1.74 ped/m² vs Viswalk 0.88–0.93; **28–37 pedestrians stuck
-at the far edge, Viswalk has 0**; mean speed 0.73–0.76 vs 0.90–0.94 m/s. The 2025 build is decompiled
-(`PedestrianModel2025`, 800 functions) and the port was translated from the 2027 one. The stuck-agent case is
-a solver bug, not a tuning difference.
+`p4_fix_results.md` (after the §4 steps 1–5 fix): sink removal and per-agent radius (0.264 m) are in, and
+mean mode now uses the binary's iso/ear/contact-spring terms. Crossing density is 0.72–1.16 ped/m² vs
+Viswalk 0.54–0.56 and FD max 1.28–2.55 vs ≤0.93; stuck went to 8/0/2 in plain mode but mean mode with the
+2025 defaults jams (8–63 stuck, mean speed 0.60–0.71 vs 0.90–0.94 m/s). The elliptical fellow term does not
+explain the density gap — the formula matches `ComputeForcesWithFellow`, so the remaining cause is upstream:
+integrator (`0x18002bb90`), the `route_aim` driving-force shortcut, or ReactToN selection. Those are the
+next steps; the 2025 decompile is `PedestrianModel2025` (800 functions).
 
 ## P5 — the arrival process
 
@@ -57,10 +60,10 @@ a solver bug, not a tuning difference.
 8.94). This caps trajectory matching at **63.5 %** regardless of car-following quality. See
 `entry_headway_sd.md`.
 
-## P6 — no vehicle-type mix
+## P6 — vehicle-type mix
 
-VISSIM runs types 100/190/200/300 at 84/6/5/4 %; SUMO runs one `vissimCar` plus PT buses. Now possible to
-specify properly using the P1 attribute schema.
+VISSIM runs types 100/190/200/300 at 84/6/5/4 %. The scenario now emits the vClass mix; `demand_poisson_mix.md`
+records the effect (MAE 6.89 → 5.40 s).
 
 ## Not solvable as posed
 
