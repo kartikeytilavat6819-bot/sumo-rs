@@ -4,33 +4,20 @@ Last updated 2026-12-03 at `ed8e2f5f8`. This is the work list, ordered by measur
 points at evidence in `crates/vissim_w74/analysis/` or at the code it concerns. It is deliberately short:
 things that are done are listed at the bottom so they are not re-opened.
 
-## P0 — the largest known error is still in the code
+## P0 — fixed
 
-`vissim_secure_gap` passes **speed** where VISSIM passes **z** into `approximate_gross_safety_distance`.
-
-`crates/sumo_core/src/microsim/cfmodels/mscf_model_wiedemann.rs`:
-
-```rust
-fn vissim_secure_gap(&self, speed: f64) -> f64 {
-    let sd = vissim_w74::approximate_gross_safety_distance(
-        speed, 1.0, self.myType.get_length(), behavior, None, 1.0,
-    );
-    sd.max - self.myType.get_length()
-}
-```
-
-Evidence: `simulation_build_mismatch.md` §4.5 and `version_diff_scope.md` §5 — the diff of the 2025 and
-2027 builds found the W74 longitudinal maths identical, and named this caller as the largest longitudinal
-error. It is a few lines, but it shifts every calibration number, so it needs its own before/after.
+`vissim_secure_gap` now passes **z = 0.5** instead of speed into `approximate_gross_safety_distance`
+(`mscf_model_wiedemann.rs:664-681`, commit `0f24b372a`). MAE 6.89 → 6.70; the pinning test
+`vissim_secure_gap_value` covers it.
 
 ## P1 — read the attribute defaults
 
 `NetworkAttrIF.dll` (2025) is decompiled: 17,153 functions in `D:\ptv-re\decomp\from_vm\NetworkAttrIF\`.
-The attribute *names* are known — `SafetyDistanceGross`, `SafetyDistanceNet`, `StandstillDistance`,
-`StandstillDistanceIsFix`, `StandstillSafetyDistance`, `LookAheadDistMin/Max`, `LookAheadDistanceOvertaking`,
-`MaxAccelerationFunction` with its data points, `LaneChangeDistanceDistribution`,
-`LaneChangeDurationDistribution`, `LaneChangeDistancePerLane`, `LaneChangeRule` — but **nobody has read a
-single default value**. That is the cheapest way to turn four `UNPROVEN` guesses into measured facts.
+`attr_defaults_values.md` has recovered the MaxAcceleration/MaxDeceleration point tables (PROVEN literals),
+StandstillDistance 2.0 m (guess) and LookAhead min 0.0 (proven) / max 250 m (guess). Still missing: the
+per-category `CANMDefaults` tables (the values applied to a vehicle category), the `LookAheadDistMax` setter,
+and the lane-change distribution defaults. Until those are read, P2's speed functions cannot be wired per
+category.
 
 ## P2 — acceleration and deceleration are functions of speed
 
@@ -107,4 +94,4 @@ The remaining 61.9 % is the floor for this fix: the code-0 network/comfort-gap p
 ported, and it is taken whenever the follower is not faster than its leader (`p1 < s5`).
 
 The test asserts the ratio should be below 0.40. It is not a broken expectation — it is the target for P2.
-Un-ignore it once the code-0 network/comfort-gap path is ported (or the test's state mapping changes).
+Un-ignore it once the code-0 network/comfort-gap path is ported (or the test's state mapping changes). Status: code 0/1 analysed in `analysis/p2_code0_path.md` (acceleration = comfort-gap trailing); not ported, blocked on cached distributions and vehicle-field plumbing.
