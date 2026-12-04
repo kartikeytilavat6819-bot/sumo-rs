@@ -15,7 +15,7 @@
 //! port them once a scenario has those objects or a noise reference.
 
 use crate::pedestrian::{SocialForceParams, get_social_force_cutoff};
-use crate::pedestrian_population::AgentPopulation;
+use crate::pedestrian_population::{Agent, AgentPopulation};
 
 /// Per-step constants (not stored in the proven parameter block).
 #[derive(Clone, Debug, PartialEq)]
@@ -115,12 +115,21 @@ pub fn goal_force(
     scale(sub(desired, vel), 1.0 / cfg.tau)
 }
 
-/// Repulsion of agent i (at `pi`, heading `e_i`) from agent j:
-/// `Ap * exp((2r - d) / Bp) * w(phi) * cutoff(d) * n_ij`, `w = lambda + (1 - lambda)(1 + cos phi)/2`.
+/// Body radius of an agent: `Agent::value_0x30` (binary Agent+0x30), or `cfg.radius` when unset (0).
+// shortcut: 0 means "constructor did not set it" (older callers); upgrade by setting it everywhere.
+fn body_radius(a: &Agent, cfg: &StepConfig) -> f64 {
+    if a.value_0x30 > 0.0 { a.value_0x30 } else { cfg.radius }
+}
+
+/// Repulsion of agent i (at `pi`, heading `e_i`) from agent j, with `rsum = R_i + R_j`:
+/// `amp * exp((rsum - d) / range) * w(phi) * cutoff(d) * n_ij`, `w = lambda + (1 - lambda)(1 + cos phi)/2`.
+/// `(amp, range)` is `(Ap, Bp)` in plain mode and `(ASocIso, BSocIso)` in mean mode.
 pub fn neighbor_force(
     pi: [f64; 2],
     pj: [f64; 2],
     e_i: [f64; 2],
+    rsum: f64,
+    (amp, range): (f64, f64),
     p: &SocialForceParams,
     cfg: &StepConfig,
 ) -> [f64; 2] {
@@ -131,12 +140,24 @@ pub fn neighbor_force(
     }
     let n = scale(d, 1.0 / dist);
     // The binary floors the distance at 0.1 m inside the exponent.
-    let mag = p.ap
-        * ((2.0 * cfg.radius - dist.max(0.1)) / p.bp).exp()
+    let mag = amp
+        * ((rsum - dist.max(0.1)) / range).exp()
         * get_social_force_cutoff(cfg.cutoff_distance, dist);
     let cos_phi = -dot(n, e_i);
     let w = p.lambda + (1.0 - p.lambda) * (1.0 + cos_phi) * 0.5;
     scale(n, mag * w)
+}
+
+/// Fellow body contact of the 2025 step: `min(cap, overlap * stiffness)` along `n_ij` while the
+/// bodies overlap, `cap = P+0x08` (`ap`), `stiffness = P+0x10` (`bp`). Library default cap 0: no force.
+pub fn body_contact(pi: [f64; 2], pj: [f64; 2], rsum: f64, p: &SocialForceParams) -> [f64; 2] {
+    let d = sub(pi, pj);
+    let dist = norm(d);
+    let overlap = rsum - dist;
+    if dist == 0.0 || overlap <= 0.0 {
+        return [0.0, 0.0];
+    }
+    scale(d, p.ap.min(overlap * p.bp) / dist)
 }
 
 /// Elliptical term of `ComputeForcesWithFellow` (Johansson et al. 2007, specification II):
@@ -224,8 +245,8 @@ pub fn route_aim(pos: [f64; 2], goal: [f64; 2], walls: &[Wall], radius: f64) -> 
     if detour(p) <= detour(q) { p } else { q }
 }
 
-/// Repulsion from the closest point of a wall: `As * exp((r - d) / Bs) * cutoff(d) * n`.
-pub fn wall_force(pos: [f64; 2], wall: &Wall, p: &SocialForceParams, cfg: &StepConfig) -> [f64; 2] {
+/// Vector from the closest point of `wall` to `pos`, and its length.
+fn wall_offset(pos: [f64; 2], wall: &Wall) -> ([f64; 2], f64) {
     let ab = sub(wall.b, wall.a);
     let len2 = dot(ab, ab);
     let t = if len2 > 0.0 {
@@ -234,14 +255,29 @@ pub fn wall_force(pos: [f64; 2], wall: &Wall, p: &SocialForceParams, cfg: &StepC
         0.0
     };
     let d = sub(pos, add(wall.a, scale(ab, t)));
-    let dist = norm(d);
+    (d, norm(d))
+}
+
+/// Plain-mode wall repulsion from the closest point: `As * exp((r - d) / Bs) * cutoff(d) * n`.
+pub fn wall_force(pos: [f64; 2], wall: &Wall, r: f64, p: &SocialForceParams, cfg: &StepConfig) -> [f64; 2] {
+    let (d, dist) = wall_offset(pos, wall);
     if dist == 0.0 {
         return [0.0, 0.0];
     }
     let mag = p.as_
-        * ((cfg.radius - dist) / p.bs).exp()
+        * ((r - dist) / p.bs).exp()
         * get_social_force_cutoff(cfg.cutoff_distance, dist);
     scale(scale(d, 1.0 / dist), mag)
+}
+
+/// Mean-mode wall force of `Layer::GetForce` (0x180019740): a contact spring, zero outside the
+/// agent radius `r`, else `min(cap, (r - d) * stiffness)` pushing away from the closest point.
+pub fn wall_contact(pos: [f64; 2], wall: &Wall, r: f64, stiffness: f64, cap: f64) -> [f64; 2] {
+    let (d, dist) = wall_offset(pos, wall);
+    if dist == 0.0 || dist > r {
+        return [0.0, 0.0];
+    }
+    scale(d, cap.min((r - dist) * stiffness) / dist)
 }
 
 /// One synchronous step: all forces from the pre-step positions, then semi-implicit Euler
@@ -272,6 +308,7 @@ pub fn step(
         let aim = route_aim(a.pos, m.goal, walls, cfg.radius);
         let e = unit(sub(aim, a.pos));
         let mut f = goal_force(a.pos, m.vel, aim, a.desired_speed, cfg);
+        let r_i = body_radius(a, cfg);
         let (cx, cy) = a.cell;
         // determinism: force sum order = cells row-major, then bucket insertion order.
         let mut fellows: Vec<usize> = Vec::new();
@@ -283,10 +320,12 @@ pub fn step(
         match &cfg.mean_force {
             None => {
                 for &j in &fellows {
-                    f = add(f, neighbor_force(a.pos, pop.agents[j].pos, e, p, cfg));
+                    let rsum = r_i + body_radius(&pop.agents[j], cfg);
+                    let pj = pop.agents[j].pos;
+                    f = add(f, neighbor_force(a.pos, pj, e, rsum, (p.ap, p.bp), p, cfg));
                 }
                 for w in walls {
-                    f = add(f, wall_force(a.pos, w, p, cfg));
+                    f = add(f, wall_force(a.pos, w, r_i, p, cfg));
                 }
             }
             Some(mf) => {
@@ -302,18 +341,21 @@ pub fn step(
                 for (k, &j) in fellows.iter().enumerate() {
                     if d2[k] < thr {
                         let pj = pop.agents[j].pos;
+                        let rsum = r_i + body_radius(&pop.agents[j], cfg);
+                        inter = add(inter, body_contact(a.pos, pj, rsum, p));
+                        inter = add(inter, neighbor_force(a.pos, pj, e, rsum, (mf.iso_a, mf.iso_b), p, cfg));
                         inter = add(inter, mean_force(a.pos, m.vel, pj, motion[j].vel, p, mf, cfg));
-                        inter = add(inter, neighbor_force(a.pos, pj, e, p, cfg));
                     }
-                }
-                for w in walls {
-                    inter = add(inter, wall_force(a.pos, w, p, cfg));
                 }
                 let s = norm(inter);
                 if mf.max_interaction < s {
                     inter = scale([inter[0] / s, inter[1] / s], mf.max_interaction);
                 }
+                // Walls come after the fellow cap, as in the binary (0x18002ad00).
                 f = add(f, inter);
+                for w in walls {
+                    f = add(f, wall_contact(a.pos, w, r_i, mf.wall_stiffness, mf.wall_cap));
+                }
             }
         }
         forces.push(f);
@@ -575,6 +617,67 @@ mod tests {
         assert_eq!(mean_force(pi, [0.0, 0.0], pj, vj, &p, &m, &cfg()), [0.0, 0.0]);
         // Beyond the cutoff.
         assert_eq!(mean_force(pi, vi, [3.5, 0.0], vj, &p, &m, &cfg()), [0.0, 0.0]);
+    }
+
+    fn mean_cfg() -> StepConfig {
+        StepConfig {
+            mean_force: Some(MeanForce {
+                iso_a: 3.0,
+                iso_b: 0.2,
+                wall_stiffness: 100.0,
+                wall_cap: 999.0,
+                vd: 3.0,
+                react_to_n: 8,
+                max_interaction: 10.0,
+            }),
+            ..cfg()
+        }
+    }
+
+    #[test]
+    fn mean_mode_isotropic_uses_iso_params_not_ap_bp() {
+        // ap = 0 (body-contact cap): only the iso term (ASocIso 3.0, BSocIso 0.2) can push.
+        let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.0, bs: 2.8, lambda: 0.5 };
+        let mut pop = pop();
+        put(&mut pop, [-0.5, 0.0]);
+        put(&mut pop, [0.5, 0.0]);
+        let mut m = [
+            Motion { vel: [0.0, 0.0], goal: [-0.5, 0.0] },
+            Motion { vel: [0.0, 0.0], goal: [0.5, 0.0] },
+        ];
+        step(&mut pop, &mut m, &[p], &[], &mean_cfg());
+        // rsum 0.4, d 1.0, heading 0 -> w = 0.75.
+        let f = 3.0 * ((0.4_f64 - 1.0) / 0.2).exp() * 0.75;
+        assert!((m[0].vel[0] + f * 0.1).abs() < 1e-12, "{:?}", m[0].vel);
+    }
+
+    #[test]
+    fn mean_mode_wall_is_contact_spring_outside_the_cap() {
+        // Agent radius 0.25, 0.2 m above a wall: contact force (0.25 - 0.2) * 100 = 5 N/kg.
+        let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.4, bs: 2.8, lambda: 0.176 };
+        let wall = Wall { a: [-5.0, 0.0], b: [5.0, 0.0] };
+        let run = |y: f64, mf: MeanForce| {
+            let mut pop = pop();
+            put(&mut pop, [0.0, y]);
+            pop.agents[0].value_0x30 = 0.25;
+            let mut m = [Motion { vel: [0.0, 0.0], goal: [0.0, y] }];
+            let c = StepConfig { mean_force: Some(mf), ..cfg() };
+            step(&mut pop, &mut m, &[p], &[wall], &c);
+            m[0].vel
+        };
+        let base = MeanForce {
+            iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0,
+            vd: 3.0, react_to_n: 8, max_interaction: 10.0,
+        };
+        let near = |v: [f64; 2], want: f64| {
+            assert!(v[0].abs() < 1e-12 && (v[1] - want).abs() < 1e-12, "{v:?} vs {want}");
+        };
+        near(run(0.2, base.clone()), 5.0 * 0.1);
+        // Walls are added after the fellow cap, so a zero fellow cap leaves the wall force intact.
+        near(run(0.2, MeanForce { max_interaction: 0.0, ..base.clone() }), 5.0 * 0.1);
+        near(run(0.2, MeanForce { wall_cap: 2.0, ..base.clone() }), 2.0 * 0.1);
+        // Outside the radius (0.3 > 0.25) there is no wall force at all.
+        near(run(0.3, base), 0.0);
     }
 
     #[test]
