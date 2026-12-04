@@ -123,3 +123,77 @@ From `180a76a30.c` (same ctor, unbound to names):
   apply them as per-category VISSIM defaults until the insertion path and ANM import (dead ends 3, 6) are confirmed.
 - `attr_defaults.md` (wave 1) listed `180a79bf0` as "file not located". It is at
   `from_vm/Network/functions/180a79bf0.c` and is now read.
+
+## Per-category defaults (wave 3)
+
+Build and corpus as in the sections above (`Network.dll` 2025, `from_vm\Network\functions`, `from_vm\NetworkAttrIF\functions`, `from_vm\Simulation\functions`). Line numbers refer to the decompile files.
+
+| # | Attribute | Resolved item | Value (units) | Confidence |
+|---|---|---|---|---|
+| 1 | LookAheadDistMax at `+0xa8` | Offset binding | not bound; Max setter body not found | **GUESS** (adjacency only) |
+| 1b | LookAheadDistMax initial value | ctor literal `180a76a30.c:30` | 250.0 m | **LIKELY** (ctor literal; per-category ANM override not checked) |
+| 2 | Per-category `CANMDefaults` numeric values | none in code | NOT FOUND | - |
+| 3 | LaneChangeRule default | `SetLaneChangeRule` writes `+0xf8` (`180a71c30.c:13`); ctor `180a76a30.c:40` | enum value `1` (enum member name not decoded) | **PROVEN** (offset and value); name unknown |
+| 3 | LaneChangeDurationDistribution default | `SetLaneChangeDurationDistribution` writes `+0x3b0` (`180a7a7e0.c:13`); ctor `180a76a30.c:153` | `null` (no distribution) | **PROVEN** (ctor) |
+| 3 | LaneChangeDistanceDistribution | per-link map, not a CDrivingBehavior default | NOT FOUND | - |
+| 3 | LaneChangeDistancePerLane | no index hit | NOT FOUND | - |
+| 4 | StandstillDistanceIsFix default | `SetStandstillDistanceIsFix` writes `+0x208` (`180a7a1e0.c:10`); ctor `180a76a30.c:83` | `false` | **PROVEN** (ctor and setter) |
+| - | StandstillDistance | still unbound | 2.0 m (candidate) | **GUESS** (unchanged from wave 1) |
+
+### 1. LookAheadDistMax (`+0xa8`): not proven
+
+- **Min is bound, Max is not.** `SetLookAheadDistMin` (`180a79bf0.c:13`) writes `this+0xa0`, and the ctor writes `0` there (`180a76a30.c:29`). Min is PROVEN.
+- **Max registration.** `180061fe0.c:3048-3054` registers `SetLookAheadDistMax_exref` through the setter wrapper `FUN_180098b50`, with the getter wrapper `FUN_180098a80` and getter pointer `0x800196b0`. The Min block (`180061fe0.c:3073-3079`) uses the same wrappers with `0x8005f4c0`. Neither getter pointer matches an index address (`180196b0` and `1805f4c0` are absent; `180b196b0` is `CPedestrianRampTypeInfo::GetEventGroup`, a different function).
+- **Literal-store scan.** I scanned all 63,998 `.c` files in `from_vm\Network\functions` for stores to `+ 0xa8)` and `[0x15]`. There are 63 hits. None is a `CDrivingBehaviorBase` double setter. The nearest is `CManagedLanesFacilityBase::SetAvgSpeedGP` (`180a60d00.c:16`), which is a different class.
+- **Caller lead, not evidence.** `from_vm\Simulation\functions\18003a0c0.c:13` is named `CConflictAreaSimDataHandlerImpl::UpdatedMaxVehicleLength` and calls `CDrivingBehaviorBase::SetLookAheadDistMax(*(this+0x50), param_1)`. The function is an indirect-jump thunk (Ghidra: "Could not recover jumptable", "Treating indirect jump as call"), so the callee name is unverified. The semantics also conflict: a conflict-area updater would be setting a max look-ahead distance to a vehicle length. Do not use it to bind the offset.
+- **Why not PROVEN.** None of the three binding kinds is available: no named getter reads `+0xa8`, the Max setter body is not found, and no registration-table entry gives the offset. The value 250.0 at `+0xa8` is the ctor literal next to the proven Min at `+0xa0`, and it matches VISSIM's documented default of 250 m. That is consistent, but not proof.
+
+### 2. Per-category `CANMDefaults`: not in code
+
+- **Lookup path.** `CANMDefaultsBase::GetANMDefaultDrivingBehavior` (`180a4f9f0.c:43-44`) returns the container at `CANMDefaultsBase+0x58`. The container is keyed by the enum `ANMDrivingBehaviorDefaultType`.
+- **The stored object holds no numbers.** `CANMDefaultDrivingBehavior` has `+0x8 = 0` and `+0x10 = enum` (default `1`): `1800174e0.c:9-11`, `180017500.c:12-14`, factory `1806c1060.c:19-20`, setter `1804f5760.c:22`. The per-category numeric parameters (StandstillDistance, LookAhead, SafetyDistance, the max functions) are therefore not stored in this object.
+- **Vehicle-category object.** Factory `1806c1010.c:18-27` zeros `+0x8, +0x10, +0x18, +0x20, +0x28, +0x38, +0x40` and sets `+0x30 = 1`. It creates no function. This is a second reference for wave-1 dead end 3.
+- **Import path.** `CANMDefaultsManagerBase::ReplaceANMDefaultDrivingBehavior` (`1806c1d90.c:22-36`) takes an external `std::vector<CANMDefaultDrivingBehavior*>` and inserts it into the container at `CANMDefaults+0x58`. So the values arrive from a loader that is not in the decompile.
+- **Unverified lead.** `CDrivingBehavior::CDrivingBehavior` (`18008c7b0.c:10`) calls the base ctor `FUN_180a76a30` with no arguments (decompile drop). The base ctor's literal table could be the template for enum value `1`. No enum dispatch was found in that ctor, so this is not established.
+
+### 3. Lane-change defaults
+
+- **LaneChangeRule.** `SetLaneChangeRule` (`180a71c30.c:13`) writes `+0xf8`. The ctor writes `int 1` at `param_1[0x1f]` = `+0xf8` (`180a76a30.c:40`). The offset and value are PROVEN. The enum member for `1` was not decoded.
+- **LaneChangeDurationDistribution.** `SetLaneChangeDurationDistribution` (`180a7a7e0.c:13`) writes the `CTimeDistribution*` at `+0x3b0`. The ctor writes `0` there (`180a76a30.c:153`). Default is null, meaning no distribution. PROVEN.
+- **LaneChangeDistanceDistribution.** `GetLaneChangeDistanceDistribution` (`180ab7ca0.c`) is a `CLinkBase` method. It looks up a map at `CLinkBase+0x150` keyed by `CVehicleClass`. The data is per link and per vehicle class, not a `CDrivingBehavior` default. NOT FOUND.
+- **LaneChangeDistancePerLane.** No index hit. NOT FOUND.
+- **Unbound literals.** The ctor literals at `param_1[0x18..0x30]` (for example `150.0`, `0.6`, `100.0`, `-1.0`, `-4.0`) sit near the lane-change block. No setter reads them, so they are not attributed.
+
+### 4. Insertion initializer (`180a76a30.c`): what it sets
+
+The ctor is `CDrivingBehaviorBase`'s base constructor. It is the closest thing to a new-vehicle default found so far. Bound items:
+
+| Offset | Ctor line | Value | Bound to | Confidence |
+|---|---|---|---|---|
+| `+0x0c` | 9 | `int param_2` (id) | ctor argument | PROVEN (argument) |
+| `+0x38, +0x40, +0x48` | 16-18 | `2.0, 2.0, 3.0` | StandstillDistance candidate | GUESS |
+| `+0xa0` | 29 | `0.0` | LookAheadDistMin | PROVEN |
+| `+0xa8` | 30 | `250.0` | LookAheadDistMax (unbound) | LIKELY |
+| `+0xf8` | 40 | `int 1` | LaneChangeRule | PROVEN offset |
+| `+0x208` | 83 | `false` | StandstillDistanceIsFix | PROVEN |
+| `+0x3b0` | 153 | `null` | LaneChangeDurationDistribution | PROVEN |
+| `+0x460` | 175 | `param_3` (ctor argument) | unknown owner | PROVEN (argument) |
+
+Other unbound literals in the same ctor: `+0x24c = int 99` (line 92), `+0x2c4 = int 7` (line 115), and the `+0x78, +0x80, +0x88, +0x90` values `11.44, 0.25, 3.5, 1.5` (CC6-9 guess, unchanged from wave 1).
+
+**Not examined:** the literal block at `param_1[0x62..0x8a]` looks like a per-class parameter table, possibly for `CDrivBehavVehClassSpeedMisestDistr` (ctor `18008c020`). I did not check that.
+
+### Dead ends (do not repeat)
+
+1. **Literal store to `+0xa8` in `Network\functions`.** The scan over 63,998 files matched 63 functions. None is the `CDrivingBehaviorBase` setter. Do not rescan the same pattern. The setter may be a thunk or spelled differently.
+2. **Getter pointers `0x800196b0` and `0x8005f4c0`** (`180061fe0.c:3048-3079`). They match no index address.
+3. **`18003a0c0.c` (`UpdatedMaxVehicleLength`).** Indirect-jump thunk; the callee name is not reliable.
+4. **Callers of `ReplaceANMDefaultDrivingBehavior`** (the loader). Not found in the index. Full-folder scans time out.
+5. **`CLinkBase::GetLaneChangeDistanceDistribution`** (`180ab7ca0.c`). It is per-link data, not a default.
+
+### Next wave
+
+- Resolve `SetLookAheadDistMax_exref` to an address. Try the VISSIM250 import/export table or the exref resolution, not the decompile name search.
+- Find the ANM import loader (`IMPORTEXPORTGUI.DLL::ANMDefaultImportOptions`, or the caller of `ReplaceANMDefaultDrivingBehavior`). It holds the per-category values.
+- Decode the `ANMDrivingBehaviorDefaultType` enum, and check whether the `CDrivingBehavior` ctor branches on it.
+- Decode the `LaneChangeRuleType` enum member for value `1`.
