@@ -107,5 +107,7 @@ ported, and it is taken whenever the follower is not faster than its leader (`p1
 
 The test asserts the ratio should be below 0.40. It is not a broken expectation — it is the target for P2.
 `p2_code0_path.md` maps the blocker: the path is the comfort-gap builder's trailing value, and it needs the
-cached speed distributions (`0x1801947f0`), a link gradient and ~25 unplumbed fields; `p2_code0_port.md` will
-record the port. Un-ignore it only once that is landed. Status: code 0/1 analysed in `analysis/p2_code0_path.md` (acceleration = comfort-gap trailing); not ported, blocked on cached distributions and vehicle-field plumbing.
+cached speed distributions (`0x1801947f0`), a link gradient and ~25 unplumbed fields. `p2_code0_port.md` has the
+2025 disassembly: acceleration = `[R+0x108]` = `max([subject+0x1e0], d4)`. The Rust builder is the 2027 build
+(different field offsets), so it cannot be reused by name. Not ported; blocked on the Network.dll distribution
+and gradient functions (no decompile on disk) and the vehicle-field plumbing. Un-ignore only once landed.
