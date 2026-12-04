@@ -41,15 +41,27 @@ lane-change distribution — the port's deterministic behaviour matches the defa
 `LaneChangeDistanceDistribution` is a per-link map rather than a driving-behaviour default. Nothing to port
 unless a scenario sets one.
 
-## P4 — pedestrians are not at Viswalk parity
+## P4 — pedestrians: mechanism found, blocked on one host flag
 
-`p4_fix_results.md` + `p4_integrator_potential.md`: sink removal, per-agent radius 0.264 m, the binary integrator
-(`x += v' dt + ½F dt²`, no speed clamp) and a grid distance potential replacing `route_aim` are in. Stuck is now
-0/15/0 on seeds 1/2/42 (target 0) and mean speed rose to 0.79/0.69/0.80; crossing density is still 1.25/1.55/1.07
-vs Viswalk 0.55 and FD max 1.99/2.47/1.98 vs ≤0.95. Mean mode (the long-range elliptical term) still jams (8–63
-stuck) and is off by default. A wave-4 agent is re-reading the force assembly (`0x18002ad00`, `0x18002c8e0`,
-`0x18002ce40`) adversarially and sweeping the term balance; unported pieces are noise
-(`CalculateNervousness`), the potential's update rule and blend/turn parameters.
+`p4_fix_results.md` + `p4_integrator_potential.md` + `p4_density_forces.md` + `p4_density_d3_d4.md`. In: sink
+removal, per-agent radius 0.264, the binary integrator (`x += v' dt + ½F dt²`, no speed clamp), a grid distance
+potential replacing `route_aim`, body-contact floor, and two opt-in switches.
+
+- **Default (plain) unchanged**: crossing density 1.25/1.55/1.07 vs Viswalk 0.55, stuck 0/15/0.
+- **The mechanism that closes it is identified.** The port feeds the potential heading into the anisotropy weight
+  `w`; the binary feeds `Agent+0xd0`, which is zero for a walker without a PT/waiting-area activity. With that
+  direction zero (`MeanForce::zero_anisotropy_dir`, opt-in) the targets land on all three seeds: density
+  0.573/0.577/0.535, FD max 0.849/0.887/0.800, stuck 0/0/0, NN p5 and the share of NN < 0.5 m match Viswalk.
+- **Why it is not the default:** the walker's `AgentTemplate+0x10` bit 0 decides between straight heading and the
+  potential, and that value is host-supplied — it is not in the decompile or the `.inpx`. Without it, shipping the
+  zero-direction variant would be an assumption. Residual even then: NN median 0.91 vs 1.13 m and a small speed
+  overshoot on seeds 1/42.
+- Radius: `Agent+0x30` is host-supplied via `CreateAgentByPedestrianTypeNo` (no writer in the corpus); 0.528 m
+  matches the NN median but jams the crowd (155–255 stuck), so 0.264 stays an assumption.
+
+Next: trace `Agent+0x108` at runtime for one walker (or `AgentTemplate+0x10` bit 0 for the pedestrian types) —
+that single bit decides whether plain mode should use straight heading or the potential, and it is the last
+blocker on the density target.
 
 ## P5 — the arrival process and entry counts
 
@@ -106,8 +118,10 @@ The remaining 61.9 % is the floor for this fix: the code-0 network/comfort-gap p
 ported, and it is taken whenever the follower is not faster than its leader (`p1 < s5`).
 
 The test asserts the ratio should be below 0.40. It is not a broken expectation — it is the target for P2.
-`p2_code0_path.md` maps the blocker: the path is the comfort-gap builder's trailing value, and it needs the
-cached speed distributions (`0x1801947f0`), a link gradient and ~25 unplumbed fields. `p2_code0_port.md` has the
-2025 disassembly: acceleration = `[R+0x108]` = `max([subject+0x1e0], d4)`. The Rust builder is the 2027 build
-(different field offsets), so it cannot be reused by name. Not ported; blocked on the Network.dll distribution
-and gradient functions (no decompile on disk) and the vehicle-field plumbing. Un-ignore only once landed.
+`p2_code0_port.md`, `p2_code0_port2.md` and `p2_code0_inputs.md` now establish the path on disassembly: codes 0/1
+run the 2025 comfort-gap builder (`src/comfort_gap_2025.rs`), whose trailing value is the acceleration, fed by
+`GetYFromDistributionAtX_in_mps` over the `.inpx` acceleration-function rows `{x, y, yMin, yMax}` and by
+`CLink::GetNetParaGradientAtX`. Nothing is wired yet: the port lacks the per-vehicle state the builder reads
+(type code, `+0x530`/`+0x6a0`/`+0x5d5`, the gradient-override pair, the other-vehicle and behaviour fields) and the
+`N(0.5, 0.15)` draws for `+0x2a8`/`+0x2b0`/`+0x2b8`. Wiring the real tables and state is the remaining work;
+the test stays `#[ignore]`d until then.
