@@ -3,8 +3,8 @@
 //! NOT recovered from the binary: the PedestrianModel2027 step function is not decompiled yet.
 //! This is the textbook Helbing social-force model wired to the proven pieces
 //! (`SocialForceParams` A/B/lambda getters, `get_social_force_cutoff`, the population grid).
-//! shortcut: force formulas, relaxation and speed clamp are Helbing's, not the binary's; replace
-//! each function once the PTV step / force routines are decompiled.
+//! shortcut: force formulas and relaxation are Helbing's, not the binary's; replace each function
+//! once the PTV step / force routines are decompiled.
 //! Exception: with `StepConfig::mean_force` set, the step follows the installed PedestrianModel.dll
 //! 2025 (`D:\ptv-re\decomp\PedestrianModel2025`): fellow forces `ComputeForcesWithFellow`
 //! (0x18002c8e0), fellow selection `CalculateDistances` (0x18002c300), force assembly and cap
@@ -13,6 +13,9 @@
 //! shortcut: noise (`CalculateNervousness`, Agent+0x148), the wall-facing slow-down (0x180021590,
 //! only for directional objects, none in plain walls) and the heading update are not ported;
 //! port them once a scenario has those objects or a noise reference.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 use crate::pedestrian::{SocialForceParams, get_social_force_cutoff};
 use crate::pedestrian_population::{Agent, AgentPopulation};
@@ -95,20 +98,19 @@ fn unit(a: [f64; 2]) -> [f64; 2] {
     }
 }
 
-/// `(v0 * e - v) / tau`, desired velocity zero inside `goal_radius`.
+/// `(v0 * e - v) / tau` with `e = dir`, desired velocity zero within `goal_radius` of `goal`.
 pub fn goal_force(
     pos: [f64; 2],
     vel: [f64; 2],
     goal: [f64; 2],
+    dir: [f64; 2],
     v0: f64,
     cfg: &StepConfig,
 ) -> [f64; 2] {
-    let to = sub(goal, pos);
-    let d = norm(to);
-    let desired = if d <= cfg.goal_radius {
+    let desired = if norm(sub(goal, pos)) <= cfg.goal_radius {
         [0.0, 0.0]
     } else {
-        scale(to, v0 / d)
+        scale(dir, v0)
     };
     scale(sub(desired, vel), 1.0 / cfg.tau)
 }
@@ -216,31 +218,149 @@ pub fn react_threshold(d2: &[f64], n: u32, cell: f64) -> f64 {
     k as f64 * width
 }
 
-/// Target of the desired direction: `goal`, or, when the straight line to it crosses a wall, the
-/// end of the first wall crossed, extended `2 * radius` past it, on the side of the shorter detour.
-/// shortcut: one-hop visibility routing stands in for Viswalk's distance-potential direction
-/// (the potential branch of `CalculateDrivingForce`); replace once that potential is ported.
-pub fn route_aim(pos: [f64; 2], goal: [f64; 2], walls: &[Wall], radius: f64) -> [f64; 2] {
-    let r = sub(goal, pos);
-    let mut first: Option<(f64, &Wall)> = None;
-    for w in walls {
-        let s = sub(w.b, w.a);
-        let den = r[0] * s[1] - r[1] * s[0];
-        if den == 0.0 {
-            continue;
+/// Grid cell of the distance potential (m).
+// shortcut: the binary's grid resolution is not recovered; 0.5 m keeps each wall band two cells thick.
+const POTENTIAL_CELL: f64 = 0.5;
+
+/// Propagation moves: the 8 neighbours plus the 8 knight moves (cost = Euclidean length).
+const MOVES: [(i64, i64); 16] = [
+    (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1),
+    (1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2),
+];
+
+/// Neighbour offsets in the binary's order (0x180024540): N, NE, E, SE, S, SW, W, NW.
+const NEIGHBOURS: [(i64, i64); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
+
+/// Distance potential toward one goal, over a grid that covers the walls plus 1 m.
+// shortcut: the binary reads a model-owned static potential (GenericModel::GetOrCreateStaticPotentialField,
+// its update rule not recovered). Here it is a Dijkstra from the free cell nearest the goal, 8-neighbour
+// Euclidean-length costs over the 16 moves, built on every call (no cache); blocked = cell centre
+// closer than max(radius, cell) to a wall, so every wall band is at least two cells thick. With only
+// the 8 neighbours (diagonal sqrt(2)) the distance grows at a constant 0.41 per metre of lateral offset,
+// which pulled all agents onto the corridor centre line and jammed them (stuck 35-45 in that run).
+// Direction extraction follows CalculateDrivingForce (0x18002ce40) with FUN_180024350 / FUN_180024540.
+#[derive(Clone, Debug)]
+pub struct DistancePotential {
+    origin: [f64; 2],
+    nx: usize,
+    ny: usize,
+    /// Distance from the goal in cells; `INFINITY` for blocked or unreachable cells.
+    dist: Vec<f64>,
+}
+
+impl DistancePotential {
+    /// `None` without walls or without a free cell.
+    pub fn new(walls: &[Wall], radius: f64, goal: [f64; 2]) -> Option<Self> {
+        if walls.is_empty() {
+            return None;
         }
-        let q = sub(w.a, pos);
-        let t = (q[0] * s[1] - q[1] * s[0]) / den;
-        let u = (q[0] * r[1] - q[1] * r[0]) / den;
-        if t > 0.0 && t <= 1.0 && (0.0..=1.0).contains(&u) && first.is_none_or(|(ft, _)| t < ft) {
-            first = Some((t, w));
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in walls.iter().flat_map(|w| [w.a, w.b]) {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
         }
+        let origin = [lo[0] - 1.0, lo[1] - 1.0];
+        let nx = ((hi[0] - lo[0] + 2.0) / POTENTIAL_CELL).ceil() as usize + 1;
+        let ny = ((hi[1] - lo[1] + 2.0) / POTENTIAL_CELL).ceil() as usize + 1;
+        let centre = |c: usize| {
+            [
+                origin[0] + ((c % nx) as f64 + 0.5) * POTENTIAL_CELL,
+                origin[1] + ((c / nx) as f64 + 0.5) * POTENTIAL_CELL,
+            ]
+        };
+        let clear = radius.max(POTENTIAL_CELL);
+        let free: Vec<bool> = (0..nx * ny)
+            .map(|c| walls.iter().all(|w| wall_offset(centre(c), w).1 >= clear))
+            .collect();
+        // Seeds: free cells within one cell of the nearest free cell to the goal (clamped onto the grid
+        // when it lies outside). A region, not one cell, so no tie-break makes the field symmetric.
+        let g = [
+            goal[0].clamp(origin[0], origin[0] + nx as f64 * POTENTIAL_CELL),
+            goal[1].clamp(origin[1], origin[1] + ny as f64 * POTENTIAL_CELL),
+        ];
+        let to_goal = |c: usize| norm(sub(centre(c), g));
+        let near = (0..nx * ny).filter(|&c| free[c]).map(to_goal).fold(f64::INFINITY, f64::min);
+        if !near.is_finite() {
+            return None;
+        }
+        // Integer costs in units of 1/1000 cell keep the heap order exact.
+        let mut best = vec![u64::MAX; nx * ny];
+        let mut heap = BinaryHeap::new();
+        for s in (0..nx * ny).filter(|&c| free[c] && to_goal(c) <= near + POTENTIAL_CELL) {
+            best[s] = 0;
+            heap.push(Reverse((0u64, s)));
+        }
+        while let Some(Reverse((d, c))) = heap.pop() {
+            if d > best[c] {
+                continue;
+            }
+            let (x, y) = ((c % nx) as i64, (c / nx) as i64);
+            for (dx, dy) in MOVES {
+                let (u, v) = (x + dx, y + dy);
+                if u < 0 || v < 0 || u >= nx as i64 || v >= ny as i64 {
+                    continue;
+                }
+                let j = v as usize * nx + u as usize;
+                if !free[j] {
+                    continue;
+                }
+                let nd = d + ((((dx * dx + dy * dy) as f64).sqrt() * 1000.0).round() as u64);
+                if nd < best[j] {
+                    best[j] = nd;
+                    heap.push(Reverse((nd, j)));
+                }
+            }
+        }
+        let dist = best
+            .iter()
+            .map(|&d| if d == u64::MAX { f64::INFINITY } else { d as f64 / 1000.0 })
+            .collect();
+        Some(Self { origin, nx, ny, dist })
     }
-    let Some((_, w)) = first else { return goal };
-    let past = |end: [f64; 2], other: [f64; 2]| add(end, scale(unit(sub(end, other)), 2.0 * radius));
-    let (p, q) = (past(w.a, w.b), past(w.b, w.a));
-    let detour = |c: [f64; 2]| norm(sub(c, pos)) + norm(sub(goal, c));
-    if detour(p) <= detour(q) { p } else { q }
+
+    /// Unit desired direction at `pos`, or `None` when the gradient is short or `pos` is outside the grid.
+    /// The gradient is the descent direction of the distance: 4-neighbour differences where the centre
+    /// is valid (one-sided at invalid neighbours), else the step to the lowest valid neighbour.
+    /// Accepted only when |g| > 0.5 cells (`0.25 < g.g`), as the binary does. The binary blends it with
+    /// the previous heading and limits the turn per step; neither is ported (see `step`).
+    pub fn direction(&self, pos: [f64; 2]) -> Option<[f64; 2]> {
+        let (nx, ny) = (self.nx as i64, self.ny as i64);
+        // Truncate toward zero and clamp to the grid as the binary does; border cells get no gradient.
+        let x = (((pos[0] - self.origin[0]) / POTENTIAL_CELL) as i64).clamp(0, nx - 1);
+        let y = (((pos[1] - self.origin[1]) / POTENTIAL_CELL) as i64).clamp(0, ny - 1);
+        if x < 1 || y < 1 || x > nx - 2 || y > ny - 2 {
+            return None;
+        }
+        let d = |u: i64, v: i64| self.dist[(v * nx + u) as usize];
+        let ok = |u: i64, v: i64| d(u, v).is_finite();
+        // One axis of FUN_180024350: `lo` and `hi` are the two neighbours along the axis, `mid` the centre.
+        let axis = |lo_ok: bool, hi_ok: bool, lo: f64, hi: f64, mid: f64| match (lo_ok, hi_ok) {
+            (false, false) => 0.0,
+            (false, true) => 2.0 * (mid - hi),
+            (true, false) => 2.0 * (lo - mid),
+            (true, true) => lo - hi,
+        };
+        let g = if ok(x, y) {
+            let (l, r, dn, up) = ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1));
+            let mid = d(x, y);
+            [
+                axis(ok(l.0, l.1), ok(r.0, r.1), d(l.0, l.1), d(r.0, r.1), mid),
+                axis(ok(dn.0, dn.1), ok(up.0, up.1), d(dn.0, dn.1), d(up.0, up.1), mid),
+            ]
+        } else {
+            // FUN_180024540: a blocked centre steps toward the lowest valid neighbour (first on ties).
+            let mut best: Option<(f64, [f64; 2])> = None;
+            for (dx, dy) in NEIGHBOURS {
+                if ok(x + dx, y + dy) && best.is_none_or(|(b, _)| d(x + dx, y + dy) < b) {
+                    best = Some((d(x + dx, y + dy), [dx as f64, dy as f64]));
+                }
+            }
+            best.map_or([0.0, 0.0], |(_, o)| unit(o))
+        };
+        (dot(g, g) > 0.25).then(|| unit(g))
+    }
 }
 
 /// Vector from the closest point of `wall` to `pos`, and its length.
@@ -298,14 +418,28 @@ pub fn step(
     let rx = (cfg.cutoff_distance / grid.cell_size[0]).ceil().max(0.0) as i32;
     let ry = (cfg.cutoff_distance / grid.cell_size[1]).ceil().max(0.0) as i32;
 
+    // One distance potential per distinct goal. Without walls the straight line to the goal is used
+    // (the binary's flags&3 == 0 branch; the two agree in open space).
+    let mut fields: Vec<([f64; 2], DistancePotential)> = Vec::new();
+    for m in motion.iter() {
+        if !walls.is_empty() && !fields.iter().any(|(g, _)| *g == m.goal) {
+            if let Some(f) = DistancePotential::new(walls, cfg.radius, m.goal) {
+                fields.push((m.goal, f));
+            }
+        }
+    }
     let mut forces = Vec::with_capacity(n);
     for i in 0..n {
         let a = &pop.agents[i];
         let p = &params[a.parameters];
         let m = &motion[i];
-        let aim = route_aim(a.pos, m.goal, walls, cfg.radius);
-        let e = unit(sub(aim, a.pos));
-        let mut f = goal_force(a.pos, m.vel, aim, a.desired_speed, cfg);
+        let dir = fields
+            .iter()
+            .find(|(g, _)| *g == m.goal)
+            .and_then(|(_, f)| f.direction(a.pos))
+            .unwrap_or_else(|| unit(sub(m.goal, a.pos)));
+        let e = dir;
+        let mut f = goal_force(a.pos, m.vel, m.goal, dir, a.desired_speed, cfg);
         let r_i = body_radius(a, cfg);
         let (cx, cy) = a.cell;
         // determinism: force sum order = cells row-major, then bucket insertion order.
@@ -590,7 +724,9 @@ mod tests {
         let vw = SocialForceParams { ap: 2.72, bp: 0.2, as_: 2.72, bs: 0.2, lambda: 0.176 };
         let c = StepConfig { tau: 0.4, radius: 0.25, ..cfg() };
         let walls = cross_walls();
-        assert_eq!(route_aim([-1.25, 6.4], [-1000.0, 0.0], &walls, 0.25), [-1.5, 1.0]);
+        // Standing in the N arm, the potential sends it back down toward the crossing, not into the wall.
+        let d = DistancePotential::new(&walls, 0.25, [-1000.0, 0.0]).unwrap().direction([-1.25, 6.4]).unwrap();
+        assert!(d[1] < 0.0, "{d:?}");
         let mut p = AgentPopulation::new(GridSpec {
             origin: [-60.0, -60.0],
             cell_size: [1.0, 1.0],
@@ -607,10 +743,44 @@ mod tests {
     }
 
     #[test]
-    fn route_aim_keeps_visible_goal() {
-        let walls = cross_walls();
-        assert_eq!(route_aim([-20.0, 1.4], [1000.0, 0.0], &walls, 0.25), [1000.0, 0.0]);
-        assert_eq!(route_aim([1.4, -20.0], [0.0, 1000.0], &walls, 0.25), [0.0, 1000.0]);
+    fn potential_lattice_pull_in_a_corridor_is_bounded() {
+        // Corridor |y| < 1.5, goal on the axis: an agent 0.75 m off-axis, 35 m away. The lattice residual
+        // of the 16 moves is sqrt(a^2 + 1) - a = 0.236 per cell of offset for the knight move, so the
+        // tilt is about 0.23 toward the axis, constant with distance. Guards against regressing to the
+        // 8-neighbour pull (0.41).
+        let walls = [
+            Wall { a: [-30.0, 1.5], b: [30.0, 1.5] },
+            Wall { a: [-30.0, -1.5], b: [30.0, -1.5] },
+        ];
+        let pot = DistancePotential::new(&walls, 0.264, [25.0, 0.0]).unwrap();
+        let d = pot.direction([-10.0, 0.75]).unwrap();
+        assert!(d[0] > 0.9 && d[1].abs() < 0.3, "lateral pull toward the axis: {d:?}");
+    }
+
+    #[test]
+    fn potential_gradient_bends_around_a_wall() {
+        // Wall x = 0 for |y| <= 2 with a floor at y = -4 so the grid covers the agent at (-2, 0).
+        // The straight line from (-2, 0.3) to the goal (2, 0) runs into the wall. Off the symmetry axis
+        // y = 0, where the y gradient would vanish and both detours tie.
+        let walls = [
+            Wall { a: [0.0, -2.0], b: [0.0, 2.0] },
+            Wall { a: [-4.0, -4.0], b: [4.0, -4.0] },
+        ];
+        let pot = DistancePotential::new(&walls, 0.25, [2.0, 0.0]).unwrap();
+        let d = pot.direction([-2.0, 0.3]).unwrap();
+        assert!(d[1].abs() > 0.2, "gradient goes straight into the wall: {d:?}");
+        // Follow the field: it must pass the wall's end, never the wall itself.
+        let (mut p, mut crossed) = ([-2.0, 0.3], false);
+        for _ in 0..200 {
+            let Some(d) = pot.direction(p) else { break };
+            let q = add(p, scale(d, 0.1));
+            if p[0] < 0.0 && q[0] >= 0.0 {
+                assert!(q[1].abs() > 2.0, "crossed the wall at {q:?}");
+                crossed = true;
+            }
+            p = q;
+        }
+        assert!(crossed, "never got past the wall, ended at {p:?}");
     }
 
     #[test]
