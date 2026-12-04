@@ -1,6 +1,6 @@
 # Remaining gaps
 
-Last updated 2026-12-03 at `ed8e2f5f8`. This is the work list, ordered by measured value. Every item
+Last updated 2026-12-03. This is the work list, ordered by measured value. Every item
 points at evidence in `crates/vissim_w74/analysis/` or at the code it concerns. It is deliberately short:
 things that are done are listed at the bottom so they are not re-opened.
 
@@ -10,42 +10,54 @@ things that are done are listed at the bottom so they are not re-opened.
 (`mscf_model_wiedemann.rs:664-681`, commit `0f24b372a`). MAE 6.89 → 6.70; the pinning test
 `vissim_secure_gap_value` covers it.
 
-## P1 — read the attribute defaults
+## P1 — attribute defaults: mostly recovered, per-category table blocked
 
-`NetworkAttrIF.dll` (2025) is decompiled: 17,153 functions in `D:\ptv-re\decomp\from_vm\NetworkAttrIF\`.
-`attr_defaults_values.md` has recovered the MaxAcceleration/MaxDeceleration point tables (PROVEN literals),
-StandstillDistance 2.0 m (guess) and LookAhead min 0.0 (proven) / max 250 m (guess). Still missing: the
-per-category `CANMDefaults` tables (the values applied to a vehicle category), the `LookAheadDistMax` setter,
-and the lane-change distribution defaults. Until those are read, P2's speed functions cannot be wired per
-category.
+`attr_defaults_values.md` now has: MaxAcceleration/MaxDeceleration point tables (PROVEN literals), LookAhead
+min 0.0 (PROVEN) / max 250 m (LIKELY, ctor literal at `+0xa8`; the Max setter body is not in the decompile),
+StandstillDistance 2.0 m (GUESS), `StandstillDistanceIsFix = false` (PROVEN), `LaneChangeRule = 1` (PROVEN,
+enum member name undecoded), `LaneChangeDurationDistribution = null` (PROVEN).
 
-## P2 — acceleration and deceleration are functions of speed
+**Blocked:** the per-category `CANMDefaults` numeric values are not in the decompile at all —
+`CANMDefaultDrivingBehavior` stores only an enum (`+0x10`), and
+`CANMDefaultsManagerBase::ReplaceANMDefaultDrivingBehavior` (`1806c1d90.c:22-36`) fills the container from an
+external `std::vector` loaded outside these DLLs. Extracting per-category numbers needs that loader's data file,
+which was not found. The generic ctor literals are what the port uses.
 
-`MaxAccelerationFunction` / `MaxDecelerationFunction` carry data points in the attribute model. If the port
-uses scalars, the error is systematic at every speed rather than a tuning difference. See `accel_fit_applied.md`
-and `accel_stop_profile.md` for what has been measured so far.
+## P2 — acceleration and deceleration are functions of speed: tried, reverted
 
-## P3 — lane changing uses distributions, not fixed distances
+A speed-dependent `SpeedFunction` with the recovered table was implemented and measured
+(`p2_accel_speed_functions.md`): pooled MAE 5.49 → 5.48 (no gain), accel bins still 3/5, and the stop-approach
+brake-distance ratio regressed 1.73 → 2.14. Reverted by its own gate; only the doc remains.
 
-The attribute model has `LaneChangeDistanceDistribution`, `LaneChangeDurationDistribution`,
-`LaneChangeDistancePerLane`. The port is deterministic. This is consistent with
-`lanechange_wiring_effect.md` (no measurable effect) and `lanechange_wiring_trace.md`.
+Why it cannot move the numbers: at 15–20 m/s the SUMO accel p95 is capped by Wiedemann following, not by the max
+accel limit (same finding as `accel_fit_applied.md`). Two follow-ups not tried: the per-category tables (blocked,
+P1) and applying the table only on the `vissimW74FullModel` path instead of the native `v()` path.
+
+## P3 — lane changing: closed, the default is deterministic
+
+`SetLaneChangeRule` writes `+0xf8` and the ctor sets `1`; `SetLaneChangeDurationDistribution` writes `+0x3b0`
+and the ctor sets null (`attr_defaults_values.md` wave 3). So a default VISSIM driving behaviour carries **no**
+lane-change distribution — the port's deterministic behaviour matches the default, and
+`LaneChangeDistanceDistribution` is a per-link map rather than a driving-behaviour default. Nothing to port
+unless a scenario sets one.
 
 ## P4 — pedestrians are not at Viswalk parity
 
-`p4_fix_results.md` (after the §4 steps 1–5 fix): sink removal and per-agent radius (0.264 m) are in, and
-mean mode now uses the binary's iso/ear/contact-spring terms. Crossing density is 0.72–1.16 ped/m² vs
-Viswalk 0.54–0.56 and FD max 1.28–2.55 vs ≤0.93; stuck went to 8/0/2 in plain mode but mean mode with the
-2025 defaults jams (8–63 stuck, mean speed 0.60–0.71 vs 0.90–0.94 m/s). The elliptical fellow term does not
-explain the density gap — the formula matches `ComputeForcesWithFellow`, so the remaining cause is upstream:
-integrator (`0x18002bb90`), the `route_aim` driving-force shortcut, or ReactToN selection. Those are the
-next steps; the 2025 decompile is `PedestrianModel2025` (800 functions).
+`p4_fix_results.md` + `p4_integrator_potential.md`: sink removal, per-agent radius 0.264 m, the binary integrator
+(`x += v' dt + ½F dt²`, no speed clamp) and a grid distance potential replacing `route_aim` are in. Stuck is now
+0/15/0 on seeds 1/2/42 (target 0) and mean speed rose to 0.79/0.69/0.80; crossing density is still 1.25/1.55/1.07
+vs Viswalk 0.55 and FD max 1.99/2.47/1.98 vs ≤0.95. Mean mode (the long-range elliptical term) still jams (8–63
+stuck) and is off by default. A wave-4 agent is re-reading the force assembly (`0x18002ad00`, `0x18002c8e0`,
+`0x18002ce40`) adversarially and sweeping the term balance; unported pieces are noise
+(`CalculateNervousness`), the potential's update rule and blend/turn parameters.
 
-## P5 — the arrival process
+## P5 — the arrival process and entry counts
 
-`trajectory_comparison.md`: SUMO entry headways sd **0.88 s** (mean 9.61) against VISSIM's **8.32 s** (mean
-8.94). This caps trajectory matching at **63.5 %** regardless of car-following quality. See
-`entry_headway_sd.md`.
+`entry_headway_sd.md`: Poisson arrivals are in (pooled sd 0.88 → 9.71 s vs VISSIM 8.46). `p5_link10_insertion.md`
+found the last entry-count issue: `build_scenario.py:438` truncated every input flow at 60 s (`end="60"`), which
+the harnesses patched to 330 and so hid. Fixed to `end="330"`; link 10 now delivers 28.7 entries in the
+30.1–330 s window against a 28.0 nominal, and insertion delay is negligible (mean 0.2 s). The residual is on the
+VISSIM side: its link 10 carries 36.3, about 8 above its own input, which the .inpx does not explain.
 
 ## P6 — vehicle-type mix
 
@@ -94,4 +106,6 @@ The remaining 61.9 % is the floor for this fix: the code-0 network/comfort-gap p
 ported, and it is taken whenever the follower is not faster than its leader (`p1 < s5`).
 
 The test asserts the ratio should be below 0.40. It is not a broken expectation — it is the target for P2.
-Un-ignore it once the code-0 network/comfort-gap path is ported (or the test's state mapping changes). Status: code 0/1 analysed in `analysis/p2_code0_path.md` (acceleration = comfort-gap trailing); not ported, blocked on cached distributions and vehicle-field plumbing.
+`p2_code0_path.md` maps the blocker: the path is the comfort-gap builder's trailing value, and it needs the
+cached speed distributions (`0x1801947f0`), a link gradient and ~25 unplumbed fields; `p2_code0_port.md` will
+record the port. Un-ignore it only once that is landed. Status: code 0/1 analysed in `analysis/p2_code0_path.md` (acceleration = comfort-gap trailing); not ported, blocked on cached distributions and vehicle-field plumbing.
