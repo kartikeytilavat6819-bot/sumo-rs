@@ -94,4 +94,4 @@ Per-vehicle matching by entry time (same entry link, ±5 s, greedy one-to-one, `
 - `departType` was checked only by "accepted, no reader in crates". The Rust flow parser was not traced.
 - Fullmodel (`vissimW74FullModel`) was not run for the new demand.
 - VISSIM headways use only vehicles visible from t = 30.1 s, as in `entry_headway_sd.md`. SUMO counts all departures in 0–330 s. Early entries that left before 30.1 s are missing from the VISSIM side.
-- Per-link entry counts differ from nominal (link 10: 27.8 vs 30.8), so insertion is still blocked for some flows. Not traced.
+- Per-link entry counts differ from nominal (link 10: 27.8 vs 30.8). Resolved in `p5_link10_insertion.md`: the builder wrote `end="60"` (fixed to 330), the 30.8 comparator used a 330 s window while counts use 30.1–330 s (in-window nominal 28.0, SUMO 28.7), and insertion delay is small (link 10 mean 0.20 s). Open: VISSIM's link 10 carries 36.3 vs its 28.0 input; not explained.

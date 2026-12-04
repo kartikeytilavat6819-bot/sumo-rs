@@ -91,8 +91,7 @@ def with_params(rou, ax, add):
 
 def sweep(net, rou_path, jobs):
     rou = open(rou_path, encoding="utf-8").read()
-    assert rou.count('end="60"') == 4, "expected 4 input flows with end=60"
-    rou = rou.replace('end="60"', 'end="330"')
+    assert rou.count('end="330"') == 4, "expected 4 input flows with end=330"
     os.makedirs(SCRATCH, exist_ok=True)
     sumo = os.path.join(SCRATCH, "sumo.exe")
     if not os.path.exists(sumo): shutil.copy(SRC_EXE, sumo)

@@ -435,7 +435,7 @@ def main():
         # unsafe; "max" squeezes a slower car into a short Poisson gap and Wiedemann then brakes it at 9 m/s^2
         flow_blocks.append(
             '    <flow id="flow_%s" type="%s" route="%s" period="exp(%.6f)" '
-            'begin="0" end="60" departLane="best" departSpeed="desired"/>'
+            'begin="0" end="330" departLane="best" departSpeed="desired"/>'  # 330 = run window (-e 330), cal-6 protocol
             % (link, comp_ids[inp["vehComp"]], dist_id, vol / 3600.0)
         )
 

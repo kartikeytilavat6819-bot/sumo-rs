@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 OC = os.path.join(os.environ.get("TEMP", tempfile.gettempdir()), "opencode")
 REF = os.path.join(OC, "vissim_ref")
-SUMO = r"C:\Users\karti\sumo-rs-target\debug\sumo.exe"
+SUMO = os.environ.get("SUMO_BIN", r"C:\Users\karti\sumo-rs-target\debug\sumo.exe")  # set SUMO_BIN to a snapshot copy
 T0, T1 = 30.1, 330.0
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -76,8 +76,7 @@ def main():
     B.main()
     rou = os.path.join(d, "Project1.rou.xml")
     txt = open(rou, encoding="utf-8").read()
-    assert 'end="60"' in txt
-    open(rou, "w", encoding="utf-8").write(txt.replace('end="60"', 'end="330"'))  # cal-6 Poisson protocol
+    assert txt.count('end="330"') == 4, "builder flows must end at the 330 s run window"
     vis = []
     for s in (1, 2, 3):
         with open(os.path.join(REF, f"nosig_seed{s}_traj.csv"), encoding="utf-8") as f:
