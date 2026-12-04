@@ -397,7 +397,6 @@ fn cfg(dt: f64) -> StepConfig {
         tau: 0.5,
         radius: 0.2,
         cutoff_distance: 3.0,
-        max_speed_factor: 1.3,
         goal_radius: 0.1,
         mean_force: None,
     }
@@ -464,7 +463,8 @@ fn pedestrian_step_lone_agent_goal_force() {
     pedestrian_step::step(&mut pop, &mut motion, &[P], &[], &cfg(0.1));
     let v = (10.0 * (1.34 / 10.0) - 0.0) * (1.0 / 0.5) * 0.1;
     assert_eq!(motion[0].vel, [v, 0.0]);
-    assert_eq!(pop.agents[0].pos, [v * 0.1, 0.0]);
+    // x = v dt + F dt^2 / 2 with F = v / dt (binary integrator), so x = 0.15 v.
+    assert!((pop.agents[0].pos[0] - 0.15 * v).abs() < 1e-12);
     assert_eq!(pop.agents[0].cell, (5, 5));
 }
 

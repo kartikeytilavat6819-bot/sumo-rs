@@ -453,7 +453,6 @@ fn step_config(v: &Json, p: &str) -> R<StepConfig> {
         tau: field(v, p, "tau", float)?,
         radius: field(v, p, "radius", float)?,
         cutoff_distance: field(v, p, "cutoff_distance", float)?,
-        max_speed_factor: field(v, p, "max_speed_factor", float)?,
         goal_radius: field(v, p, "goal_radius", float)?,
         // shortcut: the JSON protocol has no Viswalk mean-force block yet; add an optional key when a client needs it.
         mean_force: None,
@@ -1121,7 +1120,7 @@ mod tests {
                 "params": [{{"ap": 2.0, "bp": 0.3, "as_": 10.0, "bs": 0.2, "lambda": 0.5}}],
                 "walls": [],
                 "config": {{"dt": 0.1, "tau": {tau}, "radius": 0.2, "cutoff_distance": 3.0,
-                            "max_speed_factor": 1.3, "goal_radius": 0.1}},
+                            "goal_radius": 0.1}},
                 "steps": 1
               }}
             }}"#
@@ -1140,7 +1139,9 @@ mod tests {
         assert_eq!(agents.len(), 1);
         let a = &agents[0];
         assert_eq!(field(a, "", "id", int::<u64>), Ok(7));
-        assert_eq!(field(a, "", "pos", vec2), Ok([v * 0.1, 0.0]));
+        // x = v dt + F dt^2 / 2 with F = v / dt (binary integrator), so x = 0.15 v.
+        let x = field(a, "", "pos", vec2).unwrap()[0];
+        assert!((x - 0.15 * v).abs() < 1e-12, "{x}");
         assert_eq!(field(a, "", "vel", vec2), Ok([v, 0.0]));
         assert_eq!(field(a, "", "cell", |x, q| pair(x, q, int::<i32>)), Ok([5, 5]));
         assert_eq!(members(a, "").unwrap().len(), 4);

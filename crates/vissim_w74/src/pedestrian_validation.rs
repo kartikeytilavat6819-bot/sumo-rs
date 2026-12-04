@@ -13,8 +13,6 @@ pub enum Violation {
     Overlap { step: usize, i: usize, j: usize, distance: f64, min: f64 },
     /// Agent `i` is not closer to its goal at the end than at the start.
     NoProgress { i: usize, start: f64, end: f64 },
-    /// Agent `i` moved faster than `max_speed_factor * desired_speed`.
-    SpeedExceeded { step: usize, i: usize, speed: f64, max: f64 },
     /// Two runs from the same state produced different frames.
     NonDeterministic { step: usize },
     /// The runtime rejected a step.
@@ -34,23 +32,6 @@ pub fn check_separation(frame: &PedestrianFrame, step: usize, min: f64) -> Resul
             if !(distance >= min) {
                 return Err(Violation::Overlap { step, i, j, distance, min });
             }
-        }
-    }
-    Ok(())
-}
-
-/// Every agent's speed is within `max_speed_factor * desired_speeds[i]`.
-/// The clamp rescales `v` by `vmax / |v|`, so `|v|` may exceed `vmax` by rounding: 1e-12 relative slack.
-pub fn check_speed_clamp(
-    frame: &PedestrianFrame,
-    step: usize,
-    desired_speeds: &[f64],
-    max_speed_factor: f64,
-) -> Result<(), Violation> {
-    for (i, (&speed, &v0)) in frame.speeds.iter().zip(desired_speeds).enumerate() {
-        let max = max_speed_factor * v0;
-        if !(speed <= max * (1.0 + 1e-12)) {
-            return Err(Violation::SpeedExceeded { step, i, speed, max });
         }
     }
     Ok(())
@@ -100,7 +81,6 @@ pub fn validate_run(
     steps: usize,
     dt: f64,
 ) -> Result<Vec<PedestrianFrame>, Violation> {
-    let desired: Vec<f64> = rt.population().agents.iter().map(|a| a.desired_speed).collect();
     let (mut a, mut b) = (rt.clone(), rt.clone());
     let mut frames = vec![a.frame()];
     check_separation(&frames[0], 0, cfg.radius)?;
@@ -112,7 +92,6 @@ pub fn validate_run(
             return Err(Violation::NonDeterministic { step });
         }
         check_separation(&fa, step, cfg.radius)?;
-        check_speed_clamp(&fa, step, &desired, cfg.max_speed_factor)?;
         frames.push(fa);
     }
     check_progress(&frames[0], &frames[frames.len() - 1], cfg.goal_radius)?;
@@ -141,7 +120,6 @@ mod tests {
             tau: 0.5,
             radius: 0.2,
             cutoff_distance: 3.0,
-            max_speed_factor: 1.3,
             goal_radius: 0.1,
             mean_force: None,
         }
@@ -245,27 +223,16 @@ mod tests {
     }
 
     #[test]
-    fn speed_clamp_holds_when_goal_force_is_huge() {
-        // tau tiny => goal force alone would push |v| far past the clamp on step 1.
+    fn no_speed_clamp_when_goal_force_is_huge() {
+        // The binary has no speed clamp (integrator 0x18002bb90): v = 1.34 / 0.001 * 0.1 = 134 m/s.
         let mut c = cfg();
         c.tau = 0.001;
         let mut pop = AgentPopulation::new(grid());
         pop.add_agent(agent(1, [0.0, 0.0], 1.34));
         let m = vec![Motion { vel: [0.0, 0.0], goal: [10.0, 0.0] }];
-        let mut rt = PedestrianRuntime::new(pop, m, vec![P], vec![], c.clone());
+        let mut rt = PedestrianRuntime::new(pop, m, vec![P], vec![], c);
         let f = rt.step(0.1).unwrap();
-        // Unclamped: 1.34 / 0.001 * 0.1 = 134 m/s; clamped to 1.3 * 1.34.
-        assert!((f.speeds[0] - 1.3 * 1.34).abs() < 1e-12);
-        // dt >> tau: explicit Euler flips v between +vmax and -vmax every step, so the clamp
-        // holds but the agent never gets anywhere.
-        assert!(matches!(
-            validate_run(&rt, &c, 20, 0.1),
-            Err(Violation::NoProgress { i: 0, .. })
-        ));
-        for step in 1..=20 {
-            let f = rt.step(0.1).unwrap();
-            check_speed_clamp(&f, step, &[1.34], c.max_speed_factor).unwrap();
-        }
+        assert!((f.speeds[0] - 134.0).abs() < 1e-9);
     }
 
     #[test]
@@ -276,11 +243,6 @@ mod tests {
             Err(Violation::Overlap { step: 3, i: 0, j: 1, distance: 0.1, min: 0.2 })
         );
         assert!(check_separation(&f, 0, 0.1).is_ok());
-        assert!(matches!(
-            check_speed_clamp(&f, 1, &[1.0, 1.0], 1.3),
-            Err(Violation::SpeedExceeded { i: 1, .. })
-        ));
-        assert!(check_speed_clamp(&f, 1, &[1.0, 2.0], 1.0).is_ok());
 
         let moved = frame(vec![[1.0, 0.0], [0.1, 0.0]], vec![0.0, 0.0], f.goals.clone());
         assert_eq!(

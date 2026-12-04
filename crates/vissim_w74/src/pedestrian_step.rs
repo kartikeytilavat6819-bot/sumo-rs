@@ -28,8 +28,6 @@ pub struct StepConfig {
     pub radius: f64,
     /// `limit` passed to `get_social_force_cutoff` (m).
     pub cutoff_distance: f64,
-    /// Speed is clamped to `max_speed_factor * desired_speed`.
-    pub max_speed_factor: f64,
     /// Within this distance of the goal the desired velocity is zero (m).
     pub goal_radius: f64,
     /// Parameters of the 2025 binary step; `None` keeps the plain Helbing step.
@@ -280,8 +278,8 @@ pub fn wall_contact(pos: [f64; 2], wall: &Wall, r: f64, stiffness: f64, cap: f64
     scale(d, cap.min((r - dist) * stiffness) / dist)
 }
 
-/// One synchronous step: all forces from the pre-step positions, then semi-implicit Euler
-/// (`v += F dt`, clamp, `x += v dt`), then re-bucket agents whose grid cell changed.
+/// One synchronous step: all forces from the pre-step positions, then the binary integrator
+/// (`v += F dt`, `x += v dt + F dt^2 / 2`, 0x18002bb90), then re-bucket agents whose grid cell changed.
 /// `params` is indexed by `Agent::parameters`.
 pub fn step(
     pop: &mut AgentPopulation,
@@ -361,14 +359,14 @@ pub fn step(
         forces.push(f);
     }
 
+    // shortcut: the binary also adds dt * (G+0x40, G+0x48), a world drift from GlobalParameters
+    // (0x18002bb90, via World+0x2b0). Not recovered, so it is left out; add it when the writer is found.
     for i in 0..n {
-        let v = add(motion[i].vel, scale(forces[i], cfg.dt));
-        let vmax = cfg.max_speed_factor * pop.agents[i].desired_speed;
-        let s = norm(v);
-        let v = if s > vmax { scale(v, vmax / s) } else { v };
+        let f = forces[i];
+        let v = add(motion[i].vel, scale(f, cfg.dt));
         motion[i].vel = v;
         let a = &mut pop.agents[i];
-        a.pos = add(a.pos, scale(v, cfg.dt));
+        a.pos = add(a.pos, add(scale(v, cfg.dt), scale(f, 0.5 * cfg.dt * cfg.dt)));
         let old = a.cell;
         let new = grid.cell_of(a.pos[0], a.pos[1]);
         if new != old {
@@ -398,7 +396,6 @@ mod tests {
             tau: 0.5,
             radius: 0.2,
             cutoff_distance: 3.0,
-            max_speed_factor: 1.3,
             goal_radius: 0.1,
             mean_force: None,
         }
@@ -439,7 +436,25 @@ mod tests {
         step(&mut p, &mut m, &[P], &[], &cfg());
         let v = (10.0 * (1.34 / 10.0) - 0.0) * (1.0 / 0.5) * 0.1;
         assert_eq!(m[0].vel, [v, 0.0]);
-        assert_eq!(p.agents[0].pos, [v * 0.1, 0.0]);
+        // x = v dt + F dt^2 / 2 with F = v / dt.
+        assert!((p.agents[0].pos[0] - 0.15 * v).abs() < 1e-12);
+        assert_eq!(p.agents[0].pos[1], 0.0);
+    }
+
+    #[test]
+    fn integrator_adds_half_a_dt_squared() {
+        // Hand-computed, tau = 0.5, dt = 0.1, v0 = 1.34, goal far ahead on +x. F = (v0 - v) / tau.
+        let mut p = pop();
+        put(&mut p, [0.0, 0.0]);
+        let mut m = [Motion { vel: [0.0, 0.0], goal: [10.0, 0.0] }];
+        step(&mut p, &mut m, &[P], &[], &cfg());
+        // Step 1: F = 2.68, v = 0.268, x = 0.0268 + 0.5 * 2.68 * 0.01 = 0.0402.
+        assert!((m[0].vel[0] - 0.268).abs() < 1e-12);
+        assert!((p.agents[0].pos[0] - 0.0402).abs() < 1e-12);
+        step(&mut p, &mut m, &[P], &[], &cfg());
+        // Step 2: F = (1.34 - 0.268) / 0.5 = 2.144, v = 0.4824, x = 0.0402 + 0.04824 + 0.01072.
+        assert!((m[0].vel[0] - 0.4824).abs() < 1e-12);
+        assert!((p.agents[0].pos[0] - 0.09916).abs() < 1e-12);
     }
 
     #[test]
@@ -485,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn beyond_cutoff_no_force_and_speed_clamped() {
+    fn beyond_cutoff_no_force_and_no_speed_clamp() {
         let mut p = pop();
         put(&mut p, [0.0, 0.0]);
         put(&mut p, [5.0, 0.0]);
@@ -501,7 +516,8 @@ mod tests {
         ];
         step(&mut p, &mut m, &[P], &[], &cfg());
         assert_eq!(m[0].vel, [0.0, 0.0]);
-        assert!((m[1].vel[0] - 1.3 * 1.34).abs() < 1e-12);
+        // Agent 1 is on its goal (desired velocity 0): v = 9 + (0 - 9) / 0.5 * 0.1 = 7.2, no clamp.
+        assert!((m[1].vel[0] - 7.2).abs() < 1e-12);
     }
 
     #[test]

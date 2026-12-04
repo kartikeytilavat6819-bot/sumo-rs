@@ -276,7 +276,6 @@ mod tests {
             tau: 0.5,
             radius: 0.2,
             cutoff_distance: 3.0,
-            max_speed_factor: 1.3,
             goal_radius: 0.1,
             mean_force: None,
         };
@@ -289,7 +288,7 @@ mod tests {
         let r = handle_step(&mut rt, &PedestrianDtRequest { dt: 0.1 }).unwrap();
         assert_eq!(
             r.to_json(),
-            "{\"time\":0.1,\"ids\":[7],\"positions\":[[0.026800000000000004,0.0]],\
+            "{\"time\":0.1,\"ids\":[7],\"positions\":[[0.04020000000000001,0.0]],\
              \"speeds\":[0.268],\"goals\":[[10.0,0.0]]}"
         );
     }

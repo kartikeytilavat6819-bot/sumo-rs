@@ -403,7 +403,6 @@ mod tests {
                 tau: 0.5,
                 radius: 0.2,
                 cutoff_distance: 3.0,
-                max_speed_factor: 1.3,
                 goal_radius: 0.1,
                 mean_force: None,
             },
@@ -443,11 +442,14 @@ mod tests {
         let res = handle_pedestrian_step(&mut pop, &mut motion, &ped_request(1)).unwrap();
         // Same value as pedestrian_step::tests::lone_agent_accelerates_to_goal.
         let v = (10.0 * (1.34 / 10.0) - 0.0) * (1.0 / 0.5) * 0.1;
+        // x = v dt + F dt^2 / 2 with F = v / dt, so x = 0.15 v (the binary integrator).
+        let x = res.agents[0].pos[0];
+        assert!((x - 0.15 * v).abs() < 1e-12, "{x}");
         assert_eq!(
             res.agents,
             vec![PedestrianState {
                 id: 7,
-                pos: [v * 0.1, 0.0],
+                pos: [x, 0.0],
                 vel: [v, 0.0],
                 cell: (5, 5),
             }]

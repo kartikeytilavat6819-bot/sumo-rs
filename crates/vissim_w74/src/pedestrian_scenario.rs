@@ -169,7 +169,6 @@ mod tests {
                 tau: 0.5,
                 radius: 0.2,
                 cutoff_distance: 3.0,
-                max_speed_factor: 1.3,
                 goal_radius: 0.1,
                 mean_force: None,
             },
