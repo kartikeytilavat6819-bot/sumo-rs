@@ -62,6 +62,10 @@ pub struct MeanForce {
     /// default after the constructor, uses the straight line to the target and ignores the potential.
     /// `false` keeps the potential for every agent (the earlier port behaviour).
     pub straight_heading: bool,
+    /// Opt-in D3 variant: the anisotropy heading `e_i` of the isotropic term is `(0, 0)` for every
+    /// agent, so `w = (1 + lambda)/2`. This is what the binary gives when `Agent+0x108 & 3 != 0` and
+    /// `Agent+0xd0` was never written for the walker (0x18002c8e0.c:89-109). Default `false`.
+    pub zero_anisotropy_dir: bool,
 }
 
 /// Straight wall segment `a`-`b`.
@@ -475,13 +479,14 @@ pub fn step(
                     })
                     .collect();
                 let thr = react_threshold(&d2, mf.react_to_n, grid.cell_size[0]);
+                let e_w = if mf.zero_anisotropy_dir { [0.0, 0.0] } else { e };
                 let mut inter = [0.0, 0.0];
                 for (k, &j) in fellows.iter().enumerate() {
                     if d2[k] < thr {
                         let pj = pop.agents[j].pos;
                         let rsum = r_i + body_radius(&pop.agents[j], cfg);
                         inter = add(inter, body_contact(a.pos, pj, rsum, p));
-                        inter = add(inter, neighbor_force(a.pos, pj, e, rsum, (mf.iso_a, mf.iso_b), p, cfg));
+                        inter = add(inter, neighbor_force(a.pos, pj, e_w, rsum, (mf.iso_a, mf.iso_b), p, cfg));
                         inter = add(inter, mean_force(a.pos, m.vel, pj, motion[j].vel, p, mf, cfg));
                     }
                 }
@@ -792,7 +797,7 @@ mod tests {
     #[test]
     fn mean_force_matches_elliptical_closed_form() {
         let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.4, bs: 2.8, lambda: 0.0 };
-        let m = MeanForce { iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0, vd: 3.0, react_to_n: 8, max_interaction: 10.0, straight_heading: false };
+        let m = MeanForce { iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0, vd: 3.0, react_to_n: 8, max_interaction: 10.0, straight_heading: false, zero_anisotropy_dir: false };
         let (pi, vi, pj, vj) = ([0.0, 0.0], [1.0, 0.1], [2.0, 0.5], [-0.8, 0.0]);
         let f = mean_force(pi, vi, pj, vj, &p, &m, &cfg());
         // Johansson et al. (2007) spec II with dt = VD, written independently of mean_force.
@@ -822,6 +827,7 @@ mod tests {
                 react_to_n: 8,
                 max_interaction: 10.0,
                 straight_heading: false,
+                zero_anisotropy_dir: false,
             }),
             ..cfg()
         }
@@ -875,6 +881,30 @@ mod tests {
     }
 
     #[test]
+    fn zero_anisotropy_dir_gives_half_plus_lambda_weight() {
+        // Agent 0 moves at its desired speed along +x (goal force 0), fellow 1 m ahead on +x, so the
+        // isotropic push is along -x with cos phi = 1: w = 1 normally, (1 + lambda)/2 with the switch.
+        let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.0, bs: 2.8, lambda: 0.5 };
+        let run = |zero: bool| {
+            let mut pop = pop();
+            put(&mut pop, [-0.5, 0.0]);
+            put(&mut pop, [0.5, 0.0]);
+            pop.agents[0].desired_speed = 1.0;
+            let mut m = [
+                Motion { vel: [1.0, 0.0], goal: [5.0, 0.0] },
+                Motion { vel: [0.0, 0.0], goal: [0.5, 0.0] },
+            ];
+            let mf = MeanForce { zero_anisotropy_dir: zero, ..mean_cfg().mean_force.unwrap() };
+            let c = StepConfig { mean_force: Some(mf), ..cfg() };
+            step(&mut pop, &mut m, &[p], &[], &c);
+            m[0].vel[0]
+        };
+        let f = 3.0 * ((0.4_f64 - 1.0) / 0.2).exp();
+        assert!((run(false) - (1.0 - f * 1.0 * 0.1)).abs() < 1e-12, "{}", run(false));
+        assert!((run(true) - (1.0 - f * 0.75 * 0.1)).abs() < 1e-12, "{}", run(true));
+    }
+
+    #[test]
     fn mean_mode_wall_is_contact_spring_outside_the_cap() {
         // Agent radius 0.25, 0.2 m above a wall: contact force (0.25 - 0.2) * 100 = 5 N/kg.
         let p = SocialForceParams { ap: 0.0, bp: 10.0, as_: 0.4, bs: 2.8, lambda: 0.176 };
@@ -891,6 +921,7 @@ mod tests {
         let base = MeanForce {
             iso_a: 3.0, iso_b: 0.2, wall_stiffness: 100.0, wall_cap: 999.0,
             vd: 3.0, react_to_n: 8, max_interaction: 10.0, straight_heading: false,
+            zero_anisotropy_dir: false,
         };
         let near = |v: [f64; 2], want: f64| {
             assert!(v[0].abs() < 1e-12 && (v[1] - want).abs() < 1e-12, "{v:?} vs {want}");
