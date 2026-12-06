@@ -165,4 +165,3 @@ Total estimate: ~2-3 weeks to a working, SUMO-matching core path; 3-6 weeks for 
 - Repo: `C:\Users\karti\sumo-rs` (GitHub `kartikeytilavat6819-bot/sumo-rs`, private; keep it
   private). C++ source: `C:\Users\karti\sumo-src`.
 - Commit messages end with a `Co-Authored-By:` line for the model used. Never force-push.
-- Agents must not push; only the lead (via `merge_agent.sh`) pushes `main`.
